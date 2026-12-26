@@ -90,14 +90,17 @@ class Catalogue(private val items: List<Item>) {
         Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) { IconButton(onClose) { Icon(Icons.back, stringResource(R.string.close)) }; Text(stringResource(R.string.maps), style = MaterialTheme.typography.titleLarge) }
         val scroll = androidx.compose.foundation.lazy.rememberLazyListState(); val focus = androidx.compose.ui.platform.LocalFocusManager.current
         LaunchedEffect(status?.running) { if (status?.running == true) { focus.clearFocus(); scroll.scrollToItem(0) } }  // so that the progress is in view
+        LaunchedEffect(q) { scroll.scrollToItem(0) }
+        OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), singleLine = true, placeholder = { Text(stringResource(R.string.find_region)) }, trailingIcon = { if (q.isNotEmpty()) IconButton({ q = "" }) { Icon(Icons.close, stringResource(R.string.clear)) } })
         LazyColumn(Modifier.fillMaxSize(), scroll) {
+            if (q.isBlank()) {
             item { ImportProgress(status, waiting, Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) { onUpdate(emptyList()) } }
             items(mine, { "m" + it.source.id }) { r -> row(r.source.name, DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(r.stamp)) + " · " + Formatter.formatShortFileSize(c, r.size), {}) {
                 TextButton({ remove = r.source }) { Text(stringResource(R.string.delete)) } } }
             item { Text(stringResource(R.string.space_used, Formatter.formatShortFileSize(c, mine.sumOf { it.size }), Formatter.formatShortFileSize(c, free)), Modifier.padding(horizontal = 16.dp, vertical = 6.dp), style = MaterialTheme.typography.bodyMedium) }
             item { if (mine.isNotEmpty()) OutlinedButton({ onUpdate(mine.map { it.source }.filter { it.url.isNotEmpty() }) }, Modifier.padding(horizontal = 16.dp), enabled = status?.running != true) { Text(stringResource(R.string.update_now)) } }
-            item { HorizontalDivider(Modifier.padding(vertical = 10.dp)); Text(stringResource(R.string.add_map), Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary); Text(stringResource(R.string.add_map_text), Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall)
-                OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), singleLine = true, placeholder = { Text(stringResource(R.string.find_region)) }, trailingIcon = { if (q.isNotEmpty()) IconButton({ q = "" }) { Icon(Icons.close, stringResource(R.string.clear)) } }) }
+            item { HorizontalDivider(Modifier.padding(vertical = 10.dp)); Text(stringResource(R.string.add_map), Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary); Text(stringResource(R.string.add_map_text), Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall) }
+            }
             val l = list
             if (l == null) item { if (failed.isEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp)) else Column(Modifier.padding(16.dp)) { Text(stringResource(R.string.failed, failed)); Button({ tries++ }) { Text(stringResource(R.string.retry)) } } }
             else {
@@ -110,12 +113,14 @@ class Catalogue(private val items: List<Item>) {
         }
     } }
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
-    ask?.let { a -> AskRegion(app, listOf(a), { ask = null }) { focus.clearFocus(); onUpdate(it); ask = null } }
+    ask?.let { a -> AskRegion(app, listOf(a), { ask = null }) { focus.clearFocus(); q = ""; onUpdate(it); ask = null } }
     remove?.let { r -> AlertDialog({ remove = null }, title = { Text(r.name) }, dismissButton = { TextButton({ remove = null }) { Text(stringResource(R.string.cancel)) } }, confirmButton = { Button({ remove = null; scope.launch(Dispatchers.IO) { app.regions.delete(r) } }) { Text(stringResource(R.string.delete)) } }, text = { Text(stringResource(R.string.delete_map_text)) }) }
 }
 
 /** What loading [list] one after the other takes. */
-private class Plan(val list: List<RegionSource>, val bytes: Long, val largest: Long, val missing: Long = 0) {  // missing: space that would allow it in one piece
+private class Plan(val list: List<RegionSource>, val bytes: Long, val largest: Long) {
+    /** What stays on the phone: a finished map is about 15 % larger than its raw data. */
+    val used get() = bytes * 115 / 100
     /** The finished maps, and while one is prepared about four times its raw data. */
     val space get() = if (list.size == 1) bytes * 42 / 10 else bytes * 12 / 10 + largest * 32 / 10
 }
@@ -130,7 +135,7 @@ private fun planFor(c: Context, a: RegionSource, have: Set<String>): Plan? = try
                 parts.filter { it.source.id !in have }.map { i -> i to pool.submit(java.util.concurrent.Callable { Catalogue.size(i.source.url) }) }.forEach { (i, f) -> val n = f.get(); if (n <= 0) throw java.io.IOException("no size"); if (tooBig(c, n)) below.add(i.source) else out.add(i.source to n) } } } finally { pool.shutdownNow() }
             next = below
         }
-        if (fits && out.isEmpty()) Plan(emptyList(), 0, 0) else if (!fits) { if (big) Plan(emptyList(), whole, whole) else one } else Plan(out.sortedBy { it.first.name }.map { it.first }, out.sumOf { it.second }, out.maxOf { it.second }, if (big) 0 else missing)
+        if (fits && out.isEmpty()) Plan(emptyList(), 0, 0) else if (!fits) { if (big) Plan(emptyList(), whole, whole) else one } else Plan(out.sortedBy { it.first.name }.map { it.first }, out.sumOf { it.second }, out.maxOf { it.second })
     }
 } catch (e: Exception) { android.util.Log.w("viaro", "size: ${e.message}"); null }
 
@@ -146,12 +151,13 @@ private fun planFor(c: Context, a: RegionSource, have: Set<String>): Plan? = try
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (choices.size > 1) Column { choices.forEach { x -> Row(Modifier.fillMaxWidth().clickable { a = x }, verticalAlignment = Alignment.CenterVertically) { RadioButton(a.id == x.id, { a = x }); Text(x.name, fontSize = 17.sp) } } }
             if (!asked) LinearProgressIndicator(Modifier.fillMaxWidth()) else if (p == null) Text(stringResource(R.string.no_answer)) else if (p.list.isEmpty()) Text(if (p.bytes == 0L) stringResource(R.string.parts_there) else stringResource(R.string.too_big, size(p.bytes))) else {
-                if (p.list.size > 1 || p.list[0].id != a.id) { Text(stringResource(R.string.in_parts, p.list.size, size(p.bytes))); if (p.missing <= 0) Text(stringResource(R.string.why_parts)) }
-                else Text(stringResource(R.string.download_size, size(p.bytes), size(p.space)))
-                if (!enough) Text(stringResource(R.string.space_short, size(p.space), size(p.space - free)), color = MaterialTheme.colorScheme.error) else if (p.missing > 0) Text(stringResource(R.string.space_whole, size(p.missing)))
-                if (!enough || p.missing > 0) { if (mine.isNotEmpty()) { Text(stringResource(R.string.space_delete)); mine.forEach { DeleteRow(app, it) } } }
-                if (Catalogue.metered(c)) Text(stringResource(R.string.on_mobile)); if (p.list.size == 1 && p.bytes > 1_300_000_000L) Text(stringResource(R.string.big_region)) } } })
+                PlanText(p.list.size, size(p.bytes), size(p.used))
+                if (!enough) { Text(stringResource(R.string.space_short, size(p.space), size(p.space - free)), color = MaterialTheme.colorScheme.error); if (mine.isNotEmpty()) { Text(stringResource(R.string.space_delete)); mine.forEach { DeleteRow(app, it) } } }
+                if (Catalogue.metered(c)) Text(stringResource(R.string.on_mobile)) } } })
 }
+
+/** What happens, and the space it takes. */
+@Composable private fun PlanText(maps: Int, load: String, used: String) { Text(stringResource(if (maps > 1) R.string.plan_many else R.string.plan_one, maps)); Text(stringResource(R.string.plan_space, load, used)) }
 
 /** A loaded map with its size; the second touch deletes it. */
 @Composable private fun DeleteRow(app: ViaroApp, r: Regions.Open) { var sure by remember(r.source.id) { mutableStateOf(false) }; val scope = rememberCoroutineScope()
@@ -177,7 +183,7 @@ private fun planFor(c: Context, a: RegionSource, have: Set<String>): Plan? = try
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (failed) Text(stringResource(R.string.no_answer)) else if (p == null) { Text(stringResource(R.string.way_looking)); LinearProgressIndicator(Modifier.fillMaxWidth()) }
             else if (p.list.isEmpty()) Text(stringResource(R.string.too_big, size(p.bytes)))
-            else { Text(stringResource(R.string.way_needs, w.targets.last().name)); p.list.forEach { Text("• " + it.name) }; Text(stringResource(R.string.download_size, size(p.bytes), size(p.space)))
+            else { Text(stringResource(R.string.way_needs, w.targets.last().name)); p.list.forEach { Text("• " + it.name) }; PlanText(p.list.size, size(p.bytes), size(p.used))
                 if (!enough) { Text(stringResource(R.string.space_short, size(p.space), size(p.space - free)), color = MaterialTheme.colorScheme.error); if (mine.isNotEmpty()) { Text(stringResource(R.string.space_delete)); mine.forEach { DeleteRow(app, it) } } }
                 if (Catalogue.metered(c)) Text(stringResource(R.string.on_mobile)); Text(stringResource(R.string.way_after)) } } })
 }
@@ -202,7 +208,7 @@ data class Wish(val lat: Double, val lon: Double)
 @Composable fun ImportProgress(s: ImportStatus?, waiting: List<RegionSource>, modifier: Modifier = Modifier, onRetry: () -> Unit) {
     val c = LocalContext.current; val first = waiting.firstOrNull()?.name ?: ""
     if (s?.running == true) Column(modifier) { Text((if (s.message.isEmpty()) "" else s.message + " · ") + stringResource(if (s.phase == ImportStatus.Phase.DOWNLOAD) R.string.downloading else R.string.preparing) + "  ${s.percent} %"); LinearProgressIndicator({ s.percent / 100f }, Modifier.fillMaxWidth().padding(vertical = 6.dp))
-        if (waiting.size > 1) Text(stringResource(R.string.waiting, waiting.drop(1).joinToString { it.name }), style = MaterialTheme.typography.bodySmall)
+        if (waiting.size > 1) Text(stringResource(R.string.waiting, waiting.size - 1, waiting[1].name), style = MaterialTheme.typography.bodySmall)
         TextButton({ ImportService.cancel(c) }) { Text(stringResource(R.string.cancel)) } }
     else if (s?.phase == ImportStatus.Phase.FAILED && waiting.isNotEmpty()) Column(modifier) { Text(first + ": " + stringResource(R.string.failed, s.message)); Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Button(onRetry) { Text(stringResource(R.string.retry)) }; TextButton({ ImportService.cancel(c) }) { Text(stringResource(R.string.cancel)) } } }
 }
