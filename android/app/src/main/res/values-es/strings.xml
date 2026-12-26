@@ -19,4 +19,5 @@
     <string name="x_slippery">Calzada resbaladiza</string>
     <string name="x_fog">Niebla</string>
     <string name="x_danger">Peligro</string>
+    <string name="camera">Radar de velocidad</string>
 </resources>

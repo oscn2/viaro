@@ -66,6 +66,13 @@ private val mainRoad = Color(0xFF1450A0)
     }
 }
 
+/** The speed camera ahead and the limit there. */
+@Composable fun CameraBar(x: Cam, at: Double, modifier: Modifier = Modifier) = Row(modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0xFFF9A825)).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Text("📷", fontSize = 22.sp); Text(stringResource(R.string.camera), Modifier.padding(start = 10.dp).weight(1f), color = Color.Black, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+    Text(showMetres((x.at - at).coerceAtLeast(0.0)), color = Color.Black, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+    if (x.limit > 0) Box(Modifier.padding(start = 10.dp).size(40.dp).background(Color.White, CircleShape).border(4.dp, Color(0xFFD50000), CircleShape), Alignment.Center) { Text("${x.limit}", color = Color.Black, fontSize = 15.sp, fontWeight = FontWeight.Bold) }
+}
+
 @Composable fun SpeedBadge(speed: Double, limit: Int, blind: Boolean, modifier: Modifier = Modifier) {
     val k = (speed.coerceAtLeast(0.0) * 3.6 + .3).toInt(); val known = limit in 5..200; val over = !blind && known && k > limit + 3
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {

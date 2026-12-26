@@ -61,11 +61,10 @@ class Catalogue(private val items: List<Item>) {
 @Composable fun MapsScreen(app: ViaroApp, status: ImportStatus?, onClose: () -> Unit, onUpdate: (List<RegionSource>) -> Unit) {
     val mine by app.regions.all.collectAsStateWithLifecycle(); val c = LocalContext.current; val scope = rememberCoroutineScope()
     var list by remember { mutableStateOf<Catalogue?>(null) }; var failed by remember { mutableStateOf("") }; var q by rememberSaveable { mutableStateOf("") }; var at by rememberSaveable { mutableStateOf("") }
-    var ask by remember { mutableStateOf<RegionSource?>(null) }; var size by remember { mutableStateOf(0L) }; var remove by remember { mutableStateOf<RegionSource?>(null) }; var tries by remember { mutableIntStateOf(0) }
+    var ask by remember { mutableStateOf<RegionSource?>(null) }; var remove by remember { mutableStateOf<RegionSource?>(null) }; var tries by remember { mutableIntStateOf(0) }
     var waiting by remember { mutableStateOf<List<RegionSource>>(emptyList()) }
     LaunchedEffect(tries) { failed = ""; try { list = withContext(Dispatchers.IO) { Catalogue.load(c) } } catch (e: Exception) { failed = e.message ?: "?" } }
     LaunchedEffect(status, ask) { waiting = withContext(Dispatchers.IO) { ImportQueue(c).all().map { it.second } } }
-    LaunchedEffect(ask) { size = 0; ask?.let { a -> size = withContext(Dispatchers.IO) { try { Catalogue.size(a.url) } catch (_: Exception) { -1L } } } }
     BackHandler { if (q.isNotEmpty()) q = "" else if (at.isNotEmpty()) at = list?.item(at)?.parent ?: "" else onClose() }
     @Composable fun row(name: String, sub: String, onClick: () -> Unit, end: @Composable () -> Unit) = Row(Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 54.dp).padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(name, fontSize = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis); if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodySmall) }; end() }
     Surface(Modifier.fillMaxSize()) { Column(Modifier.safeDrawingPadding()) {
@@ -88,12 +87,37 @@ class Catalogue(private val items: List<Item>) {
             }
         }
     } }
-    ask?.let { a -> AlertDialog({ ask = null }, title = { Text(a.name) }, dismissButton = { TextButton({ ask = null }) { Text(stringResource(R.string.cancel)) } },
-        confirmButton = { Button({ onUpdate(listOf(a)); ask = null }, enabled = size > 0 && !tooBig(c, size)) { Text(stringResource(R.string.download)) } },
-        text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { if (size == 0L) LinearProgressIndicator(Modifier.fillMaxWidth()) else if (size < 0) Text(stringResource(R.string.traffic_no_net)) else {
-            Text((if (tooBig(c, size)) stringResource(R.string.too_big, Formatter.formatShortFileSize(c, size)) else stringResource(R.string.download_size, Formatter.formatShortFileSize(c, size), Formatter.formatShortFileSize(c, size * 4))))
-            if (Catalogue.metered(c)) Text(stringResource(R.string.on_mobile)); if (size > 1_300_000_000L) Text(stringResource(R.string.big_region)) } } }) }
+    ask?.let { a -> AskRegion(listOf(a), { ask = null }) { onUpdate(listOf(it)); ask = null } }
     remove?.let { r -> AlertDialog({ remove = null }, title = { Text(r.name) }, dismissButton = { TextButton({ remove = null }) { Text(stringResource(R.string.cancel)) } }, confirmButton = { Button({ remove = null; scope.launch(Dispatchers.IO) { app.regions.delete(r) } }) { Text(stringResource(R.string.delete)) } }, text = { Text(stringResource(R.string.delete_map_text)) }) }
+}
+
+/** Asks before a download; with several [choices] the first one is chosen until the user takes another. */
+@Composable fun AskRegion(choices: List<RegionSource>, onClose: () -> Unit, onLoad: (RegionSource) -> Unit) {
+    val c = LocalContext.current; var a by remember(choices) { mutableStateOf(choices[0]) }; var size by remember { mutableStateOf(0L) }
+    LaunchedEffect(a) { size = 0; size = withContext(Dispatchers.IO) { try { Catalogue.size(a.url) } catch (_: Exception) { -1L } } }
+    AlertDialog(onClose, title = { Text(if (choices.size == 1) a.name else stringResource(R.string.load_here)) }, dismissButton = { TextButton(onClose) { Text(stringResource(R.string.cancel)) } },
+        confirmButton = { Button({ onLoad(a) }, enabled = size > 0 && !tooBig(c, size)) { Text(stringResource(R.string.download)) } },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (choices.size > 1) Column { choices.forEach { x -> Row(Modifier.fillMaxWidth().clickable { a = x }, verticalAlignment = Alignment.CenterVertically) { RadioButton(a.id == x.id, { a = x }); Text(x.name, fontSize = 17.sp) } } }
+            if (size == 0L) LinearProgressIndicator(Modifier.fillMaxWidth()) else if (size < 0) Text(stringResource(R.string.no_answer)) else {
+                Text(if (tooBig(c, size)) stringResource(R.string.too_big, Formatter.formatShortFileSize(c, size)) else stringResource(R.string.download_size, Formatter.formatShortFileSize(c, size), Formatter.formatShortFileSize(c, size * 4)))
+                if (Catalogue.metered(c)) Text(stringResource(R.string.on_mobile)); if (size > 1_300_000_000L && !tooBig(c, size)) Text(stringResource(R.string.big_region)) } } })
+}
+
+/** A place on the map without a detailed map. */
+data class Wish(val lat: Double, val lon: Double)
+@Composable fun AskHere(app: ViaroApp, w: Wish, onClose: () -> Unit, onLoad: (RegionSource) -> Unit) {
+    val c = LocalContext.current; var l by remember(w) { mutableStateOf<List<RegionSource>?>(null) }; var failed by remember(w) { mutableStateOf(false) }; var tries by remember { mutableIntStateOf(0) }
+    LaunchedEffect(w, tries) { failed = false; try {
+        val waiting = withContext(Dispatchers.IO) { ImportQueue(c).all().map { it.second.id } }; val found = withContext(Dispatchers.IO) { Outlines.at(c, w.lat, w.lon) }
+        val mine = app.regions.all.value.map { it.source.id }
+        if (found.any { it.id in mine }) onClose()  // an empty corner of a loaded map
+        else if (found.isEmpty() || found.any { it.id in waiting }) { app.session.message.value = if (found.isEmpty()) R.string.no_region_here else R.string.already_loading; onClose() } else l = found.take(4)
+    } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { android.util.Log.w("viaro", "outlines: ${e.message}"); failed = true } }
+    val found = l
+    if (found != null) AskRegion(found, onClose, onLoad)
+    else AlertDialog(onClose, title = { Text(stringResource(R.string.load_here)) }, dismissButton = { TextButton(onClose) { Text(stringResource(R.string.cancel)) } }, confirmButton = { if (failed) Button({ tries++ }) { Text(stringResource(R.string.retry)) } },
+        text = { if (failed) Text(stringResource(R.string.no_answer)) else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { Text(stringResource(R.string.looking_here)); LinearProgressIndicator(Modifier.fillMaxWidth()) } })
 }
 
 /** What is being downloaded or prepared, or why it stopped. */

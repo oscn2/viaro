@@ -7,6 +7,8 @@ data class Sign(val to: List<String>, val ref: String, val motorway: Boolean)
 /** One instruction. [at] and [lane] are metres from the start; lane < at means the exit lane begins earlier. */
 data class Maneuver(val type: String, val at: Double, val lane: Double, val exit: Int, val angle: Int, val name: String, val ref: String, val nr: String, val junction: String, val lanes: IntArray, val sign: Sign?, val other: Sign?)
 data class Hint(val at: Double, val nr: String, val junction: String, val lanes: IntArray, val sign: Sign?, val other: Sign?)
+/** A fixed speed camera on the route; [limit] 0: unknown. */
+data class Cam(val at: Double, val limit: Int, val id: Int)
 data class Say(val turn: Int, val metres: Int, val then: Int)
 data class NavState(val lat: Double, val lon: Double, val bearing: Double, val at: Double, val off: Boolean, val estimated: Boolean, val done: Boolean, val stops: Int, val next: Int, val toNext: Double, val inLane: Boolean,
                     val hint: Int, val toHint: Double, val left: Double, val seconds: Double, val limit: Int, val cls: Int, val tunnel: Boolean, val name: String, val ref: String, val say: List<Say>) {
@@ -20,7 +22,7 @@ data class NavState(val lat: Double, val lon: Double, val bearing: Double, val a
 
 /** A calculated route. Owns its engine handle; [close] once when it is replaced. */
 class Trip(val handle: Long, val targets: List<Place>) {
-    val metres: Double; val seconds: Double; val turns: List<Maneuver>; val hints: List<Hint>
+    val metres: Double; val seconds: Double; val turns: List<Maneuver>; val hints: List<Hint>; val cams: List<Cam>
     /** lat, lon, metres, ... */
     val line: DoubleArray = Engine.tripLine(handle) ?: throw java.io.IOException("route is gone")
     val points get() = line.size / 3
@@ -30,6 +32,7 @@ class Trip(val handle: Long, val targets: List<Place>) {
         fun sign(x: JSONObject, k: String) = x.optJSONObject(k)?.let { s -> Sign(s.getString("to").split(';').map { it.trim() }.filter { it.isNotEmpty() }, s.getString("ref").replace(';', ' '), s.getInt("mw") == 1) }
         fun <T> JSONArray.each(f: (JSONObject) -> T) = List(length()) { f(getJSONObject(it)) }
         turns = o.getJSONArray("turns").each { Maneuver(it.getString("t"), it.getDouble("at"), it.getDouble("lane"), it.getInt("exit"), it.getInt("angle"), it.getString("name"), it.getString("ref"), it.getString("nr"), it.getString("junction"), lanes(it), sign(it, "sign"), sign(it, "other")) }
+        cams = o.getJSONArray("cams").let { a -> List(a.length()) { i -> a.getJSONArray(i).let { Cam(it.getDouble(0), it.getInt(1), it.getInt(2)) } } }
         hints = o.getJSONArray("hints").each { Hint(it.getDouble("at"), it.getString("nr"), it.getString("junction"), lanes(it), sign(it, "sign"), sign(it, "other")) }
     }
     /** Index of the last point at or before [m]. */

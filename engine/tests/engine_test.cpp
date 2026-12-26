@@ -60,11 +60,13 @@ int main(int c, char** v) {
   pbf::Tags t{{{"highway", "motorway_link"}, {"ref", "A1"}}}; std::vector<Feature> f; lineFeatures(t, false, f); CHECK(f.size() == 1 && f[0].minZoom == 11);
   CHECK(foldText("Zürich-Œx ÉÇ") == "zurich-oex ec"); CHECK(splitWords("a-b  c1").size() == 3);
   { auto l = parseLanes("left|through|through;right"); CHECK(l.size() == 3 && l[2].arrows == (AThrough | ARight)); CHECK(parseLanes("").empty() && parseLanes("|").size() == 2); }
+  CHECK(cameraLimit("80") == 80 && cameraLimit("50 mph") == 80 && cameraLimit("none") == 0 && cameraLimit("") == 0 && cameraLimit("9999") == 0 && cameraLimit("80;60") == 0);
   // import, twice with different thread counts: identical files
   importRegion({pbf, out, dir, 4, {}}); importRegion({pbf, dir + "/t1.viaro", dir, 1, {}});
   Pack a(out), b(dir + "/t1.viaro"); a.verify(); CHECK(a.tileCount() > 100 && a.tileCount() == b.tileCount()); std::string x, y;
   for (size_t i = 0; i < a.tileCount(); ++i) { auto k = a.entry(i).key; int z = int(k >> 56); uint32_t tx = uint32_t(k >> 28) & 0xfffffff, ty = uint32_t(k) & 0xfffffff; CHECK(a.tile(z, tx, ty, x) && b.tile(z, tx, ty, y) && x == y); }
   CHECK(!a.tile(14, 1, 1, x));
+  CHECK(a.section("cams").size() >= sizeof(Camera) && a.section("cams") == b.section("cams"));
   for (char const* n : {"rnodes", "rhalf", "redges", "rattr", "rban", "rgeom", "rstr", "sdocs", "swords", "sposts", "saddr", "sstr", "omatrix"}) CHECK(!a.section(n).empty() || std::string(n) == "rban");
   for (char const* n : {"rnodes", "rhalf", "redges", "rgeom", "rstr", "sdocs", "swords", "sstr"}) CHECK(a.section(n).size() == b.section(n).size());  // text numbering depends on thread order
   std::mt19937 trips(4); CHECK(useAll(a, trips, 40) >= 25);

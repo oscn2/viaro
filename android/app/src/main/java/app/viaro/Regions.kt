@@ -15,7 +15,7 @@ data class RegionSource(val id: String, val name: String, val url: String) {
 /** Where files are and which regions are open. A region changes only after a complete file is in place. */
 class Regions(private val context: Context) {
     /** [routable] is false for files of the first test version, which only hold the map. */
-    data class Open(val source: RegionSource, val handle: Long, val stamp: Long, val size: Long, val routable: Boolean)
+    data class Open(val source: RegionSource, val handle: Long, val stamp: Long, val size: Long, val routable: Boolean, val cameras: Boolean)
 
     private val prefs = context.getSharedPreferences("regions", Context.MODE_PRIVATE)
     val dir = File(context.filesDir, "regions").apply { mkdirs() }
@@ -35,6 +35,8 @@ class Regions(private val context: Context) {
 
     /** The best region for all these points (lat, lon, ...), or null. */
     fun at(vararg p: Double): Open? = candidates(*p).firstOrNull()
+    /** A detailed map is loaded here. */
+    fun known(lat: Double, lon: Double) = _all.value.any { Engine.detailed(it.handle, lat, lon) }
     fun candidates(vararg p: Double): List<Open> = _all.value.filter { r -> r.routable && (p.indices step 2).all { Engine.covers(r.handle, p[it], p[it + 1]) } }
 
     /** Makes the first route there quick. */
@@ -50,7 +52,7 @@ class Regions(private val context: Context) {
             try {
                 val h = Engine.open(f.path)
                 try { if (prefs.getLong(s.file, 0) != stamp) { Engine.verify(h); prefs.edit().putLong(s.file, stamp).apply() } } catch (e: Exception) { Engine.close(h); throw e }
-                now.add(Open(s, h, stamp, f.length(), Engine.hasRoads(h)))
+                now.add(Open(s, h, stamp, f.length(), Engine.hasRoads(h), Engine.hasCameras(h)))
             } catch (e: Exception) {
                 Log.e("viaro", "region ${s.id} cannot be opened", e)
                 File(dir, "${s.file}.damaged").let { d -> d.delete(); f.renameTo(d) }  // offer a new download, do not fail again

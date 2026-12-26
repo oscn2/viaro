@@ -15,6 +15,10 @@ object Engine {
     /** Prepares routing so the first route is quick. */
     @Throws(IOException::class) external fun warm(handle: Long)
     external fun hasRoads(handle: Long): Boolean
+    /** Whether the region really shows something here; [covers] also says yes a few kilometres outside. */
+    external fun detailed(handle: Long, lat: Double, lon: Double): Boolean
+    /** False for regions made before the app knew speed cameras. */
+    external fun hasCameras(handle: Long): Boolean
     // Text is UTF-8 bytes, answers are JSON; null means nothing found.
     @Throws(IOException::class) external fun find(handle: Long, query: ByteArray, lat: Double, lon: Double, limit: Int): ByteArray?
     @Throws(IOException::class) external fun nearest(handle: Long, classes: ByteArray, lat: Double, lon: Double, limit: Int): ByteArray?

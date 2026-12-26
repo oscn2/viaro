@@ -42,6 +42,8 @@ class Session(private val app: ViaroApp) {
     val rerouting = MutableStateFlow(false)
     private val _troubles = MutableStateFlow<List<Trouble>>(emptyList()); /** Messages on the shown route. */ val troubles: StateFlow<List<Trouble>> = _troubles
     /** Kinds of trouble the shown route goes around, like "closure,jam". */
+    /** The speed camera the driver is coming to, or null. */
+    val camera = MutableStateFlow<Cam?>(null)
     val avoided = MutableStateFlow("")
     private val warned = HashSet<String>()
     val driving get() = _mode.value is Mode.Driving
@@ -50,7 +52,7 @@ class Session(private val app: ViaroApp) {
 
     init { scope.launch { app.locator.fix.collect { if (it != null) onFix(it) } }
         scope.launch { app.traffic.version.collect { if (it > 0) look(true) } }
-        scope.launch { _mode.collect { m -> app.traffic.run(m is Mode.Driving || m is Mode.Preview || m is Mode.Calculating); if (m !is Mode.Driving && m !is Mode.Preview) { _troubles.value = emptyList(); avoided.value = ""; warned.clear() } } } }
+        scope.launch { _mode.collect { m -> app.traffic.run(m is Mode.Driving || m is Mode.Preview || m is Mode.Calculating); if (m !is Mode.Driving && m !is Mode.Preview) { _troubles.value = emptyList(); avoided.value = ""; warned.clear(); camera.value = null } } } }
 
     /** Which messages lie ahead on the route. A new closure or long delay leads to a new route. */
     private suspend fun look(news: Boolean) {
@@ -62,6 +64,13 @@ class Session(private val app: ViaroApp) {
         if (driving && gone.isNotEmpty() && warned.add("avoided $gone ${t.targets.hashCode()}")) { app.voice.avoided(gone); message.value = if ("closure" in gone) R.string.avoiding_closure else R.string.avoiding_jam }
     }
     private fun warn(at: Double) { val x = _troubles.value.firstOrNull { it.to > at && it.from - at < 5500 && warned.add(it.id) } ?: return; app.voice.trouble(x, (x.from - at).coerceAtLeast(0.0)) }
+
+    /** Early enough to react: about 12 seconds ahead, at least 250 m. Spoken once. */
+    private fun cameras(t: Trip, s: NavState) {
+        val v = app.locator.fix.value?.speed?.coerceAtLeast(0.0) ?: 0.0
+        val x = if (app.settings.speedCams && !s.off) t.cams.firstOrNull { it.at > s.at - 5 && it.at - s.at < maxOf(250.0, v * 12) } else null
+        camera.value = x; if (x != null && warned.add("camera ${x.id}")) app.voice.camera(x)
+    }
 
     fun show(p: Place) { if (!driving) { drop(); _mode.value = Mode.Show(p) } }
     fun browse() { if (!driving) { drop(); _mode.value = Mode.Browse } }
@@ -141,6 +150,7 @@ class Session(private val app: ViaroApp) {
             if ((_mode.value as? Mode.Driving)?.trip !== t) return@launch  // replaced meanwhile
             _nav.value = s; _road.value = Road(s.name, s.ref, s.limit)
             if (!rerouting.value) { s.say.forEach { app.voice.turn(t, it) }; if (s.say.isEmpty() && (s.next < 0 || s.toNext > 700 || s.toNext < 0)) warn(s.at) }
+            cameras(t, s)
             if (!s.estimated) speed(app.locator.fix.value?.speed ?: 0.0, s.limit)
             if (System.currentTimeMillis() - noted > 60_000) { noted = System.currentTimeMillis(); remember(t.targets.takeLast(s.stops.coerceAtLeast(1))) }
             if (s.done && !arriving) { arriving = true; scope.launch { delay(9000); arriving = false; if ((_mode.value as? Mode.Driving)?.trip === t) end() } }

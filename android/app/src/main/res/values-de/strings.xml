@@ -168,4 +168,13 @@
     <string name="k_office">Büro, Dienstleistung</string>
     <string name="k_culture">Kultur, Verein</string>
     <string name="k_nature">Natur</string>
+    <string name="camera">Blitzer</string>
+    <string name="speed_cams">Vor festen Blitzern auf der Route warnen</string>
+    <string name="speed_cams_text">In jedem Land gleich, aus OpenStreetMap. Manche Länder verbieten solche Warnungen, zum Beispiel die Schweiz, Deutschland und Frankreich: Dort liegt es in der eigenen Verantwortung.</string>
+    <string name="speed_cams_renew">Ihre Karte enthält die Blitzer noch nicht. Sie wird von selbst noch einmal geladen und aufbereitet.</string>
+    <string name="load_here">Hier fehlt die genaue Karte. Herunterladen?</string>
+    <string name="looking_here">Passende Karte wird gesucht…</string>
+    <string name="no_answer">Keine Antwort vom Kartenserver. Bitte die Verbindung prüfen.</string>
+    <string name="no_region_here">Für diesen Ort gibt es keine genaue Karte.</string>
+    <string name="already_loading">Die Karte für diesen Ort wird bereits geladen.</string>
 </resources>

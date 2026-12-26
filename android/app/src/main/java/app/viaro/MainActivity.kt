@@ -106,13 +106,14 @@ class MainActivity : ComponentActivity() {
         }
         // An import that was cut off (killed, power lost) goes on by itself.
         LaunchedEffect(interrupted) { if (interrupted && !app.health.safeMode) ImportService.start(this@MainActivity, emptyList()) }
-        LaunchedEffect(maps, checked) { if (maps.isNotEmpty() && checked && app.settings.autoUpdate && !app.health.safeMode && status?.running != true && status?.phase != ImportStatus.Phase.STOPPED) { delay(60_000); val old = maps.filter { (app.regions.rules(it.source) < Regions.RULES || System.currentTimeMillis() - it.stamp > 14 * 86_400_000L) && it.source.url.isNotEmpty() }
+        LaunchedEffect(maps, checked, app.settings.speedCams) { val cams = app.settings.speedCams && maps.any { !it.cameras }; if (maps.isNotEmpty() && checked && (app.settings.autoUpdate || cams) && !app.health.safeMode && status?.running != true && status?.phase != ImportStatus.Phase.STOPPED) { delay(if (cams) 5_000 else 60_000); val old = maps.filter { (cams && !it.cameras || app.settings.autoUpdate && (app.regions.rules(it.source) < Regions.RULES || System.currentTimeMillis() - it.stamp > 14 * 86_400_000L)) && it.source.url.isNotEmpty() }
             if (!session.driving && old.isNotEmpty() && (app.settings.updateMobile || freeNetwork())) ImportService.start(this@MainActivity, old.map { it.source }) } }
         LaunchedEffect(drawn) { if (drawn) { delay(4000); app.health.startWorked() } }
         LaunchedEffect(drawn, fix != null) { if (drawn && fix != null && !centred) { centred = true; if (mode is Mode.Browse) session.follow.value = true } }
 
         val trip = (mode as? Mode.Driving)?.trip ?: (mode as? Mode.Preview)?.trip
         LaunchedEffect(trip) { driver.setTrip(trip); if (mode is Mode.Preview && trip != null) { delay(60); driver.showAll(withContext(Dispatchers.Default) { trip.piece(0.0, trip.metres) }) } }
+        val camera by session.camera.collectAsStateWithLifecycle(); var wish by remember { mutableStateOf<Wish?>(null) }
         val troubles by session.troubles.collectAsStateWithLifecycle(); LaunchedEffect(troubles, trip, drawn) { driver.setTroubles(troubles) }
         LaunchedEffect(nav, trip) { if (mode is Mode.Driving) driver.setState(nav) }
         val news by imported.collectAsStateWithLifecycle(); LaunchedEffect(news, drawn) { if (drawn && news.isNotEmpty()) { centred = true; driver.showAll(news); imported.value = emptyList() } }
@@ -129,7 +130,7 @@ class MainActivity : ComponentActivity() {
         }
         // Nobody touched anything for 15 s while driving: close menus and follow again.
         LaunchedEffect(driving) { while (true) { delay(1000); if ((driving || (app.locator.fix.value?.speed ?: 0.0) > 4 && mode is Mode.Browse) && android.os.SystemClock.elapsedRealtime() - driver.lastTouch > 15_000) { if (page == "along" || driving) page = ""; if (page.isEmpty()) session.follow.value = true } } }
-        LaunchedEffect(message) { if (message != null) { delay(6000); session.message.value = null } }
+        LaunchedEffect(message) { if (message == R.string.no_map_there) (session.mode.value as? Mode.Show)?.place?.let { p -> if (!app.regions.known(p.lat, p.lon)) wish = Wish(p.lat, p.lon) }; if (message != null) { delay(6000); session.message.value = null } }
         BackHandler(page.isNotEmpty() || (mode !is Mode.Browse && !driving)) { if (page.isNotEmpty()) page = "" else session.browse() }
 
         var topH by remember { mutableIntStateOf(0) }; var bottomH by remember { mutableIntStateOf(0) }; val wide = LocalConfiguration.current.screenWidthDp > LocalConfiguration.current.screenHeightDp
@@ -140,6 +141,7 @@ class MainActivity : ComponentActivity() {
                 session.stopCountdown()
                 val m = session.mode.value; if (m is Mode.Browse || m is Mode.Show) scope.launch { val z = driver.map?.cameraPosition?.zoom ?: 15.0; val reach = 24 * 40_075_000 * Math.cos(Math.toRadians(p.latitude)) / 512 / Math.pow(2.0, z)
                     val mark = marks.firstOrNull { metresBetween(it.place.lat, it.place.lon, p.latitude, p.longitude) < reach * 1.6 }?.place
+                    if (mark == null && app.regions.looked.value && !app.health.safeMode && !app.regions.known(p.latitude, p.longitude)) { wish = Wish(p.latitude, p.longitude); return@launch }
                     val f = mark ?: withContext(Dispatchers.Default) { try { app.regions.at(p.latitude, p.longitude)?.let { r -> Engine.describe(r.handle, p.latitude, p.longitude, reach)?.let { Place.of(org.json.JSONObject(String(it))) } } } catch (_: Exception) { null } }
                     if (f != null) session.show(f.copy(metres = -1.0)) else session.browse() }
             }, onHold = { p -> if (!session.driving) session.show(Place(getString(R.string.dropped_pin), p.latitude, p.longitude, "%.5f, %.5f".format(java.util.Locale.ROOT, p.latitude, p.longitude))) }, onDrawn = { drawn = true })
@@ -150,7 +152,7 @@ class MainActivity : ComponentActivity() {
             // Top: search or the next turn
             Box(Modifier.align(Alignment.TopStart).then(area).onSizeChanged { topH = it.height + 40 }) {
                 val m = mode
-                if (m is Mode.Driving) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { TurnPanel(m.trip, nav, busy, Modifier.fillMaxWidth()); if (!busy) TroubleBar(troubles, nav?.at ?: 0.0) }
+                if (m is Mode.Driving) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { TurnPanel(m.trip, nav, busy, Modifier.fillMaxWidth()); camera?.let { CameraBar(it, nav?.at ?: 0.0) }; if (!busy) TroubleBar(troubles, nav?.at ?: 0.0) }
                 else if (!app.health.safeMode) Surface({ page = "search" }, Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(27.dp), shadowElevation = 5.dp) { Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton({ page = "settings" }) { Icon(Icons.menu, stringResource(R.string.settings)) }; Text(stringResource(R.string.search_hint), Modifier.weight(1f), fontSize = 17.sp); Icon(Icons.search, null, Modifier.padding(end = 16.dp)) } }
             }
@@ -176,6 +178,7 @@ class MainActivity : ComponentActivity() {
                     Mode.Browse -> if (checked && looked && (maps.none { it.routable } || status?.running == true || status?.phase == ImportStatus.Phase.FAILED)) DataPanel(status, maps.any { it.routable }, maps.isNotEmpty()) { page = "maps" }
                 }
             }
+            wish?.let { w -> AskHere(app, w, { wish = null }) { wish = null; download(listOf(it)) } }
             if (page == "search") SearchScreen(app, { driver.map?.cameraPosition?.target?.let { it.latitude to it.longitude } ?: (46.9 to 8.2) }, { page = "" }) { p -> page = ""; app.settings.visited(p); session.show(p) }
             if (page == "settings") SettingsScreen(app, status, { page = "" }) { page = "maps" }
             if (page == "maps") MapsScreen(app, status, { page = "settings" }) { download(it) }

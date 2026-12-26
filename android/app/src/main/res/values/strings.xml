@@ -171,4 +171,13 @@
     <string name="k_office">Office, service</string>
     <string name="k_culture">Culture, club</string>
     <string name="k_nature">Nature</string>
+    <string name="camera">Speed camera</string>
+    <string name="speed_cams">Warn about fixed speed cameras on the route</string>
+    <string name="speed_cams_text">Same in every country, from OpenStreetMap. Some countries forbid such warnings, for example Switzerland, Germany and France: there it is your own responsibility.</string>
+    <string name="speed_cams_renew">Your map does not contain the cameras yet. It is downloaded and prepared once more by itself.</string>
+    <string name="load_here">No detailed map here. Download it?</string>
+    <string name="looking_here">Looking for the right map…</string>
+    <string name="no_answer">No answer from the map server. Please check the connection.</string>
+    <string name="no_region_here">There is no detailed map for this place.</string>
+    <string name="already_loading">The map for this place is already being loaded.</string>
 </resources>

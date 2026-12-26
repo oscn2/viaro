@@ -19,6 +19,8 @@ class Settings(private val c: Context) {
     var voiceOn by flag("voice", true)
     var speakNames by flag("names", false)
     var speedTone by flag("speedTone", true)
+    /** Off until the user wants it; the same in every country. */
+    var speedCams by flag("speedCams", false)
     var autoUpdate by flag("autoUpdate", true)
     /** Map updates by themselves also over mobile data. A download the user starts always runs on any network. */
     var updateMobile by flag("updateMobile", true)

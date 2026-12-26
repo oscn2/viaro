@@ -126,6 +126,8 @@ app.regions.all.value.flatMap { r -> try { Place.answers(Engine.find(r.handle, t
         s.voices.forEach { (id, name) -> Row(Modifier.fillMaxWidth().clickable { s.voice = id; app.voice.sample() }, verticalAlignment = Alignment.CenterVertically) { RadioButton(s.voice == id, { s.voice = id; app.voice.sample() }); Text(id.take(2).uppercase() + " · " + name) } }
         switch(R.string.speak_names, s.speakNames) { s.speakNames = it }
         head(R.string.warnings); switch(R.string.speed_tone, s.speedTone) { s.speedTone = it }
+        switch(R.string.speed_cams, s.speedCams) { s.speedCams = it }; Text(stringResource(R.string.speed_cams_text), style = MaterialTheme.typography.bodySmall)
+        if (s.speedCams && maps.any { !it.cameras }) Text(stringResource(R.string.speed_cams_renew), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
         head(R.string.avoid); Avoid(s) {}
         head(R.string.my_places)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { OutlinedButton({ open.launch(arrayOf("*/*")) }) { Text(stringResource(R.string.import_places)) }; if (marks.isNotEmpty()) OutlinedButton({ save.launch("viaro.kml") }) { Text(stringResource(R.string.export_places)) } }

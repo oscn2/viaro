@@ -57,7 +57,13 @@ Trip::Trip(std::shared_ptr<Region const> r, std::vector<double> const& p, double
     if (!fresh || round == 6) { for (auto const& [id, in] : met) { m_known.push_back(id); if (std::none_of(here.begin(), here.end(), [&](auto& x) { return traffic->list[x.incident].id == id; }) && lostSeconds(*in, 0)) { m_avoided += m_avoided.empty() ? "" : ","; m_avoided += kTroubleNames[size_t(in->kind)]; } } break; }
     extra.assign(cost.begin(), cost.end());
   }
+  { std::lock_guard l(m_region->routing); m_cams = camerasOn(m_region->pack, *m_guide, m_region->roads, m_region->ready()); }
   m_nav = std::make_unique<Navigator>(*m_guide);
+}
+std::string Trip::json() const {
+  std::string o = m_guide->json(m_region->roads); o.pop_back(); o += ",\"cams\":["; bool f = true;
+  for (auto const& c : m_cams) { if (!f) o += ','; f = false; o += "[" + std::to_string(int(c.at)) + "," + std::to_string(c.limit) + "," + std::to_string(c.index) + "]"; }
+  return o + "]}";
 }
 std::string Trip::troubles(TrafficNow const& t, double from) const {
   std::string o = "{\"avoided\":"; quote(o, m_avoided); o += ",\"list\":["; bool f = true;

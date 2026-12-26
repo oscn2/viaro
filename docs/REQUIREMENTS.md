@@ -23,7 +23,7 @@ What Viaro must do. Taken from daily use of the previous app; no code is carried
 - N7 Fuel, parking, rest area, food, charging along the route ahead; one tap adds a stop.
 - N8 Traffic incidents and closures from public feeds; closures are routed around.
 - N9 On the lock screen the map stays visible; a touch asks to unlock.
-- N10 Speed cameras follow each country's law in the public app.
+- N10 Warnings about fixed speed cameras: one switch, the same in every country, off at first, with a note that some countries forbid them.
 
 ## Search
 - S1 Plain addresses work: street, number, town in any order.

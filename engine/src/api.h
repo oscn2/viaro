@@ -1,5 +1,6 @@
 // What an app needs, in one place: an open region and a trip through it. Answers are JSON or plain numbers.
 #pragma once
+#include "cameras.h"
 #include "guide.h"
 #include "search.h"
 #include "traffic.h"
@@ -9,12 +10,15 @@ class Region {
 public:
   bool covers(double lat, double lon) const { Pt p = project(lat, lon); return covers(p); }
   bool covers(Pt p) const { return pack.has(10, uint32_t(p.x) >> (kWorldBits - 10), uint32_t(p.y) >> (kWorldBits - 10)); }
+  // Finer than covers(): the tiles of a region reach a little over its border.
+  bool detailed(double lat, double lon) const { Pt p = project(lat, lon); int const x = p.x >> (kWorldBits - 14), y = p.y >> (kWorldBits - 14); for (int i = -1; i < 2; ++i) for (int j = -1; j < 2; ++j) if (x + i >= 0 && y + j >= 0 && pack.has(14, uint32_t(x + i), uint32_t(y + j))) return true; return false; }
   explicit Region(std::string const& path) : pack(path), roads(pack), overlay(pack, roads), search(pack) {}
   Pack const pack; Roads const roads; Overlay const overlay; Search const search;
   std::string find(std::string_view q, double lat, double lon, size_t limit) const;
   std::string nearest(std::string_view classes, double lat, double lon, size_t limit) const;  // "fuel,charging"
   std::string describe(double lat, double lon, double maxMetres) const;                      // "" when nothing is there
   std::string roadAt(double lat, double lon, double heading) const;                          // name and limit of the road driven on
+  bool hasCameras() const { return !pack.section("cams").empty(); }                          // false: made by an older version
   std::mutex mutable routing; std::unique_ptr<Router> mutable router;                        // made when first needed
   Router& ready() const;
 };
@@ -24,12 +28,12 @@ public:
   Trip(std::shared_ptr<Region const> r, std::vector<double> const& points, double heading, RouteOptions const& o, std::shared_ptr<TrafficNow const> traffic = nullptr);
   // Messages ahead of the driver as JSON; `new` marks those the route was not calculated with.
   std::string troubles(TrafficNow const& t, double at) const;
-  std::string json() const { return m_guide->json(m_region->roads); }
+  std::string json() const;  // with "cams": [[metres from the start, limit, number], ...]
   std::vector<double> line() const;                                     // lat, lon, metres from the start, ...
   std::string update(Fix const& f); std::string tick(double time);
   std::string along(std::string_view classes, double fromMetres, size_t limit) const;
   Guide const& guide() const { return *m_guide; }
 private:
-  std::shared_ptr<Region const> m_region; std::unique_ptr<Guide> m_guide; std::mutex m_m; std::unique_ptr<Navigator> m_nav; std::vector<std::string> m_known; std::string m_avoided;
+  std::shared_ptr<Region const> m_region; std::unique_ptr<Guide> m_guide; std::mutex m_m; std::unique_ptr<Navigator> m_nav; std::vector<std::string> m_known; std::string m_avoided; std::vector<CameraAhead> m_cams;
 };
 }  // namespace viaro

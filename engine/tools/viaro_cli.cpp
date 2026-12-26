@@ -38,6 +38,10 @@ int main(int c, char** v) try {
     if (std::string(v[3]) == "-") { while (std::scanf("%lf,%lf %lf,%lf", &a, &b, &x, &y) == 4) one(); } else if (c > 4 && std::sscanf(v[3], "%lf,%lf", &a, &b) == 2 && std::sscanf(v[4], "%lf,%lf", &x, &y) == 2) one();
     return 0;
   }
+  if (cmd == "cams" && c == 3) { Pack p(v[2]); auto d = p.section("cams"); for (size_t i = 1; i < d.size() / sizeof(Camera); ++i) { Camera x; std::memcpy(&x, d.data() + i * sizeof x, sizeof x); double la, lo; unproject({x.x, x.y}, la, lo); std::printf("%.6f %.6f %u\n", la, lo, x.limit); } return 0; }
+  if (cmd == "cams" && c == 5) {  // cams file lat,lon lat,lon : the line of the route, then the cameras on it
+    double a, b, x, y; if (std::sscanf(v[3], "%lf,%lf", &a, &b) != 2 || std::sscanf(v[4], "%lf,%lf", &x, &y) != 2) return 1; Trip t(std::make_shared<Region const>(v[2]), {a, b, x, y}, -1, {}); auto l = t.line();
+    for (size_t i = 0; i < l.size(); i += 3) std::printf("%.6f %.6f %.1f\n", l[i], l[i + 1], l[i + 2]); auto j = t.json(); std::printf("%s\n", j.substr(j.rfind("\"cams\"")).c_str()); return 0; }
   if (cmd == "guide" && c >= 5) {  // guide file lat,lon lat,lon [drive]
     Pack p(v[2]); Roads r(p); Overlay ov(p, r); Router q(r); q.overlay = &ov; double a, b, x, y; if (std::sscanf(v[3], "%lf,%lf", &a, &b) != 2 || std::sscanf(v[4], "%lf,%lf", &x, &y) != 2) return 1;
     auto s = q.route(project(a, b), project(x, y), -1, {}); if (s.parts.empty()) { std::printf("no route\n"); return 1; } Guide g(r, s, {});

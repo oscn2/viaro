@@ -4,6 +4,7 @@
 #include "importer.h"
 #include "tiles.h"
 #include <algorithm>
+#include <cmath>
 #include <ctime>
 #include <jni.h>
 #include <memory>
@@ -44,6 +45,8 @@ JNIEXPORT jbyteArray JNICALL Java_app_viaro_Engine_tile(JNIEnv* e, jobject, jlon
 JNIEXPORT jboolean JNICALL Java_app_viaro_Engine_covers(JNIEnv*, jobject, jlong h, jdouble la, jdouble lo) { auto p = get(h); return p && p->covers(la, lo); }
 JNIEXPORT void JNICALL Java_app_viaro_Engine_verify(JNIEnv* e, jobject, jlong h) { guarded<int>(e, 0, [&] { if (auto p = get(h)) p->pack.verify(); return 0; }); }
 JNIEXPORT void JNICALL Java_app_viaro_Engine_warm(JNIEnv* e, jobject, jlong h) { guarded<int>(e, 0, [&] { if (auto p = get(h); p && !p->roads.empty()) { std::lock_guard l(p->routing); p->ready(); } return 0; }); }
+JNIEXPORT jboolean JNICALL Java_app_viaro_Engine_detailed(JNIEnv*, jobject, jlong h, jdouble la, jdouble lo) { auto p = get(h); return p && std::abs(la) <= 85 && std::abs(lo) <= 180 && p->detailed(la, lo); }
+JNIEXPORT jboolean JNICALL Java_app_viaro_Engine_hasCameras(JNIEnv*, jobject, jlong h) { auto p = get(h); return p && p->hasCameras(); }
 JNIEXPORT jboolean JNICALL Java_app_viaro_Engine_hasRoads(JNIEnv*, jobject, jlong h) { auto p = get(h); return p && !p->roads.empty() && !p->search.empty(); }
 JNIEXPORT jbyteArray JNICALL Java_app_viaro_Engine_find(JNIEnv* e, jobject, jlong h, jbyteArray q, jdouble la, jdouble lo, jint n) { return guarded<jbyteArray>(e, nullptr, [&]() -> jbyteArray { auto p = get(h); return p ? bytes(e, p->find(bytes(e, q), la, lo, size_t(n))) : nullptr; }); }
 JNIEXPORT jbyteArray JNICALL Java_app_viaro_Engine_nearest(JNIEnv* e, jobject, jlong h, jbyteArray c, jdouble la, jdouble lo, jint n) { return guarded<jbyteArray>(e, nullptr, [&]() -> jbyteArray { auto p = get(h); return p ? bytes(e, p->nearest(bytes(e, c), la, lo, size_t(n))) : nullptr; }); }
