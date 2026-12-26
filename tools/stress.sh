@@ -9,6 +9,8 @@ for i in $(seq $N); do
   [ $((i % 5)) = 0 ] && $A shell settings put system user_rotation $((RANDOM % 4))  # turn during the start
 done
 echo "cold starts: $N, failed: $bad, median $(printf '%s\n' "${times[@]}" | sort -n | sed -n "$((N/2+1))p") ms"
+# such quick starts lead to safe mode, whose button the swipes would press: wait for a start that counts as good
+$A shell settings put system user_rotation 0; $A shell input keyevent HOME; sleep 1; $A shell am force-stop $PKG; start >/dev/null; sleep 5
 p0=$($A shell pidof $PKG)
 for i in $(seq $T); do $A shell "settings put system user_rotation $((i % 4)); input swipe 300 900 700 500 120"; done
 $A shell settings put system user_rotation 0

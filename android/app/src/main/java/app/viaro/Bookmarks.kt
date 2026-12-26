@@ -54,8 +54,6 @@ class Bookmarks(private val c: Context) {
         val w = plain(q).split(' ').filter { it.isNotEmpty() }; if (w.isEmpty()) return emptyList()
         return _all.value.filter { b -> val n = plain(b.place.name + " " + b.place.city).split(' ') + if (b.home) HOME else emptyList(); w.all { x -> n.any { it.startsWith(x) } } }.sortedByDescending { it.home }.take(6)
     }
-    private fun plain(s: String) = java.text.Normalizer.normalize(s.lowercase(), java.text.Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "").replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
-
     /** KML, KMZ or GPX. Returns how many places were new. */
     fun import(uri: Uri, fallback: String): Int {
         val found = ArrayList<Bookmark>()
@@ -96,5 +94,10 @@ class Bookmarks(private val c: Context) {
         _all.value.groupBy { it.list }.forEach { (l, v) -> b.append("<Folder><name>${e(l)}</name>\n"); v.forEach { b.append("<Placemark><name>${e(it.place.name)}</name><Point><coordinates>${it.place.lon},${it.place.lat}</coordinates></Point></Placemark>\n") }; b.append("</Folder>\n") }
         (c.contentResolver.openOutputStream(uri, "wt") ?: throw java.io.IOException("cannot write the file")).use { it.write(b.append("</Document></kml>\n").toString().toByteArray()) }
     }
-    companion object { private val HOME = listOf("home", "zuhause", "daheim", "casa", "maison") }
+    companion object {
+        /** Every word of the question begins a word of the name. */
+        fun fits(q: String, name: String): Boolean { val n = plain(name).split(' '); return plain(q).split(' ').filter { it.isNotEmpty() }.let { w -> w.isNotEmpty() && w.all { x -> n.any { it.startsWith(x) } } } }
+        private fun plain(s: String) = java.text.Normalizer.normalize(s.lowercase(), java.text.Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "").replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+        private val HOME = listOf("home", "zuhause", "daheim", "casa", "maison")
+    }
 }

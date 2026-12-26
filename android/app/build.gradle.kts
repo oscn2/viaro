@@ -16,11 +16,12 @@ android {
         applicationId = "app.viaro"  // never change: updates and Obtainium entries depend on it
         minSdk = 26
         targetSdk = 36
-        versionCode = 26122601  // yyMMddNN, always higher than the last release
-        versionName = "2026.12.26-1"  // equals the release tag without "v"
+        versionCode = 26122602  // yyMMddNN, always higher than the last release
+        versionName = "2026.12.26-2"  // equals the release tag without "v"
         ndk { abiFilters += if (project.hasProperty("phone")) listOf("arm64-v8a") else listOf("arm64-v8a", "x86_64") }  // -Pphone: half the size
         externalNativeBuild { cmake { arguments += listOf("-DANDROID_STL=c++_static"); targets += "viaro_jni" } }
     }
+    lint { disable += "MissingTranslation" }  // Spanish only has what the voice says; German is compared by tools/strings_check.py
     externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1" } }
     signingConfigs {
         if (signingFile != null) create("viaro") {
@@ -29,7 +30,7 @@ android {
         }
     }
     buildTypes {
-        debug { externalNativeBuild { cmake { arguments += "-DCMAKE_BUILD_TYPE=RelWithDebInfo" } } }
+        debug { signingConfig = signingConfigs.findByName("viaro") ?: signingConfigs.getByName("debug"); externalNativeBuild { cmake { arguments += "-DCMAKE_BUILD_TYPE=RelWithDebInfo" } } }
         release { isMinifyEnabled = false; signingConfig = signingConfigs.findByName("viaro") ?: signingConfigs.getByName("debug") }
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }

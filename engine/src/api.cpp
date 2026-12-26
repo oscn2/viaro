@@ -2,6 +2,7 @@
 #include "geom.h"
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <unordered_map>
 namespace viaro {
 using SV = std::string_view;
@@ -33,16 +34,40 @@ std::string Region::roadAt(double la, double lo, double heading) const {
   auto const& a = roads.attr(best->edge * 2); std::string o = "{\"name\":"; quote(o, roads.str(a.name)); o += ",\"ref\":"; quote(o, roads.str(a.ref)); return o + ",\"limit\":" + std::to_string(a.speed[dir]) + ",\"cls\":" + std::to_string(a.cls) + "}";
 }
 
-Trip::Trip(std::shared_ptr<Region const> r, std::vector<double> const& p, double heading, RouteOptions const& o) : m_region(std::move(r)) {
+Trip::Trip(std::shared_ptr<Region const> r, std::vector<double> const& p, double heading, RouteOptions const& o, std::shared_ptr<TrafficNow const> traffic) : m_region(std::move(r)) {
   if (m_region->roads.empty()) throw Error("no road data"); if (p.size() < 4 || p.size() % 2) throw Error("two places are needed");
-  RouteResult all; std::vector<double> stops;
-  { std::lock_guard l(m_region->routing); auto& router = m_region->ready();
-    for (size_t i = 0; i + 3 < p.size(); i += 2) {
-      auto q = router.route(at(p[i], p[i + 1]), at(p[i + 2], p[i + 3]), heading, o); if (q.parts.empty()) throw Error("no route");
-      for (auto const& x : q.parts) all.parts.push_back(x); all.seconds += q.seconds; all.metres += q.metres; all.cost += q.cost; stops.push_back(all.metres);
-      heading = m_region->roads.arriving(q.parts.back().half) * 360. / 256;
-    } }
-  m_guide = std::make_unique<Guide>(m_region->roads, all, stops); m_nav = std::make_unique<Navigator>(*m_guide);
+  auto const& roads = m_region->roads; std::vector<std::pair<Half, uint32_t>> extra; std::unordered_map<Half, uint32_t> cost; std::map<std::string, Incident const*> met;
+  // With traffic: look what lies on the route, make those roads cost more, look again. Ends when nothing new turns up.
+  for (int round = 0;; ++round) {
+    RouteResult all; std::vector<double> stops; double h = heading;
+    { std::lock_guard l(m_region->routing); auto& router = m_region->ready();
+      for (size_t i = 0; i + 3 < p.size(); i += 2) {
+        auto q = router.route(at(p[i], p[i + 1]), at(p[i + 2], p[i + 3]), h, o, extra); if (q.parts.empty()) throw Error("no route");
+        for (auto const& x : q.parts) all.parts.push_back(x); all.seconds += q.seconds; all.metres += q.metres; all.cost += q.cost; stops.push_back(all.metres);
+        h = roads.arriving(q.parts.back().half) * 360. / 256;
+      } }
+    m_guide = std::make_unique<Guide>(roads, all, stops); if (!traffic) break;
+    auto const here = onRoute(*traffic, *m_guide, roads); bool fresh = false;
+    for (auto const& x : here) {
+      auto const& in = traffic->list[x.incident]; int const lost = lostSeconds(in, x.to - x.from); if (!met.try_emplace(in.id, &in).second || !lost) continue;
+      fresh = true; double at = 0; double const len = std::max(x.to - x.from, 1.0);
+      for (auto const& q : all.parts) { double const m = roads.length(q.half) * (q.to - q.from), mid = at + m / 2; at += m; if (mid < x.from - 1 || mid > x.to + 1) continue; if (roads.attr(q.half).cls == Ferry) continue;
+        cost[q.half] += uint32_t(std::min(in.kind == Trouble::Closure ? 1800.0 : lost * m / len, 7200.0) * 100); }
+    }
+    if (!fresh || round == 6) { for (auto const& [id, in] : met) { m_known.push_back(id); if (std::none_of(here.begin(), here.end(), [&](auto& x) { return traffic->list[x.incident].id == id; }) && lostSeconds(*in, 0)) { m_avoided += m_avoided.empty() ? "" : ","; m_avoided += kTroubleNames[size_t(in->kind)]; } } break; }
+    extra.assign(cost.begin(), cost.end());
+  }
+  m_nav = std::make_unique<Navigator>(*m_guide);
+}
+std::string Trip::troubles(TrafficNow const& t, double from) const {
+  std::string o = "{\"avoided\":"; quote(o, m_avoided); o += ",\"list\":["; bool f = true;
+  for (auto const& x : onRoute(t, *m_guide, m_region->roads)) {
+    if (x.to < from) continue; auto const& i = t.list[x.incident]; auto name = [&](int c) { auto const* q = t.table->find(c); return q ? t.table->text(q->name) : std::string(); }; auto const* q = t.table->find(i.to); double const lost = i.kind == Trouble::Closure ? 0 : lostSeconds(i, x.to - x.from);
+    bool const known = std::find(m_known.begin(), m_known.end(), i.id) != m_known.end();
+    if (!f) o += ','; f = false; o += "{\"id\":"; quote(o, i.id); o += ",\"kind\":\""; o += kTroubleNames[size_t(i.kind)]; o += "\",\"from\":" + std::to_string(int(x.from)) + ",\"to\":" + std::to_string(int(x.to)) + ",\"lost\":" + std::to_string(int(lost)) + ",\"stated\":" + (i.delay ? "1" : "0") + ",\"new\":" + (known ? "0" : "1");
+    o += ",\"road\":"; quote(o, q ? t.table->text(q->road) : ""); o += ",\"a\":"; quote(o, name(i.from)); o += ",\"b\":"; quote(o, name(i.to)); o += ",\"de\":"; quote(o, i.de); o += ",\"fr\":"; quote(o, i.fr); o += ",\"it\":"; quote(o, i.it); o += '}';
+  }
+  return o + "]}";
 }
 std::vector<double> Trip::line() const { auto const& g = *m_guide; std::vector<double> v; v.reserve(g.pts.size() * 3); for (size_t i = 0; i < g.pts.size(); ++i) { double la, lo; unproject(g.pts[i], la, lo); v.insert(v.end(), {la, lo, g.dist[i]}); } return v; }
 std::string Trip::update(Fix const& f) { at(f.lat, f.lon); std::lock_guard l(m_m); return Navigator::json(m_nav->update(f), m_region->roads); }

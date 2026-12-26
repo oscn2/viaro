@@ -3,6 +3,11 @@ package app.viaro
 import android.content.Context
 
 object Words {
+    /** Texts in the language of the voice, whatever the phone speaks. */
+    fun spoken(c: Context, language: String): Context = c.createConfigurationContext(android.content.res.Configuration(c.resources.configuration).apply { setLocale(java.util.Locale.forLanguageTag(language)) })
+    fun trouble(c: Context, kind: String): String = c.getString(when (kind) { "jam" -> R.string.x_jam; "slow" -> R.string.x_slow; "accident" -> R.string.x_accident; "closure" -> R.string.x_closure; "lane_closed" -> R.string.x_lane; "roadworks" -> R.string.x_works; "obstacle" -> R.string.x_obstacle; "people" -> R.string.x_people
+        "animals" -> R.string.x_animals; "wrong_way" -> R.string.x_wrong_way; "slippery" -> R.string.x_slippery; "fog" -> R.string.x_fog; else -> R.string.x_danger })
+    fun troubleIcon(kind: String) = when (kind) { "jam", "slow" -> "🚗"; "accident" -> "💥"; "closure", "wrong_way" -> "⛔"; "roadworks", "lane_closed" -> "🚧"; else -> "⚠️" }
     fun turn(c: Context, m: Maneuver): String = c.getString(when (m.type) {
         "left" -> R.string.t_left; "right" -> R.string.t_right; "sharp_left" -> R.string.t_sharp_left; "sharp_right" -> R.string.t_sharp_right; "slight_left", "keep_left" -> R.string.t_keep_left; "slight_right", "keep_right" -> R.string.t_keep_right
         "uturn" -> R.string.t_uturn; "exit_left", "exit_right" -> R.string.t_exit; "merge" -> R.string.t_merge; "roundabout" -> R.string.t_roundabout; "ferry" -> R.string.t_ferry; "car_train" -> R.string.t_train; "arrive" -> R.string.t_arrive; else -> R.string.t_straight

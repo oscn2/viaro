@@ -20,6 +20,17 @@ class Settings(private val c: Context) {
     var speakNames by flag("names", false)
     var speedTone by flag("speedTone", true)
     var autoUpdate by flag("autoUpdate", true)
+    /** Map updates by themselves also over mobile data. A download the user starts always runs on any network. */
+    var updateMobile by flag("updateMobile", true)
+    private fun text(key: String, default: String) = object : ReadWriteProperty<Any?, String> {
+        var v by mutableStateOf(p.getString(key, default)!!)
+        override fun getValue(thisRef: Any?, property: KProperty<*>) = v
+        override fun setValue(thisRef: Any?, property: KProperty<*>, value: String) { v = value; p.edit().putString(key, value).apply() }
+    }
+    /** The user's own key for opentransportdata.swiss; stays on the phone. */
+    var trafficKey by text("trafficKey", "")
+    val trafficEvery get() = if (BuildConfig.DEBUG) p.getString("trafficEvery", null)?.toLong() ?: 150_000L else 150_000L
+    val trafficUrl get() = if (BuildConfig.DEBUG) p.getString("trafficUrl", null) ?: Traffic.URL else Traffic.URL
     var noMotorway by flag("noMotorway", false)
     var noToll by flag("noToll", false)
     var noFerry by flag("noFerry", false)
@@ -36,6 +47,10 @@ class Settings(private val c: Context) {
     }
 
     private var _recent by mutableStateOf(try { Place.list(p.getString("recent", "[]")!!) } catch (_: Exception) { emptyList() })
+    /** Places chosen before, the last one first. */
     val recent get() = _recent
-    fun visited(x: Place) { _recent = (listOf(x) + _recent.filter { it.near(x) > 60 }).take(12); p.edit().putString("recent", Place.json(_recent)).apply() }
+    /** 0 for the place chosen last, or a high number. */
+    fun age(x: Place) = _recent.indexOfFirst { it.near(x) < 40 && (it.name == x.name || x.cls == "bookmark" || x.cls == "home") }.let { if (it < 0) 1000 else it }
+    fun forget() { _recent = emptyList(); p.edit().remove("recent").apply() }
+    fun visited(x: Place) { _recent = (listOf(x.copy(metres = -1.0)) + _recent.filter { it.near(x) > 60 }).take(40); p.edit().putString("recent", Place.json(_recent)).apply() }
 }

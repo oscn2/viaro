@@ -2,6 +2,7 @@
 // a number, so a late call for a closed region returns null and never touches freed memory.
 #include "api.h"
 #include "importer.h"
+#include <ctime>
 #include <jni.h>
 #include <memory>
 #include <shared_mutex>
@@ -9,6 +10,7 @@
 using namespace viaro;
 namespace {
 std::shared_mutex gLock; std::unordered_map<jlong, std::shared_ptr<Region const>> gPacks; std::unordered_map<jlong, std::shared_ptr<Trip>> gTrips; jlong gNext = 1;
+Traffic gTraffic;
 std::shared_ptr<Region const> get(jlong h) { std::shared_lock l(gLock); auto i = gPacks.find(h); return i == gPacks.end() ? nullptr : i->second; }
 std::string str(JNIEnv* e, jstring s) { char const* c = e->GetStringUTFChars(s, nullptr); std::string r(c ? c : ""); if (c) e->ReleaseStringUTFChars(s, c); return r; }
 void raise(JNIEnv* e, char const* m) { if (!e->ExceptionCheck()) e->ThrowNew(e->FindClass("java/io/IOException"), m); }
@@ -44,7 +46,7 @@ JNIEXPORT jbyteArray JNICALL Java_app_viaro_Engine_roadAt(JNIEnv* e, jobject, jl
 JNIEXPORT jlong JNICALL Java_app_viaro_Engine_route(JNIEnv* e, jobject, jlong h, jdoubleArray pts, jdouble heading, jint avoid) {
   return guarded<jlong>(e, 0, [&]() -> jlong {
     auto p = get(h); if (!p || !pts) throw Error("no map data"); std::vector<double> v(size_t(e->GetArrayLength(pts))); e->GetDoubleArrayRegion(pts, 0, jsize(v.size()), v.data());
-    auto t = std::make_shared<Trip>(p, v, heading, RouteOptions{(avoid & 1) != 0, (avoid & 2) != 0, (avoid & 4) != 0, (avoid & 8) != 0}); std::unique_lock l(gLock); gTrips[gNext] = std::move(t); return gNext++;
+    auto t = std::make_shared<Trip>(p, v, heading, RouteOptions{(avoid & 1) != 0, (avoid & 2) != 0, (avoid & 4) != 0, (avoid & 8) != 0}, gTraffic.now(double(std::time(nullptr)))); std::unique_lock l(gLock); gTrips[gNext] = std::move(t); return gNext++;
   });
 }
 JNIEXPORT void JNICALL Java_app_viaro_Engine_closeTrip(JNIEnv*, jobject, jlong t) { std::shared_ptr<Trip> last; std::unique_lock l(gLock); if (auto i = gTrips.find(t); i != gTrips.end()) { last = i->second; gTrips.erase(i); } l.unlock(); }
@@ -53,6 +55,10 @@ JNIEXPORT jdoubleArray JNICALL Java_app_viaro_Engine_tripLine(JNIEnv* e, jobject
 JNIEXPORT jbyteArray JNICALL Java_app_viaro_Engine_tripUpdate(JNIEnv* e, jobject, jlong t, jdouble la, jdouble lo, jdouble v, jdouble b, jdouble acc, jdouble time) { return guarded<jbyteArray>(e, nullptr, [&]() -> jbyteArray { auto p = trip(t); return p ? bytes(e, p->update({la, lo, v, b, acc, time})) : nullptr; }); }
 JNIEXPORT jbyteArray JNICALL Java_app_viaro_Engine_tripTick(JNIEnv* e, jobject, jlong t, jdouble time) { return guarded<jbyteArray>(e, nullptr, [&]() -> jbyteArray { auto p = trip(t); return p ? bytes(e, p->tick(time)) : nullptr; }); }
 JNIEXPORT jbyteArray JNICALL Java_app_viaro_Engine_tripAlong(JNIEnv* e, jobject, jlong t, jbyteArray c, jdouble from, jint n) { return guarded<jbyteArray>(e, nullptr, [&]() -> jbyteArray { auto p = trip(t); return p ? bytes(e, p->along(bytes(e, c), from, size_t(n))) : nullptr; }); }
+JNIEXPORT void JNICALL Java_app_viaro_Engine_trafficTables(JNIEnv* e, jobject, jstring d) { guarded<int>(e, 0, [&] { gTraffic.load(str(e, d)); return 0; }); }
+JNIEXPORT jint JNICALL Java_app_viaro_Engine_trafficFeed(JNIEnv* e, jobject, jbyteArray x, jboolean full) { return guarded<jint>(e, 0, [&] { return jint(gTraffic.feed(bytes(e, x), full)); }); }
+JNIEXPORT void JNICALL Java_app_viaro_Engine_trafficClear(JNIEnv* e, jobject) { guarded<int>(e, 0, [&] { gTraffic.feed("", true); return 0; }); }
+JNIEXPORT jbyteArray JNICALL Java_app_viaro_Engine_tripTroubles(JNIEnv* e, jobject, jlong t, jdouble at) { return guarded<jbyteArray>(e, nullptr, [&]() -> jbyteArray { auto p = trip(t); auto n = gTraffic.now(double(std::time(nullptr))); return p && n ? bytes(e, p->troubles(*n, at)) : nullptr; }); }
 // Progress is polled by the caller from its own thread, so workers never enter Java.
 static std::atomic<int> gPercent{0}; static std::atomic<bool> gCancel{false};
 JNIEXPORT jboolean JNICALL Java_app_viaro_Engine_importRegion(JNIEnv* e, jobject, jstring in, jstring out, jstring tmp, jint threads) {

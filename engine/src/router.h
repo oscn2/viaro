@@ -19,7 +19,8 @@ public:
   // Best places on the network for a position. heading: degrees or < 0.
   std::vector<Snap> snap(Pt p, double maxMetres, size_t count = 1) const;
   // Cheapest route; empty when there is none. heading (degrees, < 0 unknown) avoids starting with a U-turn.
-  RouteResult route(Pt from, Pt to, double heading, RouteOptions const& o);
+  // extra: roads that cost more right now (1/100 s): closures and jams. Must not hold a road twice.
+  RouteResult route(Pt from, Pt to, double heading, RouteOptions const& o, std::span<std::pair<Half, uint32_t> const> extra = {});
   uint32_t turnCost(Half a, Half b) const;     // 1/100 s; kNever when not allowed
   static constexpr uint32_t kNever = UINT32_MAX / 4, kRoot = UINT32_MAX, kJump = 1u << 31;
   size_t settled = 0;                          // work done by the last search

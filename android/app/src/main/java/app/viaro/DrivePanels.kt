@@ -20,6 +20,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.text.DateFormat
 import java.util.Date
 
@@ -102,7 +103,7 @@ private val mainRoad = Color(0xFF1450A0)
     LaunchedEffect(kind) { found = null; kind?.let { found = session.along(it) } }
     ElevatedCard(modifier) { Column(Modifier.padding(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) { Text(stringResource(R.string.on_the_way), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium); IconButton(onClose) { Icon(Icons.close, stringResource(R.string.close)) } }
-        val trip = (session.mode.value as? Mode.Driving)?.trip
+        val mode by session.mode.collectAsStateWithLifecycle(); val trip = (mode as? Mode.Driving)?.trip
         if (trip != null && session.remaining(trip).size > 1) TextButton({ session.skipStop(); onClose() }) { Text(stringResource(R.string.skip_stop, session.remaining(trip)[0].name)) }
         if (kind == null) @OptIn(ExperimentalLayoutApi::class) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { kinds.forEach { (k, r) -> FilledTonalButton({ onTouch(); kind = k }, Modifier.height(52.dp)) { Text(Words.icon(k.substringBefore(',')) + "  " + stringResource(r), fontSize = 16.sp) } } }
         else if (found == null) LinearProgressIndicator(Modifier.fillMaxWidth())

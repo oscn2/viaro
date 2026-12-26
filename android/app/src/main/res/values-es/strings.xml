@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only what the voice says; the screens are not translated yet. -->
+<resources>
+    <string name="avoiding_closure">Evitando un corte de carretera</string>
+    <string name="avoiding_jam">Evitando un atasco</string>
+    <string name="say_in_km">En %d kilómetros:</string>
+    <string name="say_in_m">En %d metros:</string>
+    <string name="say_delay">El retraso es de unos %d minutos.</string>
+    <string name="x_jam">Atasco</string>
+    <string name="x_slow">Tráfico lento</string>
+    <string name="x_accident">Accidente</string>
+    <string name="x_closure">Carretera cortada</string>
+    <string name="x_lane">Carril cortado</string>
+    <string name="x_works">Obras</string>
+    <string name="x_obstacle">Obstáculo en la calzada</string>
+    <string name="x_people">Personas en la calzada</string>
+    <string name="x_animals">Animales en la calzada</string>
+    <string name="x_wrong_way">Conductor en sentido contrario</string>
+    <string name="x_slippery">Calzada resbaladiza</string>
+    <string name="x_fog">Niebla</string>
+    <string name="x_danger">Peligro</string>
+</resources>

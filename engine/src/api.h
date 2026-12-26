@@ -2,6 +2,7 @@
 #pragma once
 #include "guide.h"
 #include "search.h"
+#include "traffic.h"
 #include <mutex>
 namespace viaro {
 class Region {
@@ -18,13 +19,15 @@ public:
 class Trip {
 public:
   // points: lat, lon, ... start, stops, destination. Throws Error with "no route" when there is none.
-  Trip(std::shared_ptr<Region const> r, std::vector<double> const& points, double heading, RouteOptions const& o);
+  Trip(std::shared_ptr<Region const> r, std::vector<double> const& points, double heading, RouteOptions const& o, std::shared_ptr<TrafficNow const> traffic = nullptr);
+  // Messages ahead of the driver as JSON; `new` marks those the route was not calculated with.
+  std::string troubles(TrafficNow const& t, double at) const;
   std::string json() const { return m_guide->json(m_region->roads); }
   std::vector<double> line() const;                                     // lat, lon, metres from the start, ...
   std::string update(Fix const& f); std::string tick(double time);
   std::string along(std::string_view classes, double fromMetres, size_t limit) const;
   Guide const& guide() const { return *m_guide; }
 private:
-  std::shared_ptr<Region const> m_region; std::unique_ptr<Guide> m_guide; std::mutex m_m; std::unique_ptr<Navigator> m_nav;
+  std::shared_ptr<Region const> m_region; std::unique_ptr<Guide> m_guide; std::mutex m_m; std::unique_ptr<Navigator> m_nav; std::vector<std::string> m_known; std::string m_avoided;
 };
 }  // namespace viaro

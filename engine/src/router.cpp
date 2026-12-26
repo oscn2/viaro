@@ -140,8 +140,11 @@ void Router::unpack(Half from, Half to, int level, std::vector<Half>& out) {
   Half at = from; for (size_t i = steps.size(); i--;) { if (steps[i].second) unpack(at, steps[i].first, level - 1, out); else out.push_back(steps[i].first); at = steps[i].first; }
 }
 
-RouteResult Router::route(Pt from, Pt to, double heading, RouteOptions const& o) {
+RouteResult Router::route(Pt from, Pt to, double heading, RouteOptions const& o, std::span<std::pair<Half, uint32_t> const> extra) {
   weigh(o); settled = 0;
+  // The weights are changed for this one search and always put back.
+  struct Restore { std::vector<uint32_t>& w; std::vector<std::pair<Half, uint32_t>> old; ~Restore() { for (auto i = old.size(); i--;) w[old[i].first] = old[i].second; } } restore{*m_weights, {}};
+  restore.old.reserve(extra.size()); for (auto [h, c] : extra) if (h < m_weights->size() && (*m_weights)[h] < kNever) { auto& w = (*m_weights)[h]; restore.old.push_back({h, w}); w += std::min(c, 2000000u); }
   next(m_f); next(m_b);
   auto a = snap(from, 3000, 4), b = snap(to, 3000, 4); if (a.empty() || b.empty()) return {};
   // Several candidates only if they are about equally near.
@@ -151,9 +154,11 @@ RouteResult Router::route(Pt from, Pt to, double heading, RouteOptions const& o)
   // Cells with a start or destination road are searched road by road, all others are jumped at the highest possible level.
   std::vector<uint32_t> ends; bool const jump = overlay && !overlay->empty() && m_o == RouteOptions{};
   if (jump) for (auto* v : {&a, &b}) for (auto const& s : *v) { ends.push_back(m_r.edges[s.edge].from); ends.push_back(m_r.edges[s.edge].to); }
+  if (jump) { for (auto const& [h, c] : restore.old) { ends.push_back(m_r.edges[h >> 1].from); ends.push_back(m_r.edges[h >> 1].to); } }  // the shortcuts do not know these costs
+  std::vector<std::vector<uint32_t>> slow(jump ? overlay->levels.size() : 0); for (size_t l = 0; l < slow.size(); ++l) { for (uint32_t e : ends) slow[l].push_back(overlay->cell(int(l), e)); std::sort(slow[l].begin(), slow[l].end()); slow[l].erase(std::unique(slow[l].begin(), slow[l].end()), slow[l].end()); }
   auto levelAt = [&](uint32_t node) {
     if (!jump) return -1;
-    for (int l = int(overlay->levels.size()); l--;) { uint32_t c = overlay->cell(l, node); bool free = true; for (uint32_t e : ends) free &= overlay->cell(l, e) != c; if (free) return l; }
+    for (int l = int(overlay->levels.size()); l--;) if (!std::binary_search(slow[size_t(l)].begin(), slow[size_t(l)].end(), overlay->cell(l, node))) return l;
     return -1;
   };
   auto relax = [&](bool back, uint32_t h, uint32_t cost, uint32_t parent) {

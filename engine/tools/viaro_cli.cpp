@@ -4,9 +4,11 @@
 #include "../src/pack.h"
 #include "../src/router.h"
 #include "../src/search.h"
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <ctime>
 #include <sys/resource.h>
 using namespace viaro;
 int main(int c, char** v) try {
@@ -45,6 +47,13 @@ int main(int c, char** v) try {
         for (auto const& k : st.say) std::printf("%6.0fs %7.0f m  in %4d m: %s%s%s\n", t, at, k.metres, kTurnNames[size_t(g.turns[size_t(k.turn)].turn)], k.then >= 0 ? " then " : "", k.then >= 0 ? kTurnNames[size_t(g.turns[size_t(k.then)].turn)] : ""); } std::printf("off route %d times\n", off); }
     return 0;
   }
+  if (cmd == "traffic" && c >= 7) {  // traffic file lat,lon lat,lon tables message.xml [time] : the route with these messages
+    auto r = std::make_shared<Region const>(v[2]); double a, b, x, y; if (std::sscanf(v[3], "%lf,%lf", &a, &b) != 2 || std::sscanf(v[4], "%lf,%lf", &x, &y) != 2) return 1;
+    Traffic t; t.load(v[5]); MappedFile f(v[6]); std::printf("%zu messages\n", t.feed({reinterpret_cast<char const*>(f.data()), f.size()}, true)); double const now = c > 7 ? parseIsoTime(v[7]) : double(std::time(nullptr)); auto n = t.now(now);
+    for (auto const& i : n->list) std::printf("%s %s %d->%d both %d delay %d %s\n", i.id.c_str(), kTroubleNames[size_t(i.kind)], i.from, i.to, i.both, i.delay, i.de.c_str());
+    for (auto const& w : {std::shared_ptr<TrafficNow const>(), n}) { auto t0 = std::chrono::steady_clock::now(); Trip q(r, {a, b, x, y}, -1, {}, w); std::printf("%s: %.1f km %.0f min (%.0f ms) %s\n", w ? "with traffic" : "without", q.guide().metres() / 1000, q.guide().seconds() / 60, std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() * 1e3, q.troubles(*n, 0).c_str()); }
+    return 0;
+  }
   if (cmd == "track" && c >= 5) {  // track file lat,lon lat,lon : "seconds lat lon speed bearing tunnel" once per second, for simulated drives
     Region r(v[2]); double a, b, x, y; std::sscanf(v[3], "%lf,%lf", &a, &b); std::sscanf(v[4], "%lf,%lf", &x, &y); auto q = r.ready().route(project(a, b), project(x, y), -1, {}); if (q.parts.empty()) return 1; Guide g(r.roads, q, {});
     for (double t = 0; t < g.seconds(); ++t) { size_t i = size_t(std::lower_bound(g.time.begin(), g.time.end(), t) - g.time.begin()); i = std::clamp<size_t>(i, 1, g.time.size() - 1); double l = g.time[i] - g.time[i - 1], d = g.dist[i - 1] + (g.dist[i] - g.dist[i - 1]) * (l > 0 ? std::clamp((t - g.time[i - 1]) / l, 0., 1.) : 0), sp = l > 0 ? (g.dist[i] - g.dist[i - 1]) / l : 0, br, la, lo; unproject(g.pointAt(d, &br), la, lo); std::printf("%.0f %.6f %.6f %.1f %.0f %d\n", t, la, lo, std::min(sp, 40.), br, (g.stretch(d).flags & Tunnel) != 0); }
@@ -63,6 +72,11 @@ int main(int c, char** v) try {
       auto t0 = std::chrono::steady_clock::now(); auto x = fast.route(a, b, -1, {}); auto t1 = std::chrono::steady_clock::now(); auto y = slow.route(a, b, -1, {}); auto t2 = std::chrono::steady_clock::now();
       double d1 = std::chrono::duration<double, std::milli>(t1 - t0).count(); tf += d1; worst = std::max(worst, d1); ts += std::chrono::duration<double, std::milli>(t2 - t1).count(); sf += fast.settled; ss += slow.settled;
       bool joined = true; for (size_t k = 1; k < x.parts.size(); ++k) joined &= r.head(x.parts[k - 1].half) == r.tail(x.parts[k].half) && fast.turnCost(x.parts[k - 1].half, x.parts[k].half) < Router::kNever;
+      if (c > 4 && !x.parts.empty()) {  // the same again with closed roads on the way
+        std::vector<std::pair<Half, uint32_t>> ex; std::vector<Half> used; for (int k = 0; k < 12; ++k) { Half h = x.parts[size_t(std::rand()) % x.parts.size()].half; if (std::find(used.begin(), used.end(), h) == used.end()) { used.push_back(h); ex.push_back({h, k % 3 ? 180000u : 3000u}); } }
+        t0 = std::chrono::steady_clock::now(); x = fast.route(a, b, -1, {}, ex); worst = std::max(worst, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count()); y = slow.route(a, b, -1, {}, ex);
+        if (fast.route(a, b, -1, {}).cost != slow.route(a, b, -1, {}).cost) { ++bad; std::printf("weights were not put back\n"); }
+      }
       if (x.cost != y.cost || !joined || std::abs(x.metres - y.metres) > 500) { ++bad; if (bad < 6) std::printf("different: cost %u / %u, %.0f / %.0f m, joined %d\n", x.cost, y.cost, x.metres, y.metres, joined); }
     }
     std::printf("%d routes, %d different; with shortcuts %.1f ms (worst %.1f, %zu steps), without %.1f ms (%zu steps)\n", n, bad, tf / n, worst, sf / size_t(n), ts / n, ss / size_t(n)); return bad != 0;

@@ -21,6 +21,11 @@ object Engine {
     /** [points]: lat, lon, ... from start to destination. [avoid]: 1 motorway, 2 toll, 4 ferry, 8 unpaved. A trip keeps its region alive. */
     @Throws(IOException::class) external fun route(handle: Long, points: DoubleArray, heading: Double, avoid: Int): Long
     external fun closeTrip(trip: Long)
+    /** Traffic messages are kept once for all regions; [route] uses what is known at that moment. */
+    @Throws(IOException::class) external fun trafficTables(dir: String)
+    @Throws(IOException::class) external fun trafficFeed(xml: ByteArray, full: Boolean): Int
+    external fun trafficClear()
+    @Throws(IOException::class) external fun tripTroubles(trip: Long, at: Double): ByteArray?
     @Throws(IOException::class) external fun tripJson(trip: Long): ByteArray?
     /** lat, lon, metres from the start, ... */
     @Throws(IOException::class) external fun tripLine(trip: Long): DoubleArray?

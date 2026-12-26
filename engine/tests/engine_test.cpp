@@ -6,6 +6,7 @@
 #include "../src/pack.h"
 #include "../src/schema.h"
 #include "../src/search.h"
+#include "traffic.h"
 #include <cmath>
 #include <cstdio>
 #include <fstream>
@@ -85,6 +86,16 @@ int main(int c, char** v) {
     spit(bad, d); int const f0 = failed; int bad3 = 0; try { Pack p(bad); p.verify(); useAll(p, rnd, 3); bad3 = failed - f0; } catch (Error const&) {} CHECK(bad3 == 0);
   }
   CHECK(noticed == 150); CHECK(throws([] { Pack p("/nonexistent"); }));
+  // traffic messages: times, a revoked message, damage of any kind
+  CHECK(parseIsoTime("1970-01-02T00:00:00Z") == 86400); CHECK(parseIsoTime("2026-12-26T13:00:00.5+01:00") == parseIsoTime("2026-12-26T12:00:00Z")); CHECK(parseIsoTime("nonsense") == 0);
+  { auto msg = [](char const* id, char const* type, char const* extra, bool cancel) { return std::string("<a:Envelope xmlns:a='x'><situation id=\"") + id + "\"><situationRecord xsi:type=\"b:" + type + "\"><generalPublicComment><comment><values><value lang=\"de-CH\">A1 &lt;-&gt; <![CDATA[B]]></value></values></comment><commentType>description</commentType></generalPublicComment><groupOfLocations><alertCLinear><alertCDirection><alertCDirectionCoded>negative</alertCDirectionCoded></alertCDirection><alertCMethod4PrimaryPointLocation><alertCLocation><specificLocation>11</specificLocation></alertCLocation></alertCMethod4PrimaryPointLocation><alertCMethod4SecondaryPointLocation><alertCLocation><specificLocation>12</specificLocation></alertCLocation></alertCMethod4SecondaryPointLocation></alertCLinear></groupOfLocations>" + extra + (cancel ? "<management><lifeCycleManagement><cancel>true</cancel></lifeCycleManagement></management>" : "") + "</situationRecord></situation></a:Envelope>"; };
+    std::string const closed = "<roadOrCarriagewayOrLaneManagementType>roadClosed</roadOrCarriagewayOrLaneManagementType>", good = msg("s1", "RoadOrCarriagewayOrLaneManagement", closed.c_str(), false);
+    auto v = parseSituations(good); CHECK(v.size() == 1 && v[0].incident.kind == Trouble::Closure && v[0].incident.from == 12 && v[0].incident.to == 11 && !v[0].incident.positive && v[0].incident.de == "A1 <-> B");
+    CHECK(parseSituations(msg("s1", "RoadOrCarriagewayOrLaneManagement", (closed + "<forVehiclesWithCharacteristicsOf><vehicleType>lorry</vehicleType></forVehiclesWithCharacteristicsOf>").c_str(), false))[0].incident.kind == Trouble::Danger);  // lorries only
+    Traffic t; CHECK(t.feed(good, true) == 1); CHECK(t.feed(msg("s2", "Accident", "", false), false) == 2); CHECK(t.feed(msg("s1", "Accident", "", true), false) == 1); CHECK(throws([&] { t.feed("<Envelope><Fault>no</Fault></Envelope>", true); })); CHECK(t.feed("<a/>", false) == 1); CHECK(!t.now(0));
+    for (size_t k = 1; k < good.size(); ++k) throws([&] { parseSituations(std::string_view(good).substr(0, k)); });
+    for (int k = 0; k < 3000; ++k) { std::string d = good; for (int q = 0; q < 6; ++q) d[rnd() % d.size()] = "<>/&;\"'= a!-]["[rnd() % 14]; std::string const heap(d); throws([&] { parseSituations(heap); }); }
+    Incident i; i.start = 1000; i.end = 5000; CHECK(i.active(2000) && !i.active(6000) && !i.active(50)); i.periods = {{1000, 1500}, {4000, 0}}; CHECK(!i.active(2000) && i.active(4500)); }
   // damaged downloads
   std::string const src = slurp(pbf); noticed = 0;
   for (int i = 0; i < 25; ++i) {

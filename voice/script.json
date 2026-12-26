@@ -1,0 +1,2929 @@
+[
+ {
+  "id": "distance",
+  "title": {
+   "de": "Entfernungen",
+   "en": "Distances",
+   "es": "Distancias"
+  },
+  "hint": {
+   "de": "Die Stimme bleibt am Ende oben: Es folgt immer noch etwas, zum Beispiel «rechts abbiegen».",
+   "en": "Keep your voice up at the end: something always follows, such as “turn right”.",
+   "es": "Mantén la voz arriba al final: siempre sigue algo, por ejemplo «gira a la derecha»."
+  },
+  "lines": [
+   {
+    "id": "in_50_meters",
+    "de": "In fünfzig Metern …",
+    "en": "In fifty metres …",
+    "es": "En cincuenta metros …"
+   },
+   {
+    "id": "in_100_meters",
+    "de": "In hundert Metern …",
+    "en": "In one hundred metres …",
+    "es": "En cien metros …"
+   },
+   {
+    "id": "in_200_meters",
+    "de": "In zweihundert Metern …",
+    "en": "In two hundred metres …",
+    "es": "En doscientos metros …"
+   },
+   {
+    "id": "in_300_meters",
+    "de": "In dreihundert Metern …",
+    "en": "In three hundred metres …",
+    "es": "En trescientos metros …"
+   },
+   {
+    "id": "in_400_meters",
+    "de": "In vierhundert Metern …",
+    "en": "In four hundred metres …",
+    "es": "En cuatrocientos metros …"
+   },
+   {
+    "id": "in_500_meters",
+    "de": "In fünfhundert Metern …",
+    "en": "In five hundred metres …",
+    "es": "En quinientos metros …"
+   },
+   {
+    "id": "in_600_meters",
+    "de": "In sechshundert Metern …",
+    "en": "In six hundred metres …",
+    "es": "En seiscientos metros …"
+   },
+   {
+    "id": "in_700_meters",
+    "de": "In siebenhundert Metern …",
+    "en": "In seven hundred metres …",
+    "es": "En setecientos metros …"
+   },
+   {
+    "id": "in_800_meters",
+    "de": "In achthundert Metern …",
+    "en": "In eight hundred metres …",
+    "es": "En ochocientos metros …"
+   },
+   {
+    "id": "in_900_meters",
+    "de": "In neunhundert Metern …",
+    "en": "In nine hundred metres …",
+    "es": "En novecientos metros …"
+   },
+   {
+    "id": "in_1_kilometer",
+    "de": "In einem Kilometer …",
+    "en": "In one kilometre …",
+    "es": "En un kilómetro …"
+   },
+   {
+    "id": "in_1_5_kilometers",
+    "de": "In eineinhalb Kilometern …",
+    "en": "In one and a half kilometres …",
+    "es": "En un kilómetro y medio …"
+   },
+   {
+    "id": "in_2_kilometers",
+    "de": "In zwei Kilometern …",
+    "en": "In two kilometres …",
+    "es": "En dos kilómetros …"
+   },
+   {
+    "id": "in_2_5_kilometers",
+    "de": "In zweieinhalb Kilometern …",
+    "en": "In two and a half kilometres …",
+    "es": "En dos kilómetros y medio …"
+   },
+   {
+    "id": "in_3_kilometers",
+    "de": "In drei Kilometern …",
+    "en": "In three kilometres …",
+    "es": "En tres kilómetros …"
+   },
+   {
+    "id": "in_4_kilometers",
+    "de": "In vier Kilometern …",
+    "en": "In four kilometres …",
+    "es": "En cuatro kilómetros …"
+   },
+   {
+    "id": "in_5_kilometers",
+    "de": "In fünf Kilometern …",
+    "en": "In five kilometres …",
+    "es": "En cinco kilómetros …"
+   },
+   {
+    "id": "in_10_kilometers",
+    "de": "In zehn Kilometern …",
+    "en": "In ten kilometres …",
+    "es": "En diez kilómetros …"
+   },
+   {
+    "id": "in_15_kilometers",
+    "de": "In fünfzehn Kilometern …",
+    "en": "In fifteen kilometres …",
+    "es": "En quince kilómetros …"
+   },
+   {
+    "id": "in_20_kilometers",
+    "de": "In zwanzig Kilometern …",
+    "en": "In twenty kilometres …",
+    "es": "En veinte kilómetros …"
+   }
+  ]
+ },
+ {
+  "id": "turn",
+  "title": {
+   "de": "Manöver nach einer Entfernung",
+   "en": "Manoeuvres after a distance",
+   "es": "Maniobras después de una distancia"
+  },
+  "hint": {
+   "de": "Fortsetzung eines Satzes: ruhig beginnen, am Ende die Stimme senken.",
+   "en": "The second half of a sentence: start calmly and let your voice fall at the end.",
+   "es": "Segunda mitad de una frase: empieza con calma y baja la voz al final."
+  },
+  "lines": [
+   {
+    "id": "right",
+    "de": "… rechts abbiegen.",
+    "en": "… turn right.",
+    "es": "… gira a la derecha."
+   },
+   {
+    "id": "left",
+    "de": "… links abbiegen.",
+    "en": "… turn left.",
+    "es": "… gira a la izquierda."
+   },
+   {
+    "id": "slight_right",
+    "de": "… halb rechts abbiegen.",
+    "en": "… turn slightly right.",
+    "es": "… gira ligeramente a la derecha."
+   },
+   {
+    "id": "slight_left",
+    "de": "… halb links abbiegen.",
+    "en": "… turn slightly left.",
+    "es": "… gira ligeramente a la izquierda."
+   },
+   {
+    "id": "sharp_right",
+    "de": "… scharf rechts abbiegen.",
+    "en": "… turn sharp right.",
+    "es": "… gira totalmente a la derecha."
+   },
+   {
+    "id": "sharp_left",
+    "de": "… scharf links abbiegen.",
+    "en": "… turn sharp left.",
+    "es": "… gira totalmente a la izquierda."
+   },
+   {
+    "id": "keep_right",
+    "de": "… rechts halten.",
+    "en": "… keep right.",
+    "es": "… mantente a la derecha."
+   },
+   {
+    "id": "keep_left",
+    "de": "… links halten.",
+    "en": "… keep left.",
+    "es": "… mantente a la izquierda."
+   },
+   {
+    "id": "straight",
+    "de": "… geradeaus fahren.",
+    "en": "… go straight on.",
+    "es": "… sigue recto."
+   },
+   {
+    "id": "exit_right",
+    "de": "… die Ausfahrt nehmen.",
+    "en": "… take the exit.",
+    "es": "… toma la salida."
+   },
+   {
+    "id": "exit_left",
+    "de": "… die Ausfahrt links nehmen.",
+    "en": "… take the exit on the left.",
+    "es": "… toma la salida de la izquierda."
+   },
+   {
+    "id": "motorway",
+    "de": "… auf die Autobahn fahren.",
+    "en": "… join the motorway.",
+    "es": "… incorpórate a la autopista."
+   },
+   {
+    "id": "uturn",
+    "de": "… wenden.",
+    "en": "… make a U-turn.",
+    "es": "… da la vuelta."
+   },
+   {
+    "id": "ferry",
+    "de": "… auf die Fähre fahren.",
+    "en": "… board the ferry.",
+    "es": "… sube al ferri."
+   },
+   {
+    "id": "car_train",
+    "de": "… auf den Autoverlad fahren.",
+    "en": "… board the car train.",
+    "es": "… sube al tren de vehículos."
+   }
+  ]
+ },
+ {
+  "id": "now",
+  "title": {
+   "de": "Manöver jetzt",
+   "en": "Manoeuvres right now",
+   "es": "Maniobras ahora"
+  },
+  "hint": {
+   "de": "Ein ganzer Satz, klar und bestimmt, aber nicht hektisch.",
+   "en": "A full sentence, clear and firm but never hurried.",
+   "es": "Una frase completa, clara y firme, sin prisa."
+  },
+  "lines": [
+   {
+    "id": "right_now",
+    "de": "Jetzt rechts abbiegen.",
+    "en": "Turn right now.",
+    "es": "Ahora, gira a la derecha."
+   },
+   {
+    "id": "left_now",
+    "de": "Jetzt links abbiegen.",
+    "en": "Turn left now.",
+    "es": "Ahora, gira a la izquierda."
+   },
+   {
+    "id": "slight_right_now",
+    "de": "Jetzt halb rechts abbiegen.",
+    "en": "Turn slightly right now.",
+    "es": "Ahora, gira ligeramente a la derecha."
+   },
+   {
+    "id": "slight_left_now",
+    "de": "Jetzt halb links abbiegen.",
+    "en": "Turn slightly left now.",
+    "es": "Ahora, gira ligeramente a la izquierda."
+   },
+   {
+    "id": "sharp_right_now",
+    "de": "Jetzt scharf rechts abbiegen.",
+    "en": "Turn sharp right now.",
+    "es": "Ahora, gira totalmente a la derecha."
+   },
+   {
+    "id": "sharp_left_now",
+    "de": "Jetzt scharf links abbiegen.",
+    "en": "Turn sharp left now.",
+    "es": "Ahora, gira totalmente a la izquierda."
+   },
+   {
+    "id": "keep_right_now",
+    "de": "Jetzt rechts halten.",
+    "en": "Keep right now.",
+    "es": "Ahora, mantente a la derecha."
+   },
+   {
+    "id": "keep_left_now",
+    "de": "Jetzt links halten.",
+    "en": "Keep left now.",
+    "es": "Ahora, mantente a la izquierda."
+   },
+   {
+    "id": "straight_now",
+    "de": "Jetzt geradeaus fahren.",
+    "en": "Go straight on now.",
+    "es": "Ahora, sigue recto."
+   },
+   {
+    "id": "exit_right_now",
+    "de": "Jetzt die Ausfahrt nehmen.",
+    "en": "Take the exit now.",
+    "es": "Ahora, toma la salida."
+   },
+   {
+    "id": "exit_left_now",
+    "de": "Jetzt die Ausfahrt links nehmen.",
+    "en": "Take the exit on the left now.",
+    "es": "Ahora, toma la salida de la izquierda."
+   },
+   {
+    "id": "motorway_now",
+    "de": "Jetzt auf die Autobahn fahren.",
+    "en": "Join the motorway now.",
+    "es": "Ahora, incorpórate a la autopista."
+   },
+   {
+    "id": "uturn_now",
+    "de": "Jetzt wenden.",
+    "en": "Make a U-turn now.",
+    "es": "Ahora, da la vuelta."
+   },
+   {
+    "id": "ferry_now",
+    "de": "Jetzt auf die Fähre fahren.",
+    "en": "Board the ferry now.",
+    "es": "Ahora, sube al ferri."
+   },
+   {
+    "id": "car_train_now",
+    "de": "Jetzt auf den Autoverlad fahren.",
+    "en": "Board the car train now.",
+    "es": "Ahora, sube al tren de vehículos."
+   }
+  ]
+ },
+ {
+  "id": "then",
+  "title": {
+   "de": "Direkt danach",
+   "en": "Straight after that",
+   "es": "Justo después"
+  },
+  "hint": {
+   "de": "Schliesst an einen Satz an. Am Ende die Stimme senken.",
+   "en": "Joins onto the sentence before it. Let your voice fall at the end.",
+   "es": "Se une a la frase anterior. Baja la voz al final."
+  },
+  "lines": [
+   {
+    "id": "right_then",
+    "de": "Danach rechts abbiegen.",
+    "en": "Then turn right.",
+    "es": "Después, gira a la derecha."
+   },
+   {
+    "id": "left_then",
+    "de": "Danach links abbiegen.",
+    "en": "Then turn left.",
+    "es": "Después, gira a la izquierda."
+   },
+   {
+    "id": "slight_right_then",
+    "de": "Danach halb rechts abbiegen.",
+    "en": "Then turn slightly right.",
+    "es": "Después, gira ligeramente a la derecha."
+   },
+   {
+    "id": "slight_left_then",
+    "de": "Danach halb links abbiegen.",
+    "en": "Then turn slightly left.",
+    "es": "Después, gira ligeramente a la izquierda."
+   },
+   {
+    "id": "sharp_right_then",
+    "de": "Danach scharf rechts abbiegen.",
+    "en": "Then turn sharp right.",
+    "es": "Después, gira totalmente a la derecha."
+   },
+   {
+    "id": "sharp_left_then",
+    "de": "Danach scharf links abbiegen.",
+    "en": "Then turn sharp left.",
+    "es": "Después, gira totalmente a la izquierda."
+   },
+   {
+    "id": "keep_right_then",
+    "de": "Danach rechts halten.",
+    "en": "Then keep right.",
+    "es": "Después, mantente a la derecha."
+   },
+   {
+    "id": "keep_left_then",
+    "de": "Danach links halten.",
+    "en": "Then keep left.",
+    "es": "Después, mantente a la izquierda."
+   },
+   {
+    "id": "straight_then",
+    "de": "Danach geradeaus fahren.",
+    "en": "Then go straight on.",
+    "es": "Después, sigue recto."
+   },
+   {
+    "id": "exit_right_then",
+    "de": "Danach die Ausfahrt nehmen.",
+    "en": "Then take the exit.",
+    "es": "Después, toma la salida."
+   },
+   {
+    "id": "exit_left_then",
+    "de": "Danach die Ausfahrt links nehmen.",
+    "en": "Then take the exit on the left.",
+    "es": "Después, toma la salida de la izquierda."
+   },
+   {
+    "id": "motorway_then",
+    "de": "Danach auf die Autobahn fahren.",
+    "en": "Then join the motorway.",
+    "es": "Después, incorpórate a la autopista."
+   },
+   {
+    "id": "uturn_then",
+    "de": "Danach wenden.",
+    "en": "Then make a U-turn.",
+    "es": "Después, da la vuelta."
+   },
+   {
+    "id": "ferry_then",
+    "de": "Danach auf die Fähre fahren.",
+    "en": "Then board the ferry.",
+    "es": "Después, sube al ferri."
+   },
+   {
+    "id": "car_train_then",
+    "de": "Danach auf den Autoverlad fahren.",
+    "en": "Then board the car train.",
+    "es": "Después, sube al tren de vehículos."
+   },
+   {
+    "id": "arrive_then",
+    "de": "Danach haben Sie Ihr Ziel erreicht.",
+    "en": "Then you will reach your destination.",
+    "es": "Después llegarás a tu destino."
+   }
+  ]
+ },
+ {
+  "id": "roundabout",
+  "title": {
+   "de": "Kreisverkehr",
+   "en": "Roundabouts",
+   "es": "Rotondas"
+  },
+  "hint": {
+   "de": "Die ersten zehn setzen einen Satz fort, die zweiten zehn sind ganze Sätze, die letzten zehn schliessen an.",
+   "en": "The first ten continue a sentence, the next ten are full sentences, the last ten join on.",
+   "es": "Las diez primeras continúan una frase, las diez siguientes son frases completas y las diez últimas se unen a la anterior."
+  },
+  "lines": [
+   {
+    "id": "roundabout_1",
+    "de": "… im Kreisverkehr die erste Ausfahrt nehmen.",
+    "en": "… at the roundabout, take the first exit.",
+    "es": "… en la rotonda, toma la primera salida."
+   },
+   {
+    "id": "roundabout_2",
+    "de": "… im Kreisverkehr die zweite Ausfahrt nehmen.",
+    "en": "… at the roundabout, take the second exit.",
+    "es": "… en la rotonda, toma la segunda salida."
+   },
+   {
+    "id": "roundabout_3",
+    "de": "… im Kreisverkehr die dritte Ausfahrt nehmen.",
+    "en": "… at the roundabout, take the third exit.",
+    "es": "… en la rotonda, toma la tercera salida."
+   },
+   {
+    "id": "roundabout_4",
+    "de": "… im Kreisverkehr die vierte Ausfahrt nehmen.",
+    "en": "… at the roundabout, take the fourth exit.",
+    "es": "… en la rotonda, toma la cuarta salida."
+   },
+   {
+    "id": "roundabout_5",
+    "de": "… im Kreisverkehr die fünfte Ausfahrt nehmen.",
+    "en": "… at the roundabout, take the fifth exit.",
+    "es": "… en la rotonda, toma la quinta salida."
+   },
+   {
+    "id": "roundabout_6",
+    "de": "… im Kreisverkehr die sechste Ausfahrt nehmen.",
+    "en": "… at the roundabout, take the sixth exit.",
+    "es": "… en la rotonda, toma la sexta salida."
+   },
+   {
+    "id": "roundabout_7",
+    "de": "… im Kreisverkehr die siebte Ausfahrt nehmen.",
+    "en": "… at the roundabout, take the seventh exit.",
+    "es": "… en la rotonda, toma la séptima salida."
+   },
+   {
+    "id": "roundabout_8",
+    "de": "… im Kreisverkehr die achte Ausfahrt nehmen.",
+    "en": "… at the roundabout, take the eighth exit.",
+    "es": "… en la rotonda, toma la octava salida."
+   },
+   {
+    "id": "roundabout_9",
+    "de": "… im Kreisverkehr die neunte Ausfahrt nehmen.",
+    "en": "… at the roundabout, take the ninth exit.",
+    "es": "… en la rotonda, toma la novena salida."
+   },
+   {
+    "id": "roundabout_10",
+    "de": "… im Kreisverkehr die zehnte Ausfahrt nehmen.",
+    "en": "… at the roundabout, take the tenth exit.",
+    "es": "… en la rotonda, toma la décima salida."
+   },
+   {
+    "id": "roundabout_1_now",
+    "de": "Die erste Ausfahrt nehmen.",
+    "en": "Take the first exit.",
+    "es": "Toma la primera salida."
+   },
+   {
+    "id": "roundabout_2_now",
+    "de": "Die zweite Ausfahrt nehmen.",
+    "en": "Take the second exit.",
+    "es": "Toma la segunda salida."
+   },
+   {
+    "id": "roundabout_3_now",
+    "de": "Die dritte Ausfahrt nehmen.",
+    "en": "Take the third exit.",
+    "es": "Toma la tercera salida."
+   },
+   {
+    "id": "roundabout_4_now",
+    "de": "Die vierte Ausfahrt nehmen.",
+    "en": "Take the fourth exit.",
+    "es": "Toma la cuarta salida."
+   },
+   {
+    "id": "roundabout_5_now",
+    "de": "Die fünfte Ausfahrt nehmen.",
+    "en": "Take the fifth exit.",
+    "es": "Toma la quinta salida."
+   },
+   {
+    "id": "roundabout_6_now",
+    "de": "Die sechste Ausfahrt nehmen.",
+    "en": "Take the sixth exit.",
+    "es": "Toma la sexta salida."
+   },
+   {
+    "id": "roundabout_7_now",
+    "de": "Die siebte Ausfahrt nehmen.",
+    "en": "Take the seventh exit.",
+    "es": "Toma la séptima salida."
+   },
+   {
+    "id": "roundabout_8_now",
+    "de": "Die achte Ausfahrt nehmen.",
+    "en": "Take the eighth exit.",
+    "es": "Toma la octava salida."
+   },
+   {
+    "id": "roundabout_9_now",
+    "de": "Die neunte Ausfahrt nehmen.",
+    "en": "Take the ninth exit.",
+    "es": "Toma la novena salida."
+   },
+   {
+    "id": "roundabout_10_now",
+    "de": "Die zehnte Ausfahrt nehmen.",
+    "en": "Take the tenth exit.",
+    "es": "Toma la décima salida."
+   },
+   {
+    "id": "roundabout_1_then",
+    "de": "Danach im Kreisverkehr die erste Ausfahrt nehmen.",
+    "en": "Then at the roundabout, take the first exit.",
+    "es": "Después, en la rotonda, toma la primera salida."
+   },
+   {
+    "id": "roundabout_2_then",
+    "de": "Danach im Kreisverkehr die zweite Ausfahrt nehmen.",
+    "en": "Then at the roundabout, take the second exit.",
+    "es": "Después, en la rotonda, toma la segunda salida."
+   },
+   {
+    "id": "roundabout_3_then",
+    "de": "Danach im Kreisverkehr die dritte Ausfahrt nehmen.",
+    "en": "Then at the roundabout, take the third exit.",
+    "es": "Después, en la rotonda, toma la tercera salida."
+   },
+   {
+    "id": "roundabout_4_then",
+    "de": "Danach im Kreisverkehr die vierte Ausfahrt nehmen.",
+    "en": "Then at the roundabout, take the fourth exit.",
+    "es": "Después, en la rotonda, toma la cuarta salida."
+   },
+   {
+    "id": "roundabout_5_then",
+    "de": "Danach im Kreisverkehr die fünfte Ausfahrt nehmen.",
+    "en": "Then at the roundabout, take the fifth exit.",
+    "es": "Después, en la rotonda, toma la quinta salida."
+   },
+   {
+    "id": "roundabout_6_then",
+    "de": "Danach im Kreisverkehr die sechste Ausfahrt nehmen.",
+    "en": "Then at the roundabout, take the sixth exit.",
+    "es": "Después, en la rotonda, toma la sexta salida."
+   },
+   {
+    "id": "roundabout_7_then",
+    "de": "Danach im Kreisverkehr die siebte Ausfahrt nehmen.",
+    "en": "Then at the roundabout, take the seventh exit.",
+    "es": "Después, en la rotonda, toma la séptima salida."
+   },
+   {
+    "id": "roundabout_8_then",
+    "de": "Danach im Kreisverkehr die achte Ausfahrt nehmen.",
+    "en": "Then at the roundabout, take the eighth exit.",
+    "es": "Después, en la rotonda, toma la octava salida."
+   },
+   {
+    "id": "roundabout_9_then",
+    "de": "Danach im Kreisverkehr die neunte Ausfahrt nehmen.",
+    "en": "Then at the roundabout, take the ninth exit.",
+    "es": "Después, en la rotonda, toma la novena salida."
+   },
+   {
+    "id": "roundabout_10_then",
+    "de": "Danach im Kreisverkehr die zehnte Ausfahrt nehmen.",
+    "en": "Then at the roundabout, take the tenth exit.",
+    "es": "Después, en la rotonda, toma la décima salida."
+   }
+  ]
+ },
+ {
+  "id": "lanes",
+  "title": {
+   "de": "Spuren",
+   "en": "Lanes",
+   "es": "Carriles"
+  },
+  "hint": {
+   "de": "Ganze Sätze.",
+   "en": "Full sentences.",
+   "es": "Frases completas."
+  },
+  "lines": [
+   {
+    "id": "lane_right",
+    "de": "Den rechten Fahrstreifen benutzen.",
+    "en": "Use the right lane.",
+    "es": "Usa el carril derecho."
+   },
+   {
+    "id": "lane_left",
+    "de": "Den linken Fahrstreifen benutzen.",
+    "en": "Use the left lane.",
+    "es": "Usa el carril izquierdo."
+   },
+   {
+    "id": "lane_middle",
+    "de": "Den mittleren Fahrstreifen benutzen.",
+    "en": "Use the middle lane.",
+    "es": "Usa el carril central."
+   },
+   {
+    "id": "lanes_right_2",
+    "de": "Einen der zwei rechten Fahrstreifen benutzen.",
+    "en": "Use one of the two right lanes.",
+    "es": "Usa uno de los dos carriles de la derecha."
+   },
+   {
+    "id": "lanes_left_2",
+    "de": "Einen der zwei linken Fahrstreifen benutzen.",
+    "en": "Use one of the two left lanes.",
+    "es": "Usa uno de los dos carriles de la izquierda."
+   },
+   {
+    "id": "lanes_right_3",
+    "de": "Einen der drei rechten Fahrstreifen benutzen.",
+    "en": "Use one of the three right lanes.",
+    "es": "Usa uno de los tres carriles de la derecha."
+   },
+   {
+    "id": "lanes_left_3",
+    "de": "Einen der drei linken Fahrstreifen benutzen.",
+    "en": "Use one of the three left lanes.",
+    "es": "Usa uno de los tres carriles de la izquierda."
+   },
+   {
+    "id": "lanes_middle",
+    "de": "Einen der mittleren Fahrstreifen benutzen.",
+    "en": "Use one of the middle lanes.",
+    "es": "Usa uno de los carriles centrales."
+   }
+  ]
+ },
+ {
+  "id": "arrive",
+  "title": {
+   "de": "Ziel und Zwischenziel",
+   "en": "Destination and stops",
+   "es": "Destino y paradas"
+  },
+  "hint": {
+   "de": "Freundlich, wie zu einem Gast.",
+   "en": "Friendly, as if to a guest.",
+   "es": "Con amabilidad, como a un invitado."
+  },
+  "lines": [
+   {
+    "id": "arrive",
+    "de": "… erreichen Sie Ihr Ziel.",
+    "en": "… you will reach your destination.",
+    "es": "… llegarás a tu destino."
+   },
+   {
+    "id": "arrive_now",
+    "de": "Sie haben Ihr Ziel erreicht.",
+    "en": "You have reached your destination.",
+    "es": "Has llegado a tu destino."
+   },
+   {
+    "id": "arrive_right",
+    "de": "Sie haben Ihr Ziel erreicht. Es liegt rechts.",
+    "en": "You have reached your destination. It is on the right.",
+    "es": "Has llegado a tu destino. Está a la derecha."
+   },
+   {
+    "id": "arrive_left",
+    "de": "Sie haben Ihr Ziel erreicht. Es liegt links.",
+    "en": "You have reached your destination. It is on the left.",
+    "es": "Has llegado a tu destino. Está a la izquierda."
+   },
+   {
+    "id": "stop",
+    "de": "… erreichen Sie Ihr Zwischenziel.",
+    "en": "… you will reach your stop.",
+    "es": "… llegarás a tu parada."
+   },
+   {
+    "id": "stop_now",
+    "de": "Sie haben Ihr Zwischenziel erreicht.",
+    "en": "You have reached your stop.",
+    "es": "Has llegado a tu parada."
+   }
+  ]
+ },
+ {
+  "id": "status",
+  "title": {
+   "de": "Hinweise unterwegs",
+   "en": "Messages on the way",
+   "es": "Avisos durante el viaje"
+  },
+  "hint": {
+   "de": "Ganze Sätze, sachlich und ruhig.",
+   "en": "Full sentences, calm and matter-of-fact.",
+   "es": "Frases completas, tranquilas y neutras."
+  },
+  "lines": [
+   {
+    "id": "start",
+    "de": "Die Route ist bereit. Gute Fahrt!",
+    "en": "Your route is ready. Have a good trip!",
+    "es": "La ruta está lista. ¡Buen viaje!"
+   },
+   {
+    "id": "follow",
+    "de": "Dem Strassenverlauf folgen.",
+    "en": "Follow the road.",
+    "es": "Sigue la carretera."
+   },
+   {
+    "id": "rerouting",
+    "de": "Die Route wird neu berechnet.",
+    "en": "Recalculating the route.",
+    "es": "Recalculando la ruta."
+   },
+   {
+    "id": "faster",
+    "de": "Es gibt eine schnellere Route.",
+    "en": "There is a faster route.",
+    "es": "Hay una ruta más rápida."
+   },
+   {
+    "id": "turn_when_possible",
+    "de": "Bitte wenden, wenn es möglich ist.",
+    "en": "Make a U-turn when possible.",
+    "es": "Da la vuelta cuando sea posible."
+   },
+   {
+    "id": "gps_lost",
+    "de": "Kein GPS-Empfang.",
+    "en": "No GPS signal.",
+    "es": "Sin señal de GPS."
+   },
+   {
+    "id": "gps_back",
+    "de": "GPS-Empfang ist wieder da.",
+    "en": "GPS signal is back.",
+    "es": "La señal de GPS ha vuelto."
+   },
+   {
+    "id": "stop_added",
+    "de": "Das Zwischenziel wurde hinzugefügt.",
+    "en": "The stop has been added.",
+    "es": "Se ha añadido la parada."
+   },
+   {
+    "id": "too_fast",
+    "de": "Sie fahren zu schnell.",
+    "en": "You are driving too fast.",
+    "es": "Vas demasiado rápido."
+   },
+   {
+    "id": "border",
+    "de": "Achtung, Landesgrenze.",
+    "en": "Attention, national border.",
+    "es": "Atención, frontera."
+   },
+   {
+    "id": "camera",
+    "de": "Achtung, Geschwindigkeitskontrolle.",
+    "en": "Attention, speed camera.",
+    "es": "Atención, control de velocidad."
+   },
+   {
+    "id": "sample",
+    "de": "So klinge ich unterwegs.",
+    "en": "This is how I sound on the road.",
+    "es": "Así sueno durante el viaje."
+   }
+  ]
+ },
+ {
+  "id": "traffic",
+  "title": {
+   "de": "Verkehr",
+   "en": "Traffic",
+   "es": "Tráfico"
+  },
+  "hint": {
+   "de": "Zuerst die Fortsetzung nach einer Entfernung, danach als eigene Warnung. Bei «Falschfahrer» dringlicher, aber ohne Angst zu machen.",
+   "en": "First as the end of a sentence after a distance, then as a warning of its own. More urgent for the wrong-way driver, but not frightening.",
+   "es": "Primero como final de frase después de una distancia, luego como aviso propio. Con más urgencia para el conductor en sentido contrario, pero sin asustar."
+  },
+  "lines": [
+   {
+    "id": "jam",
+    "de": "… Stau.",
+    "en": "… traffic jam.",
+    "es": "… atasco."
+   },
+   {
+    "id": "slow",
+    "de": "… stockender Verkehr.",
+    "en": "… slow traffic.",
+    "es": "… tráfico lento."
+   },
+   {
+    "id": "accident",
+    "de": "… Unfall.",
+    "en": "… accident.",
+    "es": "… accidente."
+   },
+   {
+    "id": "closure",
+    "de": "… Strasse gesperrt.",
+    "en": "… road closed.",
+    "es": "… carretera cortada."
+   },
+   {
+    "id": "lane_closed",
+    "de": "… Fahrstreifen gesperrt.",
+    "en": "… lane closed.",
+    "es": "… carril cortado."
+   },
+   {
+    "id": "roadworks",
+    "de": "… Baustelle.",
+    "en": "… roadworks.",
+    "es": "… obras."
+   },
+   {
+    "id": "obstacle",
+    "de": "… Gegenstände auf der Fahrbahn.",
+    "en": "… objects on the road.",
+    "es": "… objetos en la calzada."
+   },
+   {
+    "id": "people",
+    "de": "… Personen auf der Fahrbahn.",
+    "en": "… people on the road.",
+    "es": "… personas en la calzada."
+   },
+   {
+    "id": "animals",
+    "de": "… Tiere auf der Fahrbahn.",
+    "en": "… animals on the road.",
+    "es": "… animales en la calzada."
+   },
+   {
+    "id": "wrong_way",
+    "de": "… Falschfahrer.",
+    "en": "… wrong-way driver.",
+    "es": "… conductor en sentido contrario."
+   },
+   {
+    "id": "slippery",
+    "de": "… glatte Strasse.",
+    "en": "… slippery road.",
+    "es": "… calzada resbaladiza."
+   },
+   {
+    "id": "fog",
+    "de": "… Nebel.",
+    "en": "… fog.",
+    "es": "… niebla."
+   },
+   {
+    "id": "danger",
+    "de": "… Gefahr.",
+    "en": "… hazard.",
+    "es": "… peligro."
+   },
+   {
+    "id": "jam_now",
+    "de": "Achtung, Stau!",
+    "en": "Attention, traffic jam!",
+    "es": "¡Atención, atasco!"
+   },
+   {
+    "id": "slow_now",
+    "de": "Achtung, stockender Verkehr!",
+    "en": "Attention, slow traffic!",
+    "es": "¡Atención, tráfico lento!"
+   },
+   {
+    "id": "accident_now",
+    "de": "Achtung, Unfall!",
+    "en": "Attention, accident!",
+    "es": "¡Atención, accidente!"
+   },
+   {
+    "id": "closure_now",
+    "de": "Achtung, Strasse gesperrt!",
+    "en": "Attention, road closed!",
+    "es": "¡Atención, carretera cortada!"
+   },
+   {
+    "id": "lane_closed_now",
+    "de": "Achtung, Fahrstreifen gesperrt!",
+    "en": "Attention, lane closed!",
+    "es": "¡Atención, carril cortado!"
+   },
+   {
+    "id": "roadworks_now",
+    "de": "Achtung, Baustelle!",
+    "en": "Attention, roadworks!",
+    "es": "¡Atención, obras!"
+   },
+   {
+    "id": "obstacle_now",
+    "de": "Achtung, Gegenstände auf der Fahrbahn!",
+    "en": "Attention, objects on the road!",
+    "es": "¡Atención, objetos en la calzada!"
+   },
+   {
+    "id": "people_now",
+    "de": "Achtung, Personen auf der Fahrbahn!",
+    "en": "Attention, people on the road!",
+    "es": "¡Atención, personas en la calzada!"
+   },
+   {
+    "id": "animals_now",
+    "de": "Achtung, Tiere auf der Fahrbahn!",
+    "en": "Attention, animals on the road!",
+    "es": "¡Atención, animales en la calzada!"
+   },
+   {
+    "id": "wrong_way_now",
+    "de": "Achtung, Falschfahrer!",
+    "en": "Attention, wrong-way driver!",
+    "es": "¡Atención, conductor en sentido contrario!"
+   },
+   {
+    "id": "slippery_now",
+    "de": "Achtung, glatte Strasse!",
+    "en": "Attention, slippery road!",
+    "es": "¡Atención, calzada resbaladiza!"
+   },
+   {
+    "id": "fog_now",
+    "de": "Achtung, Nebel!",
+    "en": "Attention, fog!",
+    "es": "¡Atención, niebla!"
+   },
+   {
+    "id": "danger_now",
+    "de": "Achtung, Gefahr!",
+    "en": "Attention, hazard!",
+    "es": "¡Atención, peligro!"
+   },
+   {
+    "id": "avoided",
+    "de": "Eine Sperrung wird umfahren.",
+    "en": "Avoiding a road closure.",
+    "es": "Evitando un corte de carretera."
+   },
+   {
+    "id": "jam_avoided",
+    "de": "Ein Stau wird umfahren.",
+    "en": "Avoiding a traffic jam.",
+    "es": "Evitando un atasco."
+   },
+   {
+    "id": "no_way_round",
+    "de": "Es gibt keine bessere Umfahrung.",
+    "en": "There is no better way round.",
+    "es": "No hay un desvío mejor."
+   }
+  ]
+ },
+ {
+  "id": "delay",
+  "title": {
+   "de": "Zeitverlust",
+   "en": "Delays",
+   "es": "Retrasos"
+  },
+  "hint": {
+   "de": "Ganze Sätze.",
+   "en": "Full sentences.",
+   "es": "Frases completas."
+  },
+  "lines": [
+   {
+    "id": "delay_5",
+    "de": "Der Zeitverlust beträgt etwa fünf Minuten.",
+    "en": "The delay is about five minutes.",
+    "es": "El retraso es de unos cinco minutos."
+   },
+   {
+    "id": "delay_10",
+    "de": "Der Zeitverlust beträgt etwa zehn Minuten.",
+    "en": "The delay is about ten minutes.",
+    "es": "El retraso es de unos diez minutos."
+   },
+   {
+    "id": "delay_15",
+    "de": "Der Zeitverlust beträgt etwa fünfzehn Minuten.",
+    "en": "The delay is about fifteen minutes.",
+    "es": "El retraso es de unos quince minutos."
+   },
+   {
+    "id": "delay_20",
+    "de": "Der Zeitverlust beträgt etwa zwanzig Minuten.",
+    "en": "The delay is about twenty minutes.",
+    "es": "El retraso es de unos veinte minutos."
+   },
+   {
+    "id": "delay_30",
+    "de": "Der Zeitverlust beträgt etwa dreissig Minuten.",
+    "en": "The delay is about thirty minutes.",
+    "es": "El retraso es de unos treinta minutos."
+   },
+   {
+    "id": "delay_45",
+    "de": "Der Zeitverlust beträgt etwa fünfundvierzig Minuten.",
+    "en": "The delay is about forty-five minutes.",
+    "es": "El retraso es de unos cuarenta y cinco minutos."
+   },
+   {
+    "id": "delay_60",
+    "de": "Der Zeitverlust beträgt etwa eine Stunde.",
+    "en": "The delay is about one hour.",
+    "es": "El retraso es de una hora."
+   },
+   {
+    "id": "delay_more",
+    "de": "Der Zeitverlust beträgt mehr als eine Stunde.",
+    "en": "The delay is more than one hour.",
+    "es": "El retraso es de más de una hora."
+   }
+  ]
+ },
+ {
+  "id": "words",
+  "title": {
+   "de": "Verbindungswörter",
+   "en": "Linking words",
+   "es": "Palabras de enlace"
+  },
+  "hint": {
+   "de": "Die Stimme bleibt oben: Danach folgt eine Nummer oder ein Name.",
+   "en": "Keep your voice up: a number or a name follows.",
+   "es": "Mantén la voz arriba: sigue un número o un nombre."
+  },
+  "lines": [
+   {
+    "id": "word_exit",
+    "de": "Ausfahrt …",
+    "en": "Exit …",
+    "es": "Salida …"
+   },
+   {
+    "id": "word_junction",
+    "de": "Verzweigung …",
+    "en": "Junction …",
+    "es": "Enlace …"
+   },
+   {
+    "id": "word_towards",
+    "de": "Richtung …",
+    "en": "towards …",
+    "es": "dirección …"
+   },
+   {
+    "id": "word_and",
+    "de": "und …",
+    "en": "and …",
+    "es": "y …"
+   },
+   {
+    "id": "word_motorway",
+    "de": "Autobahn …",
+    "en": "Motorway …",
+    "es": "Autopista …"
+   },
+   {
+    "id": "word_road",
+    "de": "Hauptstrasse …",
+    "en": "Main road …",
+    "es": "Carretera …"
+   },
+   {
+    "id": "word_on",
+    "de": "auf der …",
+    "en": "on the …",
+    "es": "en la …"
+   },
+   {
+    "id": "word_between",
+    "de": "zwischen …",
+    "en": "between …",
+    "es": "entre …"
+   }
+  ]
+ },
+ {
+  "id": "signs",
+  "title": {
+   "de": "Wörter auf Schildern",
+   "en": "Words on signs",
+   "es": "Palabras en las señales"
+  },
+  "hint": {
+   "de": "Einzelne Wörter, am Ende die Stimme senken.",
+   "en": "Single words. Let your voice fall at the end.",
+   "es": "Palabras sueltas. Baja la voz al final."
+  },
+  "lines": [
+   {
+    "id": "sign_city_centre",
+    "de": "Zentrum.",
+    "en": "City centre.",
+    "es": "Centro."
+   },
+   {
+    "id": "sign_airport",
+    "de": "Flughafen.",
+    "en": "Airport.",
+    "es": "Aeropuerto."
+   },
+   {
+    "id": "sign_station",
+    "de": "Bahnhof.",
+    "en": "Station.",
+    "es": "Estación."
+   },
+   {
+    "id": "sign_hospital",
+    "de": "Spital.",
+    "en": "Hospital.",
+    "es": "Hospital."
+   },
+   {
+    "id": "sign_industrial_area",
+    "de": "Industrie.",
+    "en": "Industrial area.",
+    "es": "Zona industrial."
+   },
+   {
+    "id": "sign_exhibition_centre",
+    "de": "Messe.",
+    "en": "Exhibition centre.",
+    "es": "Recinto ferial."
+   },
+   {
+    "id": "sign_stadium",
+    "de": "Stadion.",
+    "en": "Stadium.",
+    "es": "Estadio."
+   },
+   {
+    "id": "sign_north",
+    "de": "Nord.",
+    "en": "North.",
+    "es": "Norte."
+   },
+   {
+    "id": "sign_south",
+    "de": "Süd.",
+    "en": "South.",
+    "es": "Sur."
+   },
+   {
+    "id": "sign_east",
+    "de": "Ost.",
+    "en": "East.",
+    "es": "Este."
+   },
+   {
+    "id": "sign_west",
+    "de": "West.",
+    "en": "West.",
+    "es": "Oeste."
+   },
+   {
+    "id": "sign_rest_area",
+    "de": "Rastplatz.",
+    "en": "Rest area.",
+    "es": "Área de descanso."
+   },
+   {
+    "id": "sign_service_area",
+    "de": "Raststätte.",
+    "en": "Service area.",
+    "es": "Área de servicio."
+   },
+   {
+    "id": "sign_petrol_station",
+    "de": "Tankstelle.",
+    "en": "Petrol station.",
+    "es": "Gasolinera."
+   },
+   {
+    "id": "sign_car_park",
+    "de": "Parkplatz.",
+    "en": "Car park.",
+    "es": "Aparcamiento."
+   },
+   {
+    "id": "sign_tunnel",
+    "de": "Tunnel.",
+    "en": "Tunnel.",
+    "es": "Túnel."
+   },
+   {
+    "id": "sign_border",
+    "de": "Grenze.",
+    "en": "Border.",
+    "es": "Frontera."
+   }
+  ]
+ },
+ {
+  "id": "numbers",
+  "title": {
+   "de": "Zahlen",
+   "en": "Numbers",
+   "es": "Números"
+  },
+  "hint": {
+   "de": "Für Ausfahrten und Strassennummern. Gleichmässig, am Ende die Stimme leicht oben halten. Bitte mit Ruhe: Es sind viele, Pausen sind willkommen.",
+   "en": "For exits and road numbers. Even pace, voice slightly up at the end. Take your time and take breaks: there are many.",
+   "es": "Para salidas y números de carretera. Ritmo uniforme y la voz un poco arriba al final. Con calma y con pausas: son muchos."
+  },
+  "lines": [
+   {
+    "id": "number_1",
+    "de": "Eins …",
+    "en": "One …",
+    "es": "Uno …"
+   },
+   {
+    "id": "number_2",
+    "de": "Zwei …",
+    "en": "Two …",
+    "es": "Dos …"
+   },
+   {
+    "id": "number_3",
+    "de": "Drei …",
+    "en": "Three …",
+    "es": "Tres …"
+   },
+   {
+    "id": "number_4",
+    "de": "Vier …",
+    "en": "Four …",
+    "es": "Cuatro …"
+   },
+   {
+    "id": "number_5",
+    "de": "Fünf …",
+    "en": "Five …",
+    "es": "Cinco …"
+   },
+   {
+    "id": "number_6",
+    "de": "Sechs …",
+    "en": "Six …",
+    "es": "Seis …"
+   },
+   {
+    "id": "number_7",
+    "de": "Sieben …",
+    "en": "Seven …",
+    "es": "Siete …"
+   },
+   {
+    "id": "number_8",
+    "de": "Acht …",
+    "en": "Eight …",
+    "es": "Ocho …"
+   },
+   {
+    "id": "number_9",
+    "de": "Neun …",
+    "en": "Nine …",
+    "es": "Nueve …"
+   },
+   {
+    "id": "number_10",
+    "de": "Zehn …",
+    "en": "Ten …",
+    "es": "Diez …"
+   },
+   {
+    "id": "number_11",
+    "de": "Elf …",
+    "en": "Eleven …",
+    "es": "Once …"
+   },
+   {
+    "id": "number_12",
+    "de": "Zwölf …",
+    "en": "Twelve …",
+    "es": "Doce …"
+   },
+   {
+    "id": "number_13",
+    "de": "Dreizehn …",
+    "en": "Thirteen …",
+    "es": "Trece …"
+   },
+   {
+    "id": "number_14",
+    "de": "Vierzehn …",
+    "en": "Fourteen …",
+    "es": "Catorce …"
+   },
+   {
+    "id": "number_15",
+    "de": "Fünfzehn …",
+    "en": "Fifteen …",
+    "es": "Quince …"
+   },
+   {
+    "id": "number_16",
+    "de": "Sechzehn …",
+    "en": "Sixteen …",
+    "es": "Dieciséis …"
+   },
+   {
+    "id": "number_17",
+    "de": "Siebzehn …",
+    "en": "Seventeen …",
+    "es": "Diecisiete …"
+   },
+   {
+    "id": "number_18",
+    "de": "Achtzehn …",
+    "en": "Eighteen …",
+    "es": "Dieciocho …"
+   },
+   {
+    "id": "number_19",
+    "de": "Neunzehn …",
+    "en": "Nineteen …",
+    "es": "Diecinueve …"
+   },
+   {
+    "id": "number_20",
+    "de": "Zwanzig …",
+    "en": "Twenty …",
+    "es": "Veinte …"
+   },
+   {
+    "id": "number_21",
+    "de": "Einundzwanzig …",
+    "en": "Twenty-one …",
+    "es": "Veintiuno …"
+   },
+   {
+    "id": "number_22",
+    "de": "Zweiundzwanzig …",
+    "en": "Twenty-two …",
+    "es": "Veintidós …"
+   },
+   {
+    "id": "number_23",
+    "de": "Dreiundzwanzig …",
+    "en": "Twenty-three …",
+    "es": "Veintitrés …"
+   },
+   {
+    "id": "number_24",
+    "de": "Vierundzwanzig …",
+    "en": "Twenty-four …",
+    "es": "Veinticuatro …"
+   },
+   {
+    "id": "number_25",
+    "de": "Fünfundzwanzig …",
+    "en": "Twenty-five …",
+    "es": "Veinticinco …"
+   },
+   {
+    "id": "number_26",
+    "de": "Sechsundzwanzig …",
+    "en": "Twenty-six …",
+    "es": "Veintiséis …"
+   },
+   {
+    "id": "number_27",
+    "de": "Siebenundzwanzig …",
+    "en": "Twenty-seven …",
+    "es": "Veintisiete …"
+   },
+   {
+    "id": "number_28",
+    "de": "Achtundzwanzig …",
+    "en": "Twenty-eight …",
+    "es": "Veintiocho …"
+   },
+   {
+    "id": "number_29",
+    "de": "Neunundzwanzig …",
+    "en": "Twenty-nine …",
+    "es": "Veintinueve …"
+   },
+   {
+    "id": "number_30",
+    "de": "Dreissig …",
+    "en": "Thirty …",
+    "es": "Treinta …"
+   },
+   {
+    "id": "number_31",
+    "de": "Einunddreissig …",
+    "en": "Thirty-one …",
+    "es": "Treinta y uno …"
+   },
+   {
+    "id": "number_32",
+    "de": "Zweiunddreissig …",
+    "en": "Thirty-two …",
+    "es": "Treinta y dos …"
+   },
+   {
+    "id": "number_33",
+    "de": "Dreiunddreissig …",
+    "en": "Thirty-three …",
+    "es": "Treinta y tres …"
+   },
+   {
+    "id": "number_34",
+    "de": "Vierunddreissig …",
+    "en": "Thirty-four …",
+    "es": "Treinta y cuatro …"
+   },
+   {
+    "id": "number_35",
+    "de": "Fünfunddreissig …",
+    "en": "Thirty-five …",
+    "es": "Treinta y cinco …"
+   },
+   {
+    "id": "number_36",
+    "de": "Sechsunddreissig …",
+    "en": "Thirty-six …",
+    "es": "Treinta y seis …"
+   },
+   {
+    "id": "number_37",
+    "de": "Siebenunddreissig …",
+    "en": "Thirty-seven …",
+    "es": "Treinta y siete …"
+   },
+   {
+    "id": "number_38",
+    "de": "Achtunddreissig …",
+    "en": "Thirty-eight …",
+    "es": "Treinta y ocho …"
+   },
+   {
+    "id": "number_39",
+    "de": "Neununddreissig …",
+    "en": "Thirty-nine …",
+    "es": "Treinta y nueve …"
+   },
+   {
+    "id": "number_40",
+    "de": "Vierzig …",
+    "en": "Forty …",
+    "es": "Cuarenta …"
+   },
+   {
+    "id": "number_41",
+    "de": "Einundvierzig …",
+    "en": "Forty-one …",
+    "es": "Cuarenta y uno …"
+   },
+   {
+    "id": "number_42",
+    "de": "Zweiundvierzig …",
+    "en": "Forty-two …",
+    "es": "Cuarenta y dos …"
+   },
+   {
+    "id": "number_43",
+    "de": "Dreiundvierzig …",
+    "en": "Forty-three …",
+    "es": "Cuarenta y tres …"
+   },
+   {
+    "id": "number_44",
+    "de": "Vierundvierzig …",
+    "en": "Forty-four …",
+    "es": "Cuarenta y cuatro …"
+   },
+   {
+    "id": "number_45",
+    "de": "Fünfundvierzig …",
+    "en": "Forty-five …",
+    "es": "Cuarenta y cinco …"
+   },
+   {
+    "id": "number_46",
+    "de": "Sechsundvierzig …",
+    "en": "Forty-six …",
+    "es": "Cuarenta y seis …"
+   },
+   {
+    "id": "number_47",
+    "de": "Siebenundvierzig …",
+    "en": "Forty-seven …",
+    "es": "Cuarenta y siete …"
+   },
+   {
+    "id": "number_48",
+    "de": "Achtundvierzig …",
+    "en": "Forty-eight …",
+    "es": "Cuarenta y ocho …"
+   },
+   {
+    "id": "number_49",
+    "de": "Neunundvierzig …",
+    "en": "Forty-nine …",
+    "es": "Cuarenta y nueve …"
+   },
+   {
+    "id": "number_50",
+    "de": "Fünfzig …",
+    "en": "Fifty …",
+    "es": "Cincuenta …"
+   },
+   {
+    "id": "number_51",
+    "de": "Einundfünfzig …",
+    "en": "Fifty-one …",
+    "es": "Cincuenta y uno …"
+   },
+   {
+    "id": "number_52",
+    "de": "Zweiundfünfzig …",
+    "en": "Fifty-two …",
+    "es": "Cincuenta y dos …"
+   },
+   {
+    "id": "number_53",
+    "de": "Dreiundfünfzig …",
+    "en": "Fifty-three …",
+    "es": "Cincuenta y tres …"
+   },
+   {
+    "id": "number_54",
+    "de": "Vierundfünfzig …",
+    "en": "Fifty-four …",
+    "es": "Cincuenta y cuatro …"
+   },
+   {
+    "id": "number_55",
+    "de": "Fünfundfünfzig …",
+    "en": "Fifty-five …",
+    "es": "Cincuenta y cinco …"
+   },
+   {
+    "id": "number_56",
+    "de": "Sechsundfünfzig …",
+    "en": "Fifty-six …",
+    "es": "Cincuenta y seis …"
+   },
+   {
+    "id": "number_57",
+    "de": "Siebenundfünfzig …",
+    "en": "Fifty-seven …",
+    "es": "Cincuenta y siete …"
+   },
+   {
+    "id": "number_58",
+    "de": "Achtundfünfzig …",
+    "en": "Fifty-eight …",
+    "es": "Cincuenta y ocho …"
+   },
+   {
+    "id": "number_59",
+    "de": "Neunundfünfzig …",
+    "en": "Fifty-nine …",
+    "es": "Cincuenta y nueve …"
+   },
+   {
+    "id": "number_60",
+    "de": "Sechzig …",
+    "en": "Sixty …",
+    "es": "Sesenta …"
+   },
+   {
+    "id": "number_61",
+    "de": "Einundsechzig …",
+    "en": "Sixty-one …",
+    "es": "Sesenta y uno …"
+   },
+   {
+    "id": "number_62",
+    "de": "Zweiundsechzig …",
+    "en": "Sixty-two …",
+    "es": "Sesenta y dos …"
+   },
+   {
+    "id": "number_63",
+    "de": "Dreiundsechzig …",
+    "en": "Sixty-three …",
+    "es": "Sesenta y tres …"
+   },
+   {
+    "id": "number_64",
+    "de": "Vierundsechzig …",
+    "en": "Sixty-four …",
+    "es": "Sesenta y cuatro …"
+   },
+   {
+    "id": "number_65",
+    "de": "Fünfundsechzig …",
+    "en": "Sixty-five …",
+    "es": "Sesenta y cinco …"
+   },
+   {
+    "id": "number_66",
+    "de": "Sechsundsechzig …",
+    "en": "Sixty-six …",
+    "es": "Sesenta y seis …"
+   },
+   {
+    "id": "number_67",
+    "de": "Siebenundsechzig …",
+    "en": "Sixty-seven …",
+    "es": "Sesenta y siete …"
+   },
+   {
+    "id": "number_68",
+    "de": "Achtundsechzig …",
+    "en": "Sixty-eight …",
+    "es": "Sesenta y ocho …"
+   },
+   {
+    "id": "number_69",
+    "de": "Neunundsechzig …",
+    "en": "Sixty-nine …",
+    "es": "Sesenta y nueve …"
+   },
+   {
+    "id": "number_70",
+    "de": "Siebzig …",
+    "en": "Seventy …",
+    "es": "Setenta …"
+   },
+   {
+    "id": "number_71",
+    "de": "Einundsiebzig …",
+    "en": "Seventy-one …",
+    "es": "Setenta y uno …"
+   },
+   {
+    "id": "number_72",
+    "de": "Zweiundsiebzig …",
+    "en": "Seventy-two …",
+    "es": "Setenta y dos …"
+   },
+   {
+    "id": "number_73",
+    "de": "Dreiundsiebzig …",
+    "en": "Seventy-three …",
+    "es": "Setenta y tres …"
+   },
+   {
+    "id": "number_74",
+    "de": "Vierundsiebzig …",
+    "en": "Seventy-four …",
+    "es": "Setenta y cuatro …"
+   },
+   {
+    "id": "number_75",
+    "de": "Fünfundsiebzig …",
+    "en": "Seventy-five …",
+    "es": "Setenta y cinco …"
+   },
+   {
+    "id": "number_76",
+    "de": "Sechsundsiebzig …",
+    "en": "Seventy-six …",
+    "es": "Setenta y seis …"
+   },
+   {
+    "id": "number_77",
+    "de": "Siebenundsiebzig …",
+    "en": "Seventy-seven …",
+    "es": "Setenta y siete …"
+   },
+   {
+    "id": "number_78",
+    "de": "Achtundsiebzig …",
+    "en": "Seventy-eight …",
+    "es": "Setenta y ocho …"
+   },
+   {
+    "id": "number_79",
+    "de": "Neunundsiebzig …",
+    "en": "Seventy-nine …",
+    "es": "Setenta y nueve …"
+   },
+   {
+    "id": "number_80",
+    "de": "Achtzig …",
+    "en": "Eighty …",
+    "es": "Ochenta …"
+   },
+   {
+    "id": "number_81",
+    "de": "Einundachtzig …",
+    "en": "Eighty-one …",
+    "es": "Ochenta y uno …"
+   },
+   {
+    "id": "number_82",
+    "de": "Zweiundachtzig …",
+    "en": "Eighty-two …",
+    "es": "Ochenta y dos …"
+   },
+   {
+    "id": "number_83",
+    "de": "Dreiundachtzig …",
+    "en": "Eighty-three …",
+    "es": "Ochenta y tres …"
+   },
+   {
+    "id": "number_84",
+    "de": "Vierundachtzig …",
+    "en": "Eighty-four …",
+    "es": "Ochenta y cuatro …"
+   },
+   {
+    "id": "number_85",
+    "de": "Fünfundachtzig …",
+    "en": "Eighty-five …",
+    "es": "Ochenta y cinco …"
+   },
+   {
+    "id": "number_86",
+    "de": "Sechsundachtzig …",
+    "en": "Eighty-six …",
+    "es": "Ochenta y seis …"
+   },
+   {
+    "id": "number_87",
+    "de": "Siebenundachtzig …",
+    "en": "Eighty-seven …",
+    "es": "Ochenta y siete …"
+   },
+   {
+    "id": "number_88",
+    "de": "Achtundachtzig …",
+    "en": "Eighty-eight …",
+    "es": "Ochenta y ocho …"
+   },
+   {
+    "id": "number_89",
+    "de": "Neunundachtzig …",
+    "en": "Eighty-nine …",
+    "es": "Ochenta y nueve …"
+   },
+   {
+    "id": "number_90",
+    "de": "Neunzig …",
+    "en": "Ninety …",
+    "es": "Noventa …"
+   },
+   {
+    "id": "number_91",
+    "de": "Einundneunzig …",
+    "en": "Ninety-one …",
+    "es": "Noventa y uno …"
+   },
+   {
+    "id": "number_92",
+    "de": "Zweiundneunzig …",
+    "en": "Ninety-two …",
+    "es": "Noventa y dos …"
+   },
+   {
+    "id": "number_93",
+    "de": "Dreiundneunzig …",
+    "en": "Ninety-three …",
+    "es": "Noventa y tres …"
+   },
+   {
+    "id": "number_94",
+    "de": "Vierundneunzig …",
+    "en": "Ninety-four …",
+    "es": "Noventa y cuatro …"
+   },
+   {
+    "id": "number_95",
+    "de": "Fünfundneunzig …",
+    "en": "Ninety-five …",
+    "es": "Noventa y cinco …"
+   },
+   {
+    "id": "number_96",
+    "de": "Sechsundneunzig …",
+    "en": "Ninety-six …",
+    "es": "Noventa y seis …"
+   },
+   {
+    "id": "number_97",
+    "de": "Siebenundneunzig …",
+    "en": "Ninety-seven …",
+    "es": "Noventa y siete …"
+   },
+   {
+    "id": "number_98",
+    "de": "Achtundneunzig …",
+    "en": "Ninety-eight …",
+    "es": "Noventa y ocho …"
+   },
+   {
+    "id": "number_99",
+    "de": "Neunundneunzig …",
+    "en": "Ninety-nine …",
+    "es": "Noventa y nueve …"
+   },
+   {
+    "id": "number_100",
+    "de": "Hundert …",
+    "en": "One hundred …",
+    "es": "Cien …"
+   },
+   {
+    "id": "letter_a",
+    "de": "A …",
+    "en": "A …",
+    "es": "A …"
+   },
+   {
+    "id": "letter_b",
+    "de": "B …",
+    "en": "B …",
+    "es": "B …"
+   },
+   {
+    "id": "letter_n",
+    "de": "N …",
+    "en": "N …",
+    "es": "N …"
+   },
+   {
+    "id": "letter_e",
+    "de": "E …",
+    "en": "E …",
+    "es": "E …"
+   }
+  ]
+ },
+ {
+  "id": "free",
+  "title": {
+   "de": "Freie Sätze",
+   "en": "Natural sentences",
+   "es": "Frases naturales"
+  },
+  "hint": {
+   "de": "Normal erzählen, nicht vorlesen. Aus diesen Sätzen lernt ein Programm die Stimme, damit es Ortsnamen in derselben Stimme sprechen kann. Nur aufnehmen, wenn Sie dem ausdrücklich zustimmen.",
+   "en": "Talk naturally rather than read. A program learns the voice from these sentences, so that place names can be spoken in the same voice. Record them only if you expressly agree to that.",
+   "es": "Habla con naturalidad, no leas. Con estas frases un programa aprende la voz para decir los nombres de lugares con la misma voz. Grábalas solo si estás expresamente de acuerdo."
+  },
+  "lines": [
+   {
+    "id": "free_1",
+    "de": "Heute Morgen lag noch Nebel über dem See, aber gegen Mittag kam die Sonne heraus.",
+    "en": "There was still fog over the lake this morning, but the sun came out around noon.",
+    "es": "Esta mañana todavía había niebla sobre el lago, pero hacia el mediodía salió el sol."
+   },
+   {
+    "id": "free_2",
+    "de": "Hinter dem Tunnel wird die Strasse schmaler, und man sieht zum ersten Mal die Berge.",
+    "en": "After the tunnel the road gets narrower, and you see the mountains for the first time.",
+    "es": "Después del túnel la carretera se estrecha y se ven por primera vez las montañas."
+   },
+   {
+    "id": "free_3",
+    "de": "Wir haben unterwegs zweimal angehalten: einmal für Kaffee und einmal für die Aussicht.",
+    "en": "We stopped twice on the way: once for coffee and once for the view.",
+    "es": "Paramos dos veces por el camino: una para tomar café y otra por las vistas."
+   },
+   {
+    "id": "free_4",
+    "de": "Fahren Sie vorsichtig, die Kurven sind enger, als sie auf der Karte aussehen.",
+    "en": "Drive carefully, the bends are tighter than they look on the map.",
+    "es": "Conduce con cuidado, las curvas son más cerradas de lo que parecen en el mapa."
+   },
+   {
+    "id": "free_5",
+    "de": "Möchten Sie lieber die schnelle Strecke oder die schöne?",
+    "en": "Would you prefer the fast route or the beautiful one?",
+    "es": "¿Prefieres la ruta rápida o la bonita?"
+   },
+   {
+    "id": "free_6",
+    "de": "Am Bahnhof gibt es genug Parkplätze, ausser am Samstag, dann ist Markt.",
+    "en": "There is plenty of parking at the station, except on Saturdays, when the market is on.",
+    "es": "En la estación hay sitio de sobra para aparcar, menos los sábados, que hay mercado."
+   },
+   {
+    "id": "free_7",
+    "de": "Zwanzig Jahre lang fuhr der gelbe Bus jeden Tag über diesen Pass.",
+    "en": "For twenty years the yellow bus crossed this pass every day.",
+    "es": "Durante veinte años el autobús amarillo cruzó este puerto todos los días."
+   },
+   {
+    "id": "free_8",
+    "de": "Das kleine Dorf liegt zwischen zwei Flüssen, und beide führen im Frühling viel Wasser.",
+    "en": "The little village lies between two rivers, and both run high in spring.",
+    "es": "El pequeño pueblo está entre dos ríos, y los dos llevan mucha agua en primavera."
+   },
+   {
+    "id": "free_9",
+    "de": "Rufen Sie mich an, wenn Sie da sind, dann komme ich Ihnen entgegen.",
+    "en": "Call me when you get there and I will come to meet you.",
+    "es": "Llámame cuando llegues y saldré a buscarte."
+   },
+   {
+    "id": "free_10",
+    "de": "Es hat geschneit, deshalb brauchten wir für die letzten Kilometer fast eine Stunde.",
+    "en": "It had snowed, so the last few kilometres took us almost an hour.",
+    "es": "Había nevado, así que tardamos casi una hora en hacer los últimos kilómetros."
+   },
+   {
+    "id": "free_11",
+    "de": "Jedes Kind im Quartier kennt den Bäcker mit dem alten blauen Lieferwagen.",
+    "en": "Every child in the neighbourhood knows the baker with the old blue van.",
+    "es": "Todos los niños del barrio conocen al panadero de la vieja furgoneta azul."
+   },
+   {
+    "id": "free_12",
+    "de": "Schön, dass Sie da sind! Die Schlüssel liegen unter dem Blumentopf neben der Tür.",
+    "en": "Lovely to have you here! The keys are under the flowerpot next to the door.",
+    "es": "¡Qué bien que estés aquí! Las llaves están debajo de la maceta, junto a la puerta."
+   }
+  ],
+  "optional": true
+ },
+ {
+  "id": "names",
+  "title": {
+   "de": "Ortsnamen Schweiz",
+   "en": "Swiss place names",
+   "es": "Topónimos de Suiza"
+  },
+  "hint": {
+   "de": "So sprechen, wie man die Namen dort sagt. Am Ende die Stimme senken. Die häufigsten stehen zuerst: Man kann jederzeit aufhören.",
+   "en": "Say each name the way local people do, with a falling voice. The most frequent come first, so you can stop at any point.",
+   "es": "Di cada nombre como lo dice la gente de allí y baja la voz al final. Los más frecuentes van primero: puedes parar cuando quieras."
+  },
+  "optional": true,
+  "lines": [
+   {
+    "id": "name_zurich",
+    "de": "Zürich.",
+    "en": "Zürich.",
+    "es": "Zürich."
+   },
+   {
+    "id": "name_bern",
+    "de": "Bern.",
+    "en": "Bern.",
+    "es": "Bern."
+   },
+   {
+    "id": "name_luzern",
+    "de": "Luzern.",
+    "en": "Luzern.",
+    "es": "Luzern."
+   },
+   {
+    "id": "name_basel",
+    "de": "Basel.",
+    "en": "Basel.",
+    "es": "Basel."
+   },
+   {
+    "id": "name_stgallen",
+    "de": "St. Gallen.",
+    "en": "St. Gallen.",
+    "es": "St. Gallen."
+   },
+   {
+    "id": "name_chur",
+    "de": "Chur.",
+    "en": "Chur.",
+    "es": "Chur."
+   },
+   {
+    "id": "name_gotthard",
+    "de": "Gotthard.",
+    "en": "Gotthard.",
+    "es": "Gotthard."
+   },
+   {
+    "id": "name_interlaken",
+    "de": "Interlaken.",
+    "en": "Interlaken.",
+    "es": "Interlaken."
+   },
+   {
+    "id": "name_lausanne",
+    "de": "Lausanne.",
+    "en": "Lausanne.",
+    "es": "Lausanne."
+   },
+   {
+    "id": "name_solothurn",
+    "de": "Solothurn.",
+    "en": "Solothurn.",
+    "es": "Solothurn."
+   },
+   {
+    "id": "name_schaffhausen",
+    "de": "Schaffhausen.",
+    "en": "Schaffhausen.",
+    "es": "Schaffhausen."
+   },
+   {
+    "id": "name_sanbernardino",
+    "de": "San Bernardino.",
+    "en": "San Bernardino.",
+    "es": "San Bernardino."
+   },
+   {
+    "id": "name_wattwil",
+    "de": "Wattwil.",
+    "en": "Wattwil.",
+    "es": "Wattwil."
+   },
+   {
+    "id": "name_fribourg",
+    "de": "Fribourg.",
+    "en": "Fribourg.",
+    "es": "Fribourg."
+   },
+   {
+    "id": "name_kreuzlingen",
+    "de": "Kreuzlingen.",
+    "en": "Kreuzlingen.",
+    "es": "Kreuzlingen."
+   },
+   {
+    "id": "name_delemont",
+    "de": "Delémont.",
+    "en": "Delémont.",
+    "es": "Delémont."
+   },
+   {
+    "id": "name_stmargrethen",
+    "de": "St. Margrethen.",
+    "en": "St. Margrethen.",
+    "es": "St. Margrethen."
+   },
+   {
+    "id": "name_olten",
+    "de": "Olten.",
+    "en": "Olten.",
+    "es": "Olten."
+   },
+   {
+    "id": "name_wil",
+    "de": "Wil.",
+    "en": "Wil.",
+    "es": "Wil."
+   },
+   {
+    "id": "name_konstanz",
+    "de": "Konstanz.",
+    "en": "Konstanz.",
+    "es": "Konstanz."
+   },
+   {
+    "id": "name_winterthur",
+    "de": "Winterthur.",
+    "en": "Winterthur.",
+    "es": "Winterthur."
+   },
+   {
+    "id": "name_lugano",
+    "de": "Lugano.",
+    "en": "Lugano.",
+    "es": "Lugano."
+   },
+   {
+    "id": "name_zug",
+    "de": "Zug.",
+    "en": "Zug.",
+    "es": "Zug."
+   },
+   {
+    "id": "name_neuchatel",
+    "de": "Neuchâtel.",
+    "en": "Neuchâtel.",
+    "es": "Neuchâtel."
+   },
+   {
+    "id": "name_aarau",
+    "de": "Aarau.",
+    "en": "Aarau.",
+    "es": "Aarau."
+   },
+   {
+    "id": "name_rapperswil",
+    "de": "Rapperswil.",
+    "en": "Rapperswil.",
+    "es": "Rapperswil."
+   },
+   {
+    "id": "name_chiasso",
+    "de": "Chiasso.",
+    "en": "Chiasso.",
+    "es": "Chiasso."
+   },
+   {
+    "id": "name_gossau",
+    "de": "Gossau.",
+    "en": "Gossau.",
+    "es": "Gossau."
+   },
+   {
+    "id": "name_bellinzona",
+    "de": "Bellinzona.",
+    "en": "Bellinzona.",
+    "es": "Bellinzona."
+   },
+   {
+    "id": "name_sargans",
+    "de": "Sargans.",
+    "en": "Sargans.",
+    "es": "Sargans."
+   },
+   {
+    "id": "name_frauenfeld",
+    "de": "Frauenfeld.",
+    "en": "Frauenfeld.",
+    "es": "Frauenfeld."
+   },
+   {
+    "id": "name_herisau",
+    "de": "Herisau.",
+    "en": "Herisau.",
+    "es": "Herisau."
+   },
+   {
+    "id": "name_sangottardo",
+    "de": "San Gottardo.",
+    "en": "San Gottardo.",
+    "es": "San Gottardo."
+   },
+   {
+    "id": "name_thun",
+    "de": "Thun.",
+    "en": "Thun.",
+    "es": "Thun."
+   },
+   {
+    "id": "name_milano",
+    "de": "Milano.",
+    "en": "Milano.",
+    "es": "Milano."
+   },
+   {
+    "id": "name_davos",
+    "de": "Davos.",
+    "en": "Davos.",
+    "es": "Davos."
+   },
+   {
+    "id": "name_liestal",
+    "de": "Liestal.",
+    "en": "Liestal.",
+    "es": "Liestal."
+   },
+   {
+    "id": "name_schwyz",
+    "de": "Schwyz.",
+    "en": "Schwyz.",
+    "es": "Schwyz."
+   },
+   {
+    "id": "name_langenthal",
+    "de": "Langenthal.",
+    "en": "Langenthal.",
+    "es": "Langenthal."
+   },
+   {
+    "id": "name_romanshorn",
+    "de": "Romanshorn.",
+    "en": "Romanshorn.",
+    "es": "Romanshorn."
+   },
+   {
+    "id": "name_spiez",
+    "de": "Spiez.",
+    "en": "Spiez.",
+    "es": "Spiez."
+   },
+   {
+    "id": "name_vevey",
+    "de": "Vevey.",
+    "en": "Vevey.",
+    "es": "Vevey."
+   },
+   {
+    "id": "name_karlsruhe",
+    "de": "Karlsruhe.",
+    "en": "Karlsruhe.",
+    "es": "Karlsruhe."
+   },
+   {
+    "id": "name_locarno",
+    "de": "Locarno.",
+    "en": "Locarno.",
+    "es": "Locarno."
+   },
+   {
+    "id": "name_stmoritz",
+    "de": "St. Moritz.",
+    "en": "St. Moritz.",
+    "es": "St. Moritz."
+   },
+   {
+    "id": "name_zofingen",
+    "de": "Zofingen.",
+    "en": "Zofingen.",
+    "es": "Zofingen."
+   },
+   {
+    "id": "name_uster",
+    "de": "Uster.",
+    "en": "Uster.",
+    "es": "Uster."
+   },
+   {
+    "id": "name_geneve",
+    "de": "Genève.",
+    "en": "Genève.",
+    "es": "Genève."
+   },
+   {
+    "id": "name_mulhouse",
+    "de": "Mulhouse.",
+    "en": "Mulhouse.",
+    "es": "Mulhouse."
+   },
+   {
+    "id": "name_huttwil",
+    "de": "Huttwil.",
+    "en": "Huttwil.",
+    "es": "Huttwil."
+   },
+   {
+    "id": "name_appenzell",
+    "de": "Appenzell.",
+    "en": "Appenzell.",
+    "es": "Appenzell."
+   },
+   {
+    "id": "name_rorschach",
+    "de": "Rorschach.",
+    "en": "Rorschach.",
+    "es": "Rorschach."
+   },
+   {
+    "id": "name_lyss",
+    "de": "Lyss.",
+    "en": "Lyss.",
+    "es": "Lyss."
+   },
+   {
+    "id": "name_sursee",
+    "de": "Sursee.",
+    "en": "Sursee.",
+    "es": "Sursee."
+   },
+   {
+    "id": "name_littau",
+    "de": "Littau.",
+    "en": "Littau.",
+    "es": "Littau."
+   },
+   {
+    "id": "name_munchen",
+    "de": "München.",
+    "en": "München.",
+    "es": "München."
+   },
+   {
+    "id": "name_westringzurich",
+    "de": "Westring-Zürich.",
+    "en": "Westring-Zürich.",
+    "es": "Westring-Zürich."
+   },
+   {
+    "id": "name_birsfelden",
+    "de": "Birsfelden.",
+    "en": "Birsfelden.",
+    "es": "Birsfelden."
+   },
+   {
+    "id": "name_gunten",
+    "de": "Gunten.",
+    "en": "Gunten.",
+    "es": "Gunten."
+   },
+   {
+    "id": "name_pfaffikon",
+    "de": "Pfäffikon.",
+    "en": "Pfäffikon.",
+    "es": "Pfäffikon."
+   },
+   {
+    "id": "name_baden",
+    "de": "Baden.",
+    "en": "Baden.",
+    "es": "Baden."
+   },
+   {
+    "id": "name_burgdorf",
+    "de": "Burgdorf.",
+    "en": "Burgdorf.",
+    "es": "Burgdorf."
+   },
+   {
+    "id": "name_bulle",
+    "de": "Bulle.",
+    "en": "Bulle.",
+    "es": "Bulle."
+   },
+   {
+    "id": "name_dietikon",
+    "de": "Dietikon.",
+    "en": "Dietikon.",
+    "es": "Dietikon."
+   },
+   {
+    "id": "name_landquart",
+    "de": "Landquart.",
+    "en": "Landquart.",
+    "es": "Landquart."
+   },
+   {
+    "id": "name_rheinfelden",
+    "de": "Rheinfelden.",
+    "en": "Rheinfelden.",
+    "es": "Rheinfelden."
+   },
+   {
+    "id": "name_simplon",
+    "de": "Simplon.",
+    "en": "Simplon.",
+    "es": "Simplon."
+   },
+   {
+    "id": "name_brugg",
+    "de": "Brügg.",
+    "en": "Brügg.",
+    "es": "Brügg."
+   },
+   {
+    "id": "name_buchs",
+    "de": "Buchs.",
+    "en": "Buchs.",
+    "es": "Buchs."
+   },
+   {
+    "id": "name_hinwil",
+    "de": "Hinwil.",
+    "en": "Hinwil.",
+    "es": "Hinwil."
+   },
+   {
+    "id": "name_oensingen",
+    "de": "Oensingen.",
+    "en": "Oensingen.",
+    "es": "Oensingen."
+   },
+   {
+    "id": "name_singen",
+    "de": "Singen.",
+    "en": "Singen.",
+    "es": "Singen."
+   },
+   {
+    "id": "name_glarus",
+    "de": "Glarus.",
+    "en": "Glarus.",
+    "es": "Glarus."
+   },
+   {
+    "id": "name_lachauxdefonds",
+    "de": "La Chaux-de-Fonds.",
+    "en": "La Chaux-de-Fonds.",
+    "es": "La Chaux-de-Fonds."
+   },
+   {
+    "id": "name_rheinfall",
+    "de": "Rheinfall.",
+    "en": "Rheinfall.",
+    "es": "Rheinfall."
+   },
+   {
+    "id": "name_thusis",
+    "de": "Thusis.",
+    "en": "Thusis.",
+    "es": "Thusis."
+   },
+   {
+    "id": "name_cham",
+    "de": "Cham.",
+    "en": "Cham.",
+    "es": "Cham."
+   },
+   {
+    "id": "name_euroairport",
+    "de": "EuroAirport.",
+    "en": "EuroAirport.",
+    "es": "EuroAirport."
+   },
+   {
+    "id": "name_kirchberg",
+    "de": "Kirchberg.",
+    "en": "Kirchberg.",
+    "es": "Kirchberg."
+   },
+   {
+    "id": "name_flawil",
+    "de": "Flawil.",
+    "en": "Flawil.",
+    "es": "Flawil."
+   },
+   {
+    "id": "name_zweisimmen",
+    "de": "Zweisimmen.",
+    "en": "Zweisimmen.",
+    "es": "Zweisimmen."
+   },
+   {
+    "id": "name_airolo",
+    "de": "Airolo.",
+    "en": "Airolo.",
+    "es": "Airolo."
+   },
+   {
+    "id": "name_bulach",
+    "de": "Bülach.",
+    "en": "Bülach.",
+    "es": "Bülach."
+   },
+   {
+    "id": "name_dagmersellen",
+    "de": "Dagmersellen.",
+    "en": "Dagmersellen.",
+    "es": "Dagmersellen."
+   },
+   {
+    "id": "name_rickenbach",
+    "de": "Rickenbach.",
+    "en": "Rickenbach.",
+    "es": "Rickenbach."
+   },
+   {
+    "id": "name_romont",
+    "de": "Romont.",
+    "en": "Romont.",
+    "es": "Romont."
+   },
+   {
+    "id": "name_sissach",
+    "de": "Sissach.",
+    "en": "Sissach.",
+    "es": "Sissach."
+   },
+   {
+    "id": "name_wildhaus",
+    "de": "Wildhaus.",
+    "en": "Wildhaus.",
+    "es": "Wildhaus."
+   },
+   {
+    "id": "name_willisau",
+    "de": "Willisau.",
+    "en": "Willisau.",
+    "es": "Willisau."
+   },
+   {
+    "id": "name_bruttisellen",
+    "de": "Brüttisellen.",
+    "en": "Brüttisellen.",
+    "es": "Brüttisellen."
+   },
+   {
+    "id": "name_glattbrugg",
+    "de": "Glattbrugg.",
+    "en": "Glattbrugg.",
+    "es": "Glattbrugg."
+   },
+   {
+    "id": "name_wangen",
+    "de": "Wangen.",
+    "en": "Wangen.",
+    "es": "Wangen."
+   },
+   {
+    "id": "name_wolhusen",
+    "de": "Wolhusen.",
+    "en": "Wolhusen.",
+    "es": "Wolhusen."
+   },
+   {
+    "id": "name_abtwil",
+    "de": "Abtwil.",
+    "en": "Abtwil.",
+    "es": "Abtwil."
+   },
+   {
+    "id": "name_arbon",
+    "de": "Arbon.",
+    "en": "Arbon.",
+    "es": "Arbon."
+   },
+   {
+    "id": "name_riehen",
+    "de": "Riehen.",
+    "en": "Riehen.",
+    "es": "Riehen."
+   },
+   {
+    "id": "name_aarburg",
+    "de": "Aarburg.",
+    "en": "Aarburg.",
+    "es": "Aarburg."
+   },
+   {
+    "id": "name_emmen",
+    "de": "Emmen.",
+    "en": "Emmen.",
+    "es": "Emmen."
+   },
+   {
+    "id": "name_wettswil",
+    "de": "Wettswil.",
+    "en": "Wettswil.",
+    "es": "Wettswil."
+   },
+   {
+    "id": "name_bremgarten",
+    "de": "Bremgarten.",
+    "en": "Bremgarten.",
+    "es": "Bremgarten."
+   },
+   {
+    "id": "name_kandersteg",
+    "de": "Kandersteg.",
+    "en": "Kandersteg.",
+    "es": "Kandersteg."
+   },
+   {
+    "id": "name_mendrisio",
+    "de": "Mendrisio.",
+    "en": "Mendrisio.",
+    "es": "Mendrisio."
+   },
+   {
+    "id": "name_rothrist",
+    "de": "Rothrist.",
+    "en": "Rothrist.",
+    "es": "Rothrist."
+   },
+   {
+    "id": "name_toggenburg",
+    "de": "Toggenburg.",
+    "en": "Toggenburg.",
+    "es": "Toggenburg."
+   },
+   {
+    "id": "name_wallisellen",
+    "de": "Wallisellen.",
+    "en": "Wallisellen.",
+    "es": "Wallisellen."
+   },
+   {
+    "id": "name_altdorf",
+    "de": "Altdorf.",
+    "en": "Altdorf.",
+    "es": "Altdorf."
+   },
+   {
+    "id": "name_neuenhof",
+    "de": "Neuenhof.",
+    "en": "Neuenhof.",
+    "es": "Neuenhof."
+   },
+   {
+    "id": "name_arisdorf",
+    "de": "Arisdorf.",
+    "en": "Arisdorf.",
+    "es": "Arisdorf."
+   },
+   {
+    "id": "name_baar",
+    "de": "Baar.",
+    "en": "Baar.",
+    "es": "Baar."
+   },
+   {
+    "id": "name_grenzachwyhlen",
+    "de": "Grenzach-Wyhlen.",
+    "en": "Grenzach-Wyhlen.",
+    "es": "Grenzach-Wyhlen."
+   },
+   {
+    "id": "name_schwarzenbach",
+    "de": "Schwarzenbach.",
+    "en": "Schwarzenbach.",
+    "es": "Schwarzenbach."
+   },
+   {
+    "id": "name_vaduz",
+    "de": "Vaduz.",
+    "en": "Vaduz.",
+    "es": "Vaduz."
+   },
+   {
+    "id": "name_altstatten",
+    "de": "Altstätten.",
+    "en": "Altstätten.",
+    "es": "Altstätten."
+   },
+   {
+    "id": "name_bedretto",
+    "de": "Bedretto.",
+    "en": "Bedretto.",
+    "es": "Bedretto."
+   },
+   {
+    "id": "name_entlebuch",
+    "de": "Entlebuch.",
+    "en": "Entlebuch.",
+    "es": "Entlebuch."
+   },
+   {
+    "id": "name_murten",
+    "de": "Murten.",
+    "en": "Murten.",
+    "es": "Murten."
+   },
+   {
+    "id": "name_reichenburg",
+    "de": "Reichenburg.",
+    "en": "Reichenburg.",
+    "es": "Reichenburg."
+   },
+   {
+    "id": "name_sturban",
+    "de": "St. Urban.",
+    "en": "St. Urban.",
+    "es": "St. Urban."
+   },
+   {
+    "id": "name_uzwil",
+    "de": "Uzwil.",
+    "en": "Uzwil.",
+    "es": "Uzwil."
+   },
+   {
+    "id": "name_zurichcity",
+    "de": "Zürich City.",
+    "en": "Zürich City.",
+    "es": "Zürich City."
+   },
+   {
+    "id": "name_bernneufeld",
+    "de": "Bern-Neufeld.",
+    "en": "Bern-Neufeld.",
+    "es": "Bern-Neufeld."
+   },
+   {
+    "id": "name_dietlikon",
+    "de": "Dietlikon.",
+    "en": "Dietlikon.",
+    "es": "Dietlikon."
+   },
+   {
+    "id": "name_herzogenbuchsee",
+    "de": "Herzogenbuchsee.",
+    "en": "Herzogenbuchsee.",
+    "es": "Herzogenbuchsee."
+   },
+   {
+    "id": "name_hochdorf",
+    "de": "Hochdorf.",
+    "en": "Hochdorf.",
+    "es": "Hochdorf."
+   },
+   {
+    "id": "name_hunenberg",
+    "de": "Hünenberg.",
+    "en": "Hünenberg.",
+    "es": "Hünenberg."
+   },
+   {
+    "id": "name_klosters",
+    "de": "Klosters.",
+    "en": "Klosters.",
+    "es": "Klosters."
+   },
+   {
+    "id": "name_laufenburg",
+    "de": "Laufenburg.",
+    "en": "Laufenburg.",
+    "es": "Laufenburg."
+   },
+   {
+    "id": "name_lenzerheide",
+    "de": "Lenzerheide.",
+    "en": "Lenzerheide.",
+    "es": "Lenzerheide."
+   },
+   {
+    "id": "name_payerne",
+    "de": "Payerne.",
+    "en": "Payerne.",
+    "es": "Payerne."
+   },
+   {
+    "id": "name_rapperswiljona",
+    "de": "Rapperswil-Jona.",
+    "en": "Rapperswil-Jona.",
+    "es": "Rapperswil-Jona."
+   },
+   {
+    "id": "name_rheineck",
+    "de": "Rheineck.",
+    "en": "Rheineck.",
+    "es": "Rheineck."
+   },
+   {
+    "id": "name_schwagalp",
+    "de": "Schwägalp.",
+    "en": "Schwägalp.",
+    "es": "Schwägalp."
+   },
+   {
+    "id": "name_bellinzonasud",
+    "de": "Bellinzona Sud.",
+    "en": "Bellinzona Sud.",
+    "es": "Bellinzona Sud."
+   },
+   {
+    "id": "name_bielbienne",
+    "de": "Biel-Bienne.",
+    "en": "Biel-Bienne.",
+    "es": "Biel-Bienne."
+   },
+   {
+    "id": "name_ebikon",
+    "de": "Ebikon.",
+    "en": "Ebikon.",
+    "es": "Ebikon."
+   },
+   {
+    "id": "name_feldkirch",
+    "de": "Feldkirch.",
+    "en": "Feldkirch.",
+    "es": "Feldkirch."
+   },
+   {
+    "id": "name_gersau",
+    "de": "Gersau.",
+    "en": "Gersau.",
+    "es": "Gersau."
+   },
+   {
+    "id": "name_passosangottardo",
+    "de": "Passo San Gottardo.",
+    "en": "Passo San Gottardo.",
+    "es": "Passo San Gottardo."
+   },
+   {
+    "id": "name_pfaffnau",
+    "de": "Pfaffnau.",
+    "en": "Pfaffnau.",
+    "es": "Pfaffnau."
+   },
+   {
+    "id": "name_reiden",
+    "de": "Reiden.",
+    "en": "Reiden.",
+    "es": "Reiden."
+   },
+   {
+    "id": "name_rumlang",
+    "de": "Rümlang.",
+    "en": "Rümlang.",
+    "es": "Rümlang."
+   },
+   {
+    "id": "name_trullikon",
+    "de": "Trüllikon.",
+    "en": "Trüllikon.",
+    "es": "Trüllikon."
+   },
+   {
+    "id": "name_badragaz",
+    "de": "Bad Ragaz.",
+    "en": "Bad Ragaz.",
+    "es": "Bad Ragaz."
+   },
+   {
+    "id": "name_besancon",
+    "de": "Besançon.",
+    "en": "Besançon.",
+    "es": "Besançon."
+   },
+   {
+    "id": "name_bregenz",
+    "de": "Bregenz.",
+    "en": "Bregenz.",
+    "es": "Bregenz."
+   },
+   {
+    "id": "name_degersheim",
+    "de": "Degersheim.",
+    "en": "Degersheim.",
+    "es": "Degersheim."
+   },
+   {
+    "id": "name_maienfeld",
+    "de": "Maienfeld.",
+    "en": "Maienfeld.",
+    "es": "Maienfeld."
+   },
+   {
+    "id": "name_sins",
+    "de": "Sins.",
+    "en": "Sins.",
+    "es": "Sins."
+   },
+   {
+    "id": "name_weinfelden",
+    "de": "Weinfelden.",
+    "en": "Weinfelden.",
+    "es": "Weinfelden."
+   },
+   {
+    "id": "name_alchenfluh",
+    "de": "Alchenflüh.",
+    "en": "Alchenflüh.",
+    "es": "Alchenflüh."
+   }
+  ]
+ }
+]

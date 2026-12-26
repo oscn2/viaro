@@ -32,6 +32,11 @@ class Voice(private val c: Context, private val s: Settings) {
         trip.turns.getOrNull(y.then)?.let { n -> val a = action(n, 0).filterIsInstance<Part.Clip>(); if (a.isNotEmpty() && n.type != "arrive") { parts += Part.Clip("then"); parts += a } }
         say(parts)
     }
+    /** "In 3 kilometres: traffic jam. The delay is about 10 minutes." */
+    fun trouble(x: Trouble, ahead: Double) { val l = Words.spoken(c, s.voice.take(2)); val k = Words.trouble(l, x.kind); val km = ahead / 1000
+        val text = (if (ahead < 300) "" else if (km < 1) l.getString(R.string.say_in_m, (ahead / 100).toInt() * 100) + " " else l.getString(R.string.say_in_km, km.toInt()) + " ") + k + "." + if (x.lost >= 120 && x.stated) " " + l.getString(R.string.say_delay, x.lost / 60) else ""
+        say(listOf(Part.Text(text))) }
+    fun avoided(kinds: String) = say(listOf(Part.Text(Words.spoken(c, s.voice.take(2)).getString(if ("closure" in kinds) R.string.avoiding_closure else R.string.avoiding_jam))))
     fun rerouting() = say(listOf(Part.Clip("route_recalculating")))
     fun sample() = say(listOf(Part.Clip("in_300_meters"), Part.Clip("make_a_right_turn")), true)
 

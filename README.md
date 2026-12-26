@@ -4,7 +4,7 @@ Android navigation for drivers. Offline, no account, no server: the phone downlo
 prepares map, search and routing itself.
 
 **Status: in active development.** This is a complete rewrite. Working for Switzerland: map, search, routing, spoken navigation with
-lanes and signs, places on the way, own places. Not yet: other countries, routes across borders, traffic.
+lanes and signs, places on the way, own places, Swiss traffic messages (with your own free key). Not yet: other countries, routes across borders.
 
 Install: [latest release](https://github.com/oscn2/viaro/releases/latest) (64-bit ARM phones, Android 8 or newer), or
 [add it to Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/oscn2/viaro) once to get all updates.
@@ -19,9 +19,12 @@ Plan and design: [docs/CONCEPT.md](docs/CONCEPT.md) and
 - `engine/` C++20 engine without Android code. Build: `cmake -S engine -B engine/build -G Ninja && ninja -C engine/build`,
   test: `engine/build/viaro_test some-small.osm.pbf /tmp/dir`
 - `android/` the app (Kotlin, Compose, MapLibre Native). Build: `cd android && ./gradlew assembleRelease`
-- `tools/` map style generator, emulator helpers, stress test, simulated drives (`drive.py`), route comparison (`route_check.py`)
+- `tools/` map style generator, emulator helpers, stress test, simulated drives (`drive.py`), route comparison (`route_check.py`),
+  stand-in for the traffic service (`fake_traffic.py`)
+- `voice/` everything a person has to speak for a complete voice (`make_script.py` writes the list and a recording page)
 
 Map data © OpenStreetMap contributors (ODbL), extracts by Geofabrik. Map drawing: MapLibre Native (BSD-2-Clause).
 Fonts: Noto Sans (OFL).
+Traffic: Data source: Federal Roads Office (FEDRO) Traffic Data Platform (TDP), via opentransportdata.swiss. The key and the messages stay on the phone.
 Voices are generated, not recorded: German with Chatterbox (MIT) from the Thorsten-Voice reference (CC0), English and Spanish with Kokoro (Apache-2.0)
 and Chatterbox. Symbols: Material Icons (Apache-2.0). Licence of this code: Apache-2.0. Written with the help of an AI coding assistant (Claude by Anthropic).
