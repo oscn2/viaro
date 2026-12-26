@@ -12,7 +12,7 @@ struct Sign { std::string to, ref; bool motorway = false; };           // to: "B
 struct Maneuver {
   Turn turn; double at = 0; double laneStart = 0;                      // metres from the start; laneStart < at for exit lanes
   int exit = 0, angle = 0; std::string name, ref, exitRef, exitName;   // exit: number in a roundabout
-  Sign sign, other; std::vector<Lane> lanes; bool lanesGuessed = false;
+  Sign sign, other; std::vector<Lane> lanes; bool lanesGuessed = false, needed = false;  // needed: another road goes straighter here
 };
 struct LaneHint { double at; std::vector<Lane> lanes; Sign through, exit; std::string exitRef, exitName; };  // no manoeuvre, but choose the right lane
 struct Stretch { double from; uint8_t cls, limit; uint16_t flags; uint32_t name, ref; };

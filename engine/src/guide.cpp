@@ -27,7 +27,7 @@ public:
     for (size_t i = 0; i + 1 < g.turns.size();) {  // two bends of one junction are one instruction
       auto &a = g.turns[i], &b = g.turns[i + 1]; double gap = b.at - a.at; bool const plain = simple(a.turn) && simple(b.turn);
       if (plain && gap < 28 && a.angle * b.angle > 0) { a.angle += b.angle; a.turn = std::abs(a.angle) > 160 ? Turn::UTurn : byAngle(a.angle); a.name = b.name; a.ref = b.ref; a.sign = b.sign; g.turns.erase(g.turns.begin() + long(i) + 1); }
-      else if (plain && gap < 16 && std::abs(a.angle + b.angle) < 35) g.turns.erase(g.turns.begin() + long(i), g.turns.begin() + long(i) + 2);
+      else if (plain && gap < 16 && std::abs(a.angle + b.angle) < 35 && !a.needed && !b.needed) g.turns.erase(g.turns.begin() + long(i), g.turns.begin() + long(i) + 2);
       else ++i;
     }
   }
@@ -135,7 +135,7 @@ private:
         bool right = true; for (Half o : alt) if (int q = angle(r, a, o); std::abs(q) < 45 && q > d) right = false;
         m.turn = right ? Turn::KeepRight : Turn::KeepLeft;
       } else if (alt.empty() || (same && !straighter && ad < 65 && !(rival && nearest < ad))) return;
-      if (y.destRef[b & 1] || y.dest[b & 1]) m.sign = signOf(b);
+      m.needed = straighter; if (y.destRef[b & 1] || y.dest[b & 1]) m.sign = signOf(b);
     }
     lanes(i, at, m.turn, m.lanes, nullptr, &m.lanesGuessed, 0); g.turns.push_back(m);
   }

@@ -16,8 +16,8 @@ android {
         applicationId = "app.viaro.next"  // becomes app.viaro when it replaces the old app
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "2.0-dev2"
+        versionCode = 3
+        versionName = "2.0-dev3"
         ndk { abiFilters += if (project.hasProperty("phone")) listOf("arm64-v8a") else listOf("arm64-v8a", "x86_64") }  // -Pphone: half the size
         externalNativeBuild { cmake { arguments += listOf("-DANDROID_STL=c++_static"); targets += "viaro_jni" } }
     }
