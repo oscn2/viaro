@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.22)
+project(viaro_jni CXX)
+add_subdirectory(../../../../../engine engine)
+add_library(viaro_jni SHARED jni.cpp)
+target_link_libraries(viaro_jni viaro_engine)
+target_link_options(viaro_jni PRIVATE -Wl,-z,max-page-size=16384)

@@ -1,0 +1,9 @@
+build*/
+.gradle/
+local.properties
+.cxx/
+*.osm.pbf
+*.viaro
+*.apk
+.kotlin/
+tools/local.sh

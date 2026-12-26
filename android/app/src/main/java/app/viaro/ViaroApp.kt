@@ -1,0 +1,29 @@
+package app.viaro
+
+import android.app.Application
+import org.maplibre.android.MapLibre
+import org.maplibre.android.RenderingEngine
+import org.maplibre.android.WellKnownTileServer
+import org.maplibre.android.module.http.HttpRequestUtil
+import kotlin.concurrent.thread
+
+class ViaroApp : Application() {
+    lateinit var health: Health; private set
+    lateinit var regions: Regions; private set
+
+    override fun onCreate() {
+        super.onCreate()
+        health = Health(this); health.install()
+        regions = Regions(this)
+        if (getProcessNameCompat().endsWith(":import")) return  // the import process needs no map
+        if (health.safeMode) MapLibre.getInstance(this, null, WellKnownTileServer.MapLibre, RenderingEngine.Type.OPENGL)
+        else MapLibre.getInstance(this, null, WellKnownTileServer.MapLibre)
+        MapLibre.setConnected(true)  // tiles are local: never wait for a network
+        HttpRequestUtil.setOkHttpClient(MapSource(assets, regions).client())
+        thread(name = "startup") { health.collectSystemReports(); if (!health.safeMode) regions.refresh(Regions.SWITZERLAND.id) }
+    }
+
+    private fun getProcessNameCompat(): String =
+        if (android.os.Build.VERSION.SDK_INT >= 28) getProcessName()
+        else try { java.io.File("/proc/self/cmdline").readText().trimEnd('\u0000') } catch (_: Exception) { packageName }
+}

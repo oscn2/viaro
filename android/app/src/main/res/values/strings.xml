@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="logo">#F57C00</color>
+    <style name="Theme.Viaro" parent="android:Theme.Material.Light.NoActionBar"/>
+    <string name="app_name" translatable="false">Viaro 2</string>
+    <string name="switzerland">Switzerland</string>
+    <string name="map_data">Map data</string>
+    <string name="no_map_title">Map of %s</string>
+    <string name="no_map_text">Raw OpenStreetMap data (about 550 MB) is downloaded and prepared on this phone. After that everything works offline.</string>
+    <string name="download">Download</string>
+    <string name="cancel">Cancel</string>
+    <string name="downloading">Downloading map data</string>
+    <string name="preparing">Preparing the map</string>
+    <string name="failed">Did not work: %s</string>
+    <string name="retry">Try again</string>
+    <string name="no_space">Not enough free space. About %.1f GB are needed while preparing.</string>
+    <string name="safe_mode">Viaro did not start properly twice, so it is in safe mode without a map.</string>
+    <string name="safe_mode_leave">Start normally</string>
+</resources>
