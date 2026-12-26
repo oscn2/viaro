@@ -15,6 +15,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
@@ -31,6 +32,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -44,6 +46,7 @@ class MainActivity : ComponentActivity() {
     private val app get() = application as ViaroApp
     private val askLocation = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { app.locator.need("screen", true); if (app.locator.allowed) app.session.follow.value = true else app.session.message.value = R.string.no_position }
     private var centred = false
+    private val imported = kotlinx.coroutines.flow.MutableStateFlow<List<DoubleArray>>(emptyList())
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ImportService.start(this) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -64,6 +67,12 @@ class MainActivity : ComponentActivity() {
 
     /** geo:47.1,8.5?q=47.1,8.5(Name) and google.navigation:q=47.1,8.5 from other apps. */
     private fun openLink(i: android.content.Intent?) {
+        @Suppress("DEPRECATION") val f = if (i?.action == android.content.Intent.ACTION_SEND) i.getParcelableExtra(android.content.Intent.EXTRA_STREAM) else i?.data?.takeIf { it.scheme == "content" }
+        if (f != null) {  // a file with places
+            lifecycleScope.launch { val t = withContext(Dispatchers.IO) { try { getString(R.string.imported, app.bookmarks.import(f, getString(R.string.my_places))) } catch (e: Exception) { getString(R.string.failed, e.message ?: "") } }
+                android.widget.Toast.makeText(this@MainActivity, t, android.widget.Toast.LENGTH_LONG).show(); app.bookmarks.all.value.takeLast(200).map { doubleArrayOf(it.place.lat, it.place.lon) }.let { imported.value = it } }
+            return
+        }
         val u = i?.data?.toString() ?: return; val t = android.net.Uri.decode(u); val name = Regex("\\(([^)]*)\\)").find(t)?.groupValues?.get(1) ?: getString(R.string.dropped_pin)
         val at = Regex("(-?\\d+(?:\\.\\d+)?),\\s*(-?\\d+(?:\\.\\d+)?)").findAll(t).map { it.groupValues[1].toDouble() to it.groupValues[2].toDouble() }.filter { (a, b) -> (a != 0.0 || b != 0.0) && a in -85.0..85.0 && b in -180.0..180.0 }.lastOrNull() ?: return
         val p = Place(name, at.first, at.second); if (app.session.driving) app.session.plan(listOf(p)) else app.session.show(p)
@@ -102,6 +111,7 @@ class MainActivity : ComponentActivity() {
         val trip = (mode as? Mode.Driving)?.trip ?: (mode as? Mode.Preview)?.trip
         LaunchedEffect(trip) { driver.setTrip(trip); if (mode is Mode.Preview && trip != null) { delay(60); driver.showAll(withContext(Dispatchers.Default) { trip.piece(0.0, trip.metres) }) } }
         LaunchedEffect(nav, trip) { if (mode is Mode.Driving) driver.setState(nav) }
+        val news by imported.collectAsStateWithLifecycle(); LaunchedEffect(news, drawn) { if (drawn && news.isNotEmpty()) { centred = true; driver.showAll(news); imported.value = emptyList() } }
         LaunchedEffect(marks) { driver.setMarks(marks) }
         LaunchedEffect(mode) {
             driver.setPins(when (val m = mode) { is Mode.Show -> listOf(m.place); is Mode.Calculating -> m.targets; is Mode.Preview -> m.trip.targets; is Mode.Driving -> m.trip.targets; else -> emptyList() })
@@ -121,7 +131,7 @@ class MainActivity : ComponentActivity() {
         var topH by remember { mutableIntStateOf(0) }; var bottomH by remember { mutableIntStateOf(0) }; val wide = LocalConfiguration.current.screenWidthDp > LocalConfiguration.current.screenHeightDp
         val den = LocalDensity.current; val side = with(den) { if (wide) 390.dp.toPx().toDouble() else 0.0 }
         SideEffect { driver.padding = if (wide) doubleArrayOf(if (topH + bottomH > 0) side else 0.0, 0.0, 0.0, 0.0) else doubleArrayOf(0.0, topH.toDouble(), 0.0, bottomH.toDouble()) }
-        Box(Modifier.fillMaxSize().pointerInput(Unit) { awaitPointerEventScope { while (true) { awaitPointerEvent(PointerEventPass.Initial); driver.touched(); if (locked()) unlock(); } } }) {
+        Box(Modifier.fillMaxSize().pointerInput(Unit) { awaitPointerEventScope { while (true) { val e = awaitPointerEvent(PointerEventPass.Initial); driver.touched(); if (e.type == PointerEventType.Press) session.stopCountdown(); if (locked()) unlock(); } } }) {
             MapScreen(region, driver, Modifier.fillMaxSize(), onTap = { p ->
                 session.stopCountdown()
                 val m = session.mode.value; if (m is Mode.Browse || m is Mode.Show) scope.launch { val z = driver.map?.cameraPosition?.zoom ?: 15.0; val reach = 24 * 40_075_000 * Math.cos(Math.toRadians(p.latitude)) / 512 / Math.pow(2.0, z)

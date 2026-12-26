@@ -56,6 +56,9 @@ std::string Trip::along(SV classes, double from, size_t limit) const {
     double const reach = c == "rest_area" || c == "services" ? 250 : 700;
     for (auto const& d : m_region->search.ofClass(c)) {
       double best = 1e9, where = 0; for (int dx = -1; dx <= 1; ++dx) for (int dy = -1; dy <= 1; ++dy) if (auto i = grid.find(key(d.x / cell + dx, d.y / cell + dy)); i != grid.end()) for (auto const& [p, a] : i->second) if (double m = std::hypot(double(p.x) - d.x, double(p.y) - d.y) * mpu; m < best) { best = m; where = a; }
+      if (best <= reach && best > 12 && g.stretch(where).cls == Motorway) {  // the other carriageway cannot be reached
+        double br; Pt a = g.pointAt(where, &br); double r = br / 57.29578, side = std::cos(r) * (double(d.x) - a.x) + std::sin(r) * (double(d.y) - a.y); if (m_region->roads.meta.leftHand ? side > 0 : side < 0) continue;
+      }
       if (best <= reach && where > from + 150) v.push_back({where, best, m_region->search.hit(d, {d.x, d.y})});
     }
   });

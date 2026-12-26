@@ -84,7 +84,8 @@ private val mainRoad = Color(0xFF1450A0)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(System.currentTimeMillis() + (left * 1000).toLong())), fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                Text(showTime(left) + " · " + showMetres(n?.left ?: t.metres) + if (stops.size > 1) " · " + stringResource(R.string.via, stops[0].name) else "", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(showTime(left) + " · " + showMetres(n?.left ?: t.metres), maxLines = 1)
+                if (stops.size > 1) Text(stringResource(R.string.via, stops[0].name), color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Icon(if (settings.voiceOn) Icons.volume else Icons.mute, stringResource(R.string.voice), Modifier.clip(CircleShape).clickable { settings.voiceOn = !settings.voiceOn; if (!settings.voiceOn) voice.stop() }.padding(12.dp).size(26.dp))
             FilledTonalButton(onAlong, contentPadding = PaddingValues(horizontal = 14.dp)) { Text(stringResource(R.string.on_the_way)) }

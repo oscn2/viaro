@@ -87,11 +87,11 @@ The previous app crashed on opening and on turning the phone. So:
 |---|---|---|
 | 1 | **done** Import engine: raw Switzerland -> map tiles | 27 s with 4 threads and a 700 MB memory limit; 381 MB file |
 | 2 | **done** App shows the map, 3D buildings, imports on the device | 50 starts, 50 turns, killed import, damaged file: passed in the emulator; phone open |
-| 3 | Region list, update schedule, GPS position | kill and resume tests (resume already works) |
-| 4 | Search | the address and "Bahnhof" cases from REQUIREMENTS |
-| 5 | Routing | comparison with OSRM/Valhalla |
-| 6 | Navigation: guidance, voice, tunnel mode, auto-start | simulated drives, then real ones |
-| 7 | Bookmarks, along-route search, warnings, traffic | REQUIREMENTS complete |
+| 3 | **partly** GPS, update button, update by itself over Wi-Fi; region list open | emulator |
+| 4 | **done** Search: addresses, places, categories, local names, typos, own places | under 10 ms per search on a PC |
+| 5 | **done** Routing with precomputed shortcuts | same cost as plain search on 80 routes; time within 2 % of OSRM and Valhalla (median) |
+| 6 | **done** Guidance, lanes, signs, voice, tunnels, auto-start | 200 simulated drives, none off route; screen off, turned, process killed: trip goes on (emulator) |
+| 7 | **partly** Own places with import and export, places on the way, speed tone; traffic open | emulator |
 | 8 | Relief, borders, large countries | cross-border routes |
 | 9 | Public release replaces the old Viaro | update over the old version keeps bookmarks |
 

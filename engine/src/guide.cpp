@@ -260,7 +260,7 @@ State Navigator::update(Fix const& f) {
   if (!bad) {
     if (wide && h.at < m_at - 60) while (m_next > 0 && m_g.turns[size_t(m_next) - 1].at > h.at + 3) m_said[size_t(--m_next)] = -1;
     m_at = wide ? h.at : std::max(h.at, m_at - (v < 1 ? 0 : 30)); m_blind = 0;
-    m_pace = m_pace * .9 + .1 * std::clamp(v / expected(m_at), .5, 1.4);
+    m_pace = m_pace * .97 + .03 * std::clamp(v / expected(m_at), .5, 1.4);
   }
   State s = make(f.time); s.offRoute = m_off >= 3;
   if (bad) { s.p = p; if (br >= 0) s.bearing = br; }
@@ -271,7 +271,9 @@ State Navigator::tick(double time) {
     double const dt = std::clamp(time - m_time, 0.0, 5.0);
     if (m_speed > 2.5 && time - m_fixTime < 1200) {
       // Keep the last speed at first, then drive like before relative to what is usual on each stretch.
-      double const w = std::clamp((time - m_fixTime) / 15, 0.0, 1.0), v = m_speed * (1 - w) + std::clamp(expected(m_at) * m_pace, m_speed * .5, m_speed * 1.6) * w;
+      double guess = std::clamp(expected(m_at) * m_pace, m_speed * .5, m_speed * 1.6); auto const& s = m_g.stretch(m_at);
+      if (s.limit >= 30 && s.limit < 200 && m_speed > s.limit / 3.6 * .6) guess = std::clamp(guess, s.limit / 3.6 * .88, s.limit / 3.6 * .98);  // free road: people drive near the limit
+      double const w = std::clamp((time - m_fixTime) / 15, 0.0, 1.0), v = m_speed * (1 - w) + guess * w;
       double const step = std::min(v * dt, m_g.metres() - m_at); m_at += step; m_blind += step; m_est = true;
     }
   }

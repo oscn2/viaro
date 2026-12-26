@@ -11,6 +11,7 @@ with f.ThreadPoolExecutor(8) as e:
     for j,o in e.map(go,jobs):
         l=o.splitlines(); x=[y for y in l if '!!' in y]; off=int(l[-1].split()[2]) if l and l[-1].startswith('off') else -1
         turns=int(l[0].split(',')[1].split()[0]); n=sum(' in    0 m' in y for y in l); now['turns']+=turns; now['now']+=n; now['spoken']+=sum(' m  in ' in y for y in l)
+        now['off']+=max(off,0); now['failed']+=off<0
         if x or off:
             bad+=1
             if bad<6: print(j,'jumps',len(x),'off',off,x[:1])

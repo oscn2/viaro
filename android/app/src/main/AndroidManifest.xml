@@ -28,6 +28,23 @@
                 <data android:scheme="geo"/>
                 <data android:scheme="google.navigation"/>
             </intent-filter>
+            <!-- Places from other apps: "open with" and "share" -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <action android:name="android.intent.action.SEND"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:scheme="content"/>
+                <data android:mimeType="application/vnd.google-earth.kml+xml"/>
+                <data android:mimeType="application/vnd.google-earth.kmz"/>
+                <data android:mimeType="application/gpx+xml"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="application/vnd.google-earth.kml+xml"/>
+                <data android:mimeType="application/vnd.google-earth.kmz"/>
+                <data android:mimeType="application/gpx+xml"/>
+            </intent-filter>
         </activity>
         <service android:name=".ImportService" android:process=":import" android:exported="false" android:foregroundServiceType="dataSync"/>
         <service android:name=".NavService" android:exported="false" android:foregroundServiceType="location"/>

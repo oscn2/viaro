@@ -224,7 +224,7 @@ found:
         if (ch) range(alt, .95f);
         if (w.ends_with("str")) range(w + "asse", .97f);
       }
-      if (fuzzy && w.size() >= 4 && !(w[0] >= '0' && w[0] <= '9')) { int lim = w.size() >= 8 ? 2 : 1; for (size_t k = 0; k < m_words.size(); ++k) { SV f = word(k); if (f.size() + size_t(lim) < w.size() || f.size() > w.size() + (i + 1 == n && open ? 8u : unsigned(lim))) continue; if (f[0] != w[0] && f.size() > 1 && f[1] != w[1]) continue; int e = editDistance(w, f, lim); if (e > 0 && e <= lim) ws.push_back({k, e == 1 ? .6f : .4f}); } }
+      if (fuzzy && w.size() >= 4 && !(w[0] >= '0' && w[0] <= '9')) { int lim = w.size() >= 8 ? 2 : 1; for (size_t k = 0; k < m_words.size(); ++k) { SV f = word(k); if (f.size() + size_t(lim) < w.size() || f.size() > w.size() + ((i + 1 == n && open) || w.ends_with("str") ? 8u : unsigned(lim))) continue; if (f[0] != w[0] && f.size() > 1 && f[1] != w[1]) continue; int e = editDistance(w, f, lim); if (e > 0 && e <= lim) ws.push_back({k, e == 1 ? .6f : .4f}); } }
       std::sort(ws.begin(), ws.end(), [](auto& a, auto& b) { return a.second > b.second; }); uint8_t const bit = uint8_t(1u << i);
       for (auto [k, s] : ws) { Reader r(m_post.substr(m_posts[k])); uint32_t p = 0; for (uint64_t c = r.varint(); c--;) { p += uint32_t(r.varint()); uint32_t d = p >> 1; if (d >= cells.size()) throw Error("damaged search data"); auto& z = cells[d]; if (z.any & bit) continue; if (!z.any) touched.push_back(d); z.any |= bit; if (!(p & 1)) z.name |= bit; z.s += p & 1 ? s * .55f : s; } }
     }
