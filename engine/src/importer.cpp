@@ -3,6 +3,7 @@
 #include "pack.h"
 #include "roads.h"
 #include "schema.h"
+#include "search.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -149,17 +150,18 @@ private:
 
 struct NodeVisitor : pbf::Visitor {
   NodeStore::ChunkWriter chunk; TileSink sink; std::vector<Feature> fs; uint64_t count = 0;
-  RoadBuilder& roads; unsigned worker;
-  NodeVisitor(Buckets& b, RoadBuilder& r, unsigned w) : sink(b), roads(r), worker(w) {}
+  RoadBuilder& roads; SearchBuilder& search; unsigned worker;
+  NodeVisitor(Buckets& b, RoadBuilder& r, SearchBuilder& s, unsigned w) : sink(b), roads(r), search(s), worker(w) {}
   void node(pbf::Node const& n) override {
     roads.node(n, worker);
     Pt p = project(n.lat, n.lon); chunk.add(n.id, p); ++count;
     if (n.tags.items.empty() || !interesting(n.tags)) return;
+    search.point(n.tags, p, true, worker);
     fs.clear(); nodeFeatures(n.tags, fs); for (auto const& f : fs) sink.point(f, uint64_t(n.id), p);
   }
 };
 
-struct AreaRelation { int64_t id; std::vector<Feature> fill, label; std::vector<std::pair<int64_t, bool>> ways; };  // bool: inner
+struct AreaRelation { int64_t id; std::vector<std::pair<std::string, std::string>> tags; std::vector<Feature> fill, label; std::vector<std::pair<int64_t, bool>> ways; };  // bool: inner
 
 struct RelationVisitor : pbf::Visitor {
   RoadBuilder* roads = nullptr; unsigned worker = 0;
@@ -171,8 +173,9 @@ struct RelationVisitor : pbf::Visitor {
       if (level == 2 || level == 4) for (auto const& m : r.members) if (m.type == 1) borders.push_back({m.id, level});
     }
     if (type != "multipolygon") return;
-    AreaRelation a{r.id, {}, {}, {}}; areaFeatures(r.tags, a.fill); areaLabelFeatures(r.tags, a.label);
+    AreaRelation a{r.id, {}, {}, {}, {}}; areaFeatures(r.tags, a.fill); areaLabelFeatures(r.tags, a.label);
     if (a.fill.empty() && a.label.empty()) return;
+    for (auto const& t : r.tags.items) a.tags.push_back({std::string(t.key), std::string(t.value)});
     for (auto const& m : r.members) if (m.type == 1) a.ways.push_back({m.id, m.role == "inner"});
     areas.push_back(std::move(a));
   }
@@ -194,9 +197,9 @@ struct Saved { int64_t id; uint64_t offset; uint32_t count; };
 struct WayVisitor : pbf::Visitor {
   TileSink sink; NodeStore::Cursor nodes; std::vector<int64_t> const& wanted; std::unordered_map<int64_t, int> const& borders;
   AppendFile& saveFile; std::vector<Saved> saved; std::vector<Feature> fs; Line line; uint64_t count = 0;
-  RoadBuilder& roads; unsigned worker;
-  WayVisitor(Buckets& b, NodeStore const& n, std::vector<int64_t> const& w, std::unordered_map<int64_t, int> const& bo, AppendFile& s, RoadBuilder& r, unsigned wi)
-    : sink(b), nodes(n), wanted(w), borders(bo), saveFile(s), roads(r), worker(wi) {}
+  RoadBuilder& roads; SearchBuilder& search; unsigned worker;
+  WayVisitor(Buckets& b, NodeStore const& n, std::vector<int64_t> const& w, std::unordered_map<int64_t, int> const& bo, AppendFile& s, RoadBuilder& r, SearchBuilder& se, unsigned wi)
+    : sink(b), nodes(n), wanted(w), borders(bo), saveFile(s), roads(r), search(se), worker(wi) {}
   void way(pbf::Way const& w) override {
     ++count; roads.way(w, worker);
     bool const member = std::binary_search(wanted.begin(), wanted.end(), w.id), use = interesting(w.tags); auto border = borders.find(w.id);
@@ -209,10 +212,12 @@ struct WayVisitor : pbf::Visitor {
     if (border != borders.end()) sink.line(boundaryFeature(border->second), id, line);
     if (!use) return;
     bool const closed = w.refs.front() == w.refs.back() && line.size() >= 4;
+    search.line(w.tags, line, worker);
     fs.clear(); lineFeatures(w.tags, closed, fs); for (auto const& f : fs) sink.line(f, id, line);
     if (closed && isArea(w.tags)) {
       fs.clear(); areaFeatures(w.tags, fs);
       if (!fs.empty()) { std::vector<Polygon> p{{line, {}}}; for (auto const& f : fs) sink.area(f, id, p); }
+      search.point(w.tags, labelPoint(line), false, worker);
       fs.clear(); areaLabelFeatures(w.tags, fs);
       if (!fs.empty()) { Pt c = labelPoint(line); for (auto const& f : fs) sink.point(f, id, c); }
     }
@@ -266,11 +271,11 @@ ImportStats importRegion(ImportOptions const& o) {
   tmp.paths = {nodePath, wayPath, partPath};
   Buckets buckets(o.tempDir); tmp.paths.insert(tmp.paths.end(), buckets.paths.begin(), buckets.paths.end());
 
-  RoadBuilder roads(o.tempDir, th);
+  RoadBuilder roads(o.tempDir, th); auto searchPtr = std::make_unique<SearchBuilder>(th); auto& search = *searchPtr;
   auto [n0, n1] = in.range(pbf::Kind::Nodes);
   std::vector<NodeStore::Chunk> chunks(n1 - n0); std::atomic<size_t> done{0};
   {
-    AppendFile nf(nodePath); std::vector<std::unique_ptr<NodeVisitor>> v; for (unsigned i = 0; i < th; ++i) v.push_back(std::make_unique<NodeVisitor>(buckets, roads, i));
+    AppendFile nf(nodePath); std::vector<std::unique_ptr<NodeVisitor>> v; for (unsigned i = 0; i < th; ++i) v.push_back(std::make_unique<NodeVisitor>(buckets, roads, search, i));
     parallelFor(n1 - n0, th, [&, n0 = n0, n1 = n1](size_t i, unsigned w) { in.decode(n0 + i, *v[w]); chunks[i] = v[w]->chunk.finish(nf); report(30.0 * double(++done) / double(n1 - n0), "nodes"); });
     for (auto& x : v) { x->sink.flushAll(); st.nodes += x->count; st.records += x->sink.records; }
     st.tempBytes += nf.size();
@@ -292,7 +297,7 @@ ImportStats importRegion(ImportOptions const& o) {
   std::vector<Saved> saved;
   {
     auto [w0, w1] = in.range(pbf::Kind::Ways); AppendFile wf(wayPath); std::vector<std::unique_ptr<WayVisitor>> v; done = 0;
-    for (unsigned i = 0; i < th; ++i) v.push_back(std::make_unique<WayVisitor>(buckets, nodes, wanted, borders, wf, roads, i));
+    for (unsigned i = 0; i < th; ++i) v.push_back(std::make_unique<WayVisitor>(buckets, nodes, wanted, borders, wf, roads, search, i));
     parallelFor(w1 - w0, th, [&, w0 = w0, w1 = w1](size_t i, unsigned w) { in.decode(w0 + i, *v[w]); report(32 + 33.0 * double(++done) / double(w1 - w0), "ways"); });
     for (auto& x : v) { x->sink.flushAll(); st.ways += x->count; st.records += x->sink.records; saved.insert(saved.end(), x->saved.begin(), x->saved.end()); }
     st.tempBytes += wf.size();
@@ -313,7 +318,8 @@ ImportStats importRegion(ImportOptions const& o) {
       uint64_t const id = uint64_t(a.id);
       if (!polys.empty()) {
         for (auto const& f : a.fill) sinks[w]->area(f, id, polys);
-        Pt c = labelPoint(polys[0].outer); for (auto const& f : a.label) sinks[w]->point(f, id, c);
+        Pt c = labelPoint(polys[0].outer); pbf::Tags tags; for (auto const& [k, x] : a.tags) tags.items.push_back({k, x}); search.point(tags, c, false, w);
+        for (auto const& f : a.label) sinks[w]->point(f, id, c);
       }
       report(65 + 5.0 * double(++done) / double(areas.size()), "areas");
     });
@@ -321,7 +327,7 @@ ImportStats importRegion(ImportOptions const& o) {
   }
   ::unlink(wayPath.c_str());
   PackWriter pack(partPath);
-  report(70, "roads"); roads.build(nodes, pack, th); report(74, "tiles");
+  report(70, "roads"); roads.build(nodes, pack, th); report(74, "search"); search.build(pack); searchPtr.reset(); report(76, "tiles");
   ::unlink(nodePath.c_str());
   for (auto& f : buckets.files) st.tempBytes += f->size();
   buckets.files.clear();
@@ -341,7 +347,7 @@ ImportStats importRegion(ImportOptions const& o) {
           pack.addTile(b->first.key, deflate(t)); ++tiles; b = e;
         }
       }
-      ::unlink(buckets.paths[i].c_str()); report(74 + 25.0 * double(++done) / kBuckets, "tiles");
+      ::unlink(buckets.paths[i].c_str()); report(76 + 23.0 * double(++done) / kBuckets, "tiles");
     });
     pack.finish(); st.tiles = tiles; st.biggestTile = big;
   }

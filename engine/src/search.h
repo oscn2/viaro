@@ -1,0 +1,42 @@
+// Offline search: places, streets with house numbers, points of interest.
+#pragma once
+#include "nodestore.h"
+#include "pack.h"
+#include "pbf.h"
+#include <memory>
+#include <span>
+namespace viaro {
+enum class DocType : uint8_t { Place, Street, Poi, Nature };
+struct Doc { int32_t x, y; uint32_t name, city, extra, info; uint8_t type, cls, words, rank; };  // info: population, metres, or address list + 1
+
+std::string foldText(std::string_view utf8);                       // lower case, no accents
+std::vector<std::string> splitWords(std::string_view folded);
+
+class SearchBuilder {
+public:
+  explicit SearchBuilder(unsigned threads); ~SearchBuilder();
+  void point(pbf::Tags const& t, Pt p, bool isNode, unsigned worker);  // nodes and the middle of areas
+  void line(pbf::Tags const& t, std::vector<Pt> const& l, unsigned worker);
+  void build(PackWriter& out);
+private:
+  struct Impl; std::unique_ptr<Impl> m;
+};
+
+struct Hit { DocType type; std::string name, city, cls, extra, number; Pt p; double metres; double score; };
+class Search {
+public:
+  explicit Search(Pack const& p);
+  bool empty() const { return m_docs.empty(); }
+  std::vector<Hit> find(std::string_view query, Pt near, size_t limit) const;
+  std::vector<Hit> nearest(std::string_view cls, Pt near, size_t limit) const;  // points of one class, closest first
+  std::span<Doc const> ofClass(std::string_view cls) const;
+  Hit describe(Pt p, double maxMetres) const;                                 // what is at this place
+  std::string nameOf(Doc const& d) const { return std::string(str(d.name)); }
+  Hit hit(Doc const& d, Pt near) const;
+private:
+  std::string_view str(uint32_t o) const;
+  std::string_view word(size_t i) const;
+  bool house(Doc const& d, std::string_view nr, Pt& p, std::string& found) const;
+  std::span<Doc const> m_docs; std::span<uint32_t const> m_words, m_posts, m_class; std::string_view m_str, m_post, m_addr;
+};
+}  // namespace viaro

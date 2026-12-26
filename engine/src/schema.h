@@ -23,6 +23,8 @@ void nodeFeatures(pbf::Tags const& t, std::vector<Feature>& out);
 void lineFeatures(pbf::Tags const& t, bool closed, std::vector<Feature>& out);
 void areaFeatures(pbf::Tags const& t, std::vector<Feature>& out);       // filled shapes
 void areaLabelFeatures(pbf::Tags const& t, std::vector<Feature>& out);  // point in the middle of an area
+// Class of a point of interest ("fuel", "station", ...) and its importance, or empty.
+std::string_view poiClass(pbf::Tags const& t, int* rank = nullptr);
 bool isArea(pbf::Tags const& t);                                        // closed way that is a surface
 bool interesting(pbf::Tags const& t);                                   // cheap pre-check
 Feature boundaryFeature(int adminLevel);

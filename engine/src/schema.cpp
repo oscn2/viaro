@@ -61,6 +61,11 @@ static void poi(pbf::Tags const& t, std::vector<Feature>& out) {
     out.push_back(std::move(f)); return;
   }
 }
+std::string_view poiClass(pbf::Tags const& t, int* rank) {
+  if (yes(t.get("disused")) || yes(t.get("abandoned"))) return {};
+  for (auto const& r : kPois) { SV v = t.get(r.key); if (v.empty() || v == "no" || (!r.value.empty() && v != r.value)) continue; if (rank) *rank = r.rank; return r.cls; }
+  return {};
+}
 static void houseNumber(pbf::Tags const& t, std::vector<Feature>& out) {
   if (SV n = t.get("addr:housenumber"); !n.empty()) { Feature f(Layer::HouseNumber, 14); f.add(Key::Number, n); out.push_back(std::move(f)); }
 }

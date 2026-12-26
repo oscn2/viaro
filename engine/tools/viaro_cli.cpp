@@ -2,6 +2,7 @@
 #include "../src/guide.h"
 #include "../src/pack.h"
 #include "../src/router.h"
+#include "../src/search.h"
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -41,6 +42,11 @@ int main(int c, char** v) try {
     std::printf("%.1f km %.0f min, %zu turns, %zu lane hints\n", g.metres() / 1000, g.seconds() / 60, g.turns.size(), g.hints.size());
     if (c > 5) { Navigator n(g); int off = 0; std::srand(3); for (double t = 0, at = 0; at < g.metres(); ++t) { auto const& z = g.stretch(at); double sp = edgeSpeed(RoadAttr{z.cls, {z.limit, z.limit}, {}, 0, z.flags, 0, 0, {}, {}, {}, {}, 0}, 0, 0) / 3.6; at += sp; double br; Pt u = g.pointAt(at, &br); u.x += std::rand() % 120 - 60; u.y += std::rand() % 120 - 60; double la, lo; unproject(u, la, lo); auto st = z.flags & Tunnel ? n.tick(t) : n.update({la, lo, sp, br, 8, t}); off += st.offRoute; if (std::abs(st.at - at) > (st.estimated ? 400 : 60)) std::printf("  !! position %.0f instead of %.0f%s\n", st.at, at, st.estimated ? " (tunnel)" : "");
         for (auto const& k : st.say) std::printf("%6.0fs %7.0f m  in %4d m: %s%s%s\n", t, at, k.metres, kTurnNames[size_t(g.turns[size_t(k.turn)].turn)], k.then >= 0 ? " then " : "", k.then >= 0 ? kTurnNames[size_t(g.turns[size_t(k.then)].turn)] : ""); } std::printf("off route %d times\n", off); }
+    return 0;
+  }
+  if (cmd == "search" && c >= 5) {  // search file lat,lon query...
+    Pack p(v[2]); Search s(p); double a, b; std::sscanf(v[3], "%lf,%lf", &a, &b);
+    for (int i = 4; i < c; ++i) { auto t0 = std::chrono::steady_clock::now(); auto r = s.find(v[i], project(a, b), 6); std::printf("\"%s\"  %.1f ms\n", v[i], std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count()); for (auto const& h : r) std::printf("   %-34s %-20s %-12s %7.1f km  %.2f\n", (h.name + (h.number.empty() ? "" : " " + h.number)).c_str(), h.city.c_str(), h.cls.c_str(), h.metres / 1000, h.score); }
     return 0;
   }
   if (cmd == "verify" && c >= 3) {  // random routes: with shortcuts and without must cost exactly the same
