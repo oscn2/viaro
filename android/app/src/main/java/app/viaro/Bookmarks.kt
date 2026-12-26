@@ -20,17 +20,26 @@ data class Bookmark(val place: Place, val list: String, val home: Boolean = fals
 /** Saved places in one small file, replaced as a whole so it is never half written. */
 class Bookmarks(private val c: Context) {
     private val file = AtomicFile(File(c.filesDir, "bookmarks.json"))
+    private var old: List<Bookmark>? = null  // set by load(), so it must stand before it
     private val _all = MutableStateFlow<List<Bookmark>>(load())
     val all: StateFlow<List<Bookmark>> = _all
+    init { old?.let { store(it) }; old = null }
 
     private fun load(): List<Bookmark> = try {
         val a = JSONArray(String(file.readFully())); List(a.length()) { val o = a.getJSONObject(it); Bookmark(Place.of(o), o.optString("list"), o.optBoolean("home")) }
-    } catch (_: java.io.FileNotFoundException) { emptyList() }
+    } catch (_: java.io.FileNotFoundException) { fromOldApp() }
     catch (e: Exception) { Log.e("viaro", "bookmarks", e); try { file.baseFile.copyTo(File(c.filesDir, "bookmarks.damaged"), true) } catch (_: Exception) {}; emptyList() }
 
     @Synchronized private fun store(l: List<Bookmark>) {
         val a = JSONArray(); l.forEach { a.put(JSONObject().put("name", it.place.name).put("lat", it.place.lat).put("lon", it.place.lon).put("city", it.place.city).put("cls", it.place.cls).put("list", it.list).put("home", it.home)) }
         val o = file.startWrite(); try { o.write(a.toString().toByteArray()); file.finishWrite(o); _all.value = l } catch (e: Exception) { file.failWrite(o); Log.e("viaro", "bookmarks", e) }
+    }
+    /** First start after the update from the previous Viaro: take its places over. */
+    private fun fromOldApp(): List<Bookmark> {
+        val l = ArrayList<Bookmark>()
+        for (f in OldApp.places(c)) try { f.inputStream().buffered().use { parse(it, f.nameWithoutExtension, l) } } catch (e: Exception) { Log.e("viaro", "old places ${f.name}", e) }
+        val home = l.filter { plain(it.place.name) in HOME }.singleOrNull()
+        return l.map { if (it === home) it.copy(home = true) else it }.also { if (it.isNotEmpty()) old = it }
     }
     fun find(p: Place) = _all.value.firstOrNull { it.place.near(p) < 15 }
     fun add(p: Place, list: String) { if (find(p) == null) store(_all.value + Bookmark(p, list)) }

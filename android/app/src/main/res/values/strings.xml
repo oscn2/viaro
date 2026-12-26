@@ -2,7 +2,7 @@
 <resources>
     <color name="logo">#F57C00</color>
     <style name="Theme.Viaro" parent="android:Theme.Material.Light.NoActionBar"/>
-    <string name="app_name" translatable="false">Viaro 2</string>
+    <string name="app_name" translatable="false">Viaro</string>
     <string name="switzerland">Switzerland</string>
     <string name="map_data">Map data</string>
     <string name="no_map_title">Map of %s</string>
@@ -45,6 +45,7 @@
     <string name="speed_tone">Tone when driving too fast (from +3 km/h)</string>
     <string name="avoid">Avoid</string>
     <string name="import_places">Import (KML, KMZ, GPX)</string>
+    <string name="delete_old_maps">Delete maps of the previous app (%1$s)</string>
     <string name="export_places">Export</string>
     <string name="imported">%d new places imported</string>
     <string name="exported">Saved</string>

@@ -122,6 +122,8 @@ import java.util.Date
         head(R.string.my_places)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { OutlinedButton({ open.launch(arrayOf("*/*")) }) { Text(stringResource(R.string.import_places)) }; if (marks.isNotEmpty()) OutlinedButton({ save.launch("viaro.kml") }) { Text(stringResource(R.string.export_places)) } }
         if (said.isNotEmpty()) Text(said)
+        var oldMaps by remember { mutableStateOf(0L) }; LaunchedEffect(Unit) { oldMaps = withContext(Dispatchers.IO) { OldApp.maps(app).sumOf { it.length() } } }
+        if (oldMaps > 0) OutlinedButton({ scope.launch { oldMaps = withContext(Dispatchers.IO) { OldApp.deleteMaps(app); OldApp.maps(app).sumOf { it.length() } } } }) { Text(stringResource(R.string.delete_old_maps, android.text.format.Formatter.formatShortFileSize(c, oldMaps))) }
         marks.groupBy { it.list }.forEach { (l, v) -> var sure by remember(l) { mutableStateOf(false) }; Row(verticalAlignment = Alignment.CenterVertically) { Text("${l.ifEmpty { mine }} (${v.size})", Modifier.weight(1f)); TextButton({ if (sure) app.bookmarks.removeList(l) else sure = true }) { Text(stringResource(if (sure) R.string.delete_sure else R.string.delete)) } } }
         HorizontalDivider(); Text("Viaro ${BuildConfig.VERSION_NAME} · © OpenStreetMap contributors (ODbL)", style = MaterialTheme.typography.bodySmall)
     } }

@@ -13,11 +13,11 @@ android {
     compileSdk = 37
     ndkVersion = "29.0.14206865"
     defaultConfig {
-        applicationId = "app.viaro.next"  // becomes app.viaro when it replaces the old app
+        applicationId = "app.viaro"  // never change: updates and Obtainium entries depend on it
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "2.0-dev3"
+        versionCode = 26122601  // yyMMddNN, always higher than the last release
+        versionName = "2026.12.26-1"  // equals the release tag without "v"
         ndk { abiFilters += if (project.hasProperty("phone")) listOf("arm64-v8a") else listOf("arm64-v8a", "x86_64") }  // -Pphone: half the size
         externalNativeBuild { cmake { arguments += listOf("-DANDROID_STL=c++_static"); targets += "viaro_jni" } }
     }

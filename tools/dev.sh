@@ -3,7 +3,7 @@
 : "${ANDROID_HOME:?set ANDROID_HOME}"
 
 A="$ANDROID_HOME/platform-tools/adb -s ${VIARO_DEVICE:-emulator-5554}"
-PKG=app.viaro.next
+PKG=app.viaro
 SHOTS=${SHOTS:-$PWD/engine/build/shots}; mkdir -p "$SHOTS"
 shot() { $A exec-out screencap -p > "$SHOTS/$1.png"; }
 tap() { # tap by visible text

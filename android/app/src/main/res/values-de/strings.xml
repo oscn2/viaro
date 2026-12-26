@@ -42,6 +42,7 @@
     <string name="speed_tone">Ton bei zu hoher Geschwindigkeit (ab +3 km/h)</string>
     <string name="avoid">Vermeiden</string>
     <string name="import_places">Importieren (KML, KMZ, GPX)</string>
+    <string name="delete_old_maps">Karten der früheren App löschen (%1$s)</string>
     <string name="export_places">Exportieren</string>
     <string name="imported">%d neue Orte importiert</string>
     <string name="exported">Gespeichert</string>
