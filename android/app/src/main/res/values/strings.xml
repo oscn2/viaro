@@ -162,7 +162,6 @@
     <string name="delete_map_text">The map is removed from this phone. You can load it again at any time.</string>
     <string name="waiting">Then: %s</string>
     <string name="other_map">Other map</string>
-    <string name="no_border">Start and destination are in different maps. Routes across the edge of a map are not possible yet.</string>
     <string name="no_map_there">There is no map for this place yet. Settings → Maps loads it.</string>
     <string name="k_nightlife">Nightlife, dance</string>
     <string name="k_sport">Sports</string>
@@ -180,7 +179,7 @@
     <string name="no_answer">No answer from the map server. Please check the connection.</string>
     <string name="no_region_here">There is no detailed map for this place.</string>
     <string name="already_loading">The map for this place is already being loaded.</string>
-    <string name="in_parts">This region is loaded one part after the other. Parts still to load: %1$d (%2$s in total). Routes from one part into another are not possible yet.</string>
+    <string name="in_parts">This region is loaded one part after the other. Parts still to load: %1$d (%2$s in total).</string>
     <string name="space_short">Not enough space: about %1$s are needed, %2$s are missing.</string>
     <string name="space_delete">Delete maps you no longer need:</string>
     <string name="space_used">Maps: %1$s · free: %2$s</string>
@@ -188,4 +187,10 @@
     <string name="space_whole">With %1$s more free space it could be loaded in one piece.</string>
     <string name="why_parts">The reason is the working memory (RAM) needed to prepare a map, not the storage.</string>
     <string name="parts_there">All parts of this region are loaded already.</string>
+    <string name="way_title">Maps for this route</string>
+    <string name="way_looking">Looking up which maps are needed on the way…</string>
+    <string name="way_needs">For the way to %1$s these maps are missing:</string>
+    <string name="way_after">When they are ready, choose the destination again. The way was looked up with openstreetmap.de; start and destination were sent rounded to about one kilometre.</string>
+    <string name="search_online">Search online worldwide</string>
+    <string name="search_online_text">For places outside your maps. The text goes to nominatim.openstreetmap.org.</string>
 </resources>

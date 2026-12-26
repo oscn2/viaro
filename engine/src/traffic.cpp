@@ -182,7 +182,7 @@ int lostSeconds(Incident const& i, double metres) {
   return 0;
 }
 
-std::vector<OnRoute> onRoute(TrafficNow const& t, Guide const& g, Roads const& r) {
+std::vector<OnRoute> onRoute(TrafficNow const& t, Guide const& g) {
   std::vector<OnRoute> out; if (g.pts.size() < 2) return out;
   double const mpu = metresPerUnit(g.pts[g.pts.size() / 2].y), reach = 450 / mpu; Box b{INT32_MAX, INT32_MAX, INT32_MIN, INT32_MIN};
   for (Pt p : g.pts) { b.x0 = std::min(b.x0, p.x); b.y0 = std::min(b.y0, p.y); b.x1 = std::max(b.x1, p.x); b.y1 = std::max(b.y1, p.y); }
@@ -204,7 +204,7 @@ std::vector<OnRoute> onRoute(TrafficNow const& t, Guide const& g, Roads const& r
     auto const *p = t.table->find(from), *q = t.table->find(to); double const air = std::hypot((p->lat - q->lat) * 111.2, (p->lon - q->lon) * 111.2 * std::cos(p->lat / 57.2958)) * 1000;
     if (e - a > air * 2 + 1500 || e - a < air * 0.5 - 600) return false;
     std::string const& road = t.table->text(q->road ? q->road : p->road); if (road.empty()) return true;
-    int hit = 0; for (int i = 1; i < 10; ++i) { auto const& s = g.stretch(a + (e - a) * i / 10); std::string ref = plain(r.str(s.ref)); bool const mw = s.cls <= TrunkLink;
+    int hit = 0; for (int i = 1; i < 10; ++i) { auto const& s = g.stretch(a + (e - a) * i / 10); std::string ref = plain(s.ref); bool const mw = s.cls <= TrunkLink;
       if (road[0] == 'A' || road[0] == 'N') { if (!mw) continue; } SV num = road; while (!num.empty() && (num[0] < '0' || num[0] > '9')) num.remove_prefix(1); if (num.empty()) return true;
       for (SV z = ref; !z.empty();) { size_t c = z.find(';'); SV one = z.substr(0, c); z = c == SV::npos ? SV{} : z.substr(c + 1); while (!one.empty() && (one[0] < '0' || one[0] > '9')) one.remove_prefix(1); if (one == num) { ++hit; break; } } }
     return hit >= 5;

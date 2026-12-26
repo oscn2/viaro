@@ -4,9 +4,9 @@ Positions come from the engine's own route, once per second (none in tunnels). T
 and the route starts by its countdown. Pictures go to engine/build/shots. Needs `source tools/dev.sh; emu` before."""
 import argparse, os, subprocess, sys, time
 ap=argparse.ArgumentParser(); ap.add_argument("a"); ap.add_argument("b"); ap.add_argument("--from",dest="start",type=int,default=0); ap.add_argument("--to",type=int,default=10**9); ap.add_argument("--fast",type=float,default=1); ap.add_argument("--shots",default=""); ap.add_argument("--nogo",action="store_true"); ap.add_argument("--name",default="d"); ap.add_argument("--dest",help="destination other than the driven one: leaves the route"); ap.add_argument("--at",action="append",default=[],help="SECOND:adb shell command")
-o=ap.parse_args(); root=os.path.dirname(os.path.dirname(os.path.abspath(__file__))); eng=root+"/engine/build"
+ap.add_argument("--maps",default="",help="more maps besides ch, like freiburg,stuttgart"); o=ap.parse_args(); root=os.path.dirname(os.path.dirname(os.path.abspath(__file__))); eng=root+"/engine/build"
 adb=[os.environ["ANDROID_HOME"]+"/platform-tools/adb","-s",os.environ.get("VIARO_DEVICE","emulator-5554")]
-tr=[l.split() for l in subprocess.run([eng+"/viaro","track",eng+"/data/ch.viaro",o.a,o.b],capture_output=True,text=True,check=True).stdout.splitlines()]
+tr=[l.split() for l in subprocess.run([eng+"/viaro","track",eng+"/data/ch.viaro",o.a,o.b]+[eng+f"/data/{m}.viaro" for m in o.maps.split(",") if m],capture_output=True,text=True,check=True).stdout.splitlines()]
 def sh(c): return subprocess.run(adb+["shell",c],capture_output=True,text=True).stdout
 p=subprocess.Popen(adb+["shell"],stdin=subprocess.PIPE,text=True,stdout=subprocess.DEVNULL)
 def cmd(c): p.stdin.write(c+"\n"); p.stdin.flush()

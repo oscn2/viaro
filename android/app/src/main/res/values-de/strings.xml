@@ -159,7 +159,6 @@
     <string name="delete_map_text">Die Karte wird von diesem Telefon entfernt. Sie kann jederzeit wieder geladen werden.</string>
     <string name="waiting">Danach: %s</string>
     <string name="other_map">Andere Karte</string>
-    <string name="no_border">Start und Ziel liegen in verschiedenen Karten. Routen über den Kartenrand gehen noch nicht.</string>
     <string name="no_map_there">Für diesen Ort gibt es noch keine Karte. Einstellungen → Karten lädt sie.</string>
     <string name="k_nightlife">Nachtleben, Tanz</string>
     <string name="k_sport">Sport</string>
@@ -177,7 +176,7 @@
     <string name="no_answer">Keine Antwort vom Kartenserver. Bitte die Verbindung prüfen.</string>
     <string name="no_region_here">Für diesen Ort gibt es keine genaue Karte.</string>
     <string name="already_loading">Die Karte für diesen Ort wird bereits geladen.</string>
-    <string name="in_parts">Diese Region wird Teil für Teil nacheinander geladen. Noch zu ladende Teile: %1$d (zusammen %2$s). Routen von einem Teil in einen anderen gehen noch nicht.</string>
+    <string name="in_parts">Diese Region wird Teil für Teil nacheinander geladen. Noch zu ladende Teile: %1$d (zusammen %2$s).</string>
     <string name="space_short">Zu wenig Platz: Es braucht etwa %1$s, es fehlen %2$s.</string>
     <string name="space_delete">Nicht mehr benötigte Karten löschen:</string>
     <string name="space_used">Karten: %1$s · frei: %2$s</string>
@@ -185,4 +184,10 @@
     <string name="space_whole">Mit %1$s mehr freiem Speicher ginge es in einem Stück.</string>
     <string name="why_parts">Der Grund ist der Arbeitsspeicher (RAM), den das Aufbereiten einer Karte braucht, nicht der Speicherplatz.</string>
     <string name="parts_there">Alle Teile dieser Region sind schon geladen.</string>
+    <string name="way_title">Karten für diese Route</string>
+    <string name="way_looking">Benötigte Karten unterwegs werden gesucht…</string>
+    <string name="way_needs">Für den Weg nach %1$s fehlen diese Karten:</string>
+    <string name="way_after">Sobald sie bereit sind, das Ziel nochmals wählen. Der Weg wurde bei openstreetmap.de nachgeschlagen; Start und Ziel wurden auf etwa einen Kilometer gerundet gesendet.</string>
+    <string name="search_online">Online weltweit suchen</string>
+    <string name="search_online_text">Für Orte ausserhalb deiner Karten. Der Text geht an nominatim.openstreetmap.org.</string>
 </resources>

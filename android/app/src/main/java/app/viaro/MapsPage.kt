@@ -56,6 +56,7 @@ class Catalogue(private val items: List<Item>) {
             "us-northeast" to "us/connecticut us/maine us/massachusetts us/new-hampshire us/new-jersey us/new-york us/pennsylvania us/rhode-island us/vermont",
             "us-south" to "us/alabama us/arkansas us/delaware us/district-of-columbia us/florida us/georgia us/kentucky us/louisiana us/maryland us/mississippi us/north-carolina us/oklahoma us/south-carolina us/tennessee us/texas us/virginia us/west-virginia",
         )
+        fun combined(id: String) = id in COMBINED
         val http by lazy { OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build() }
         fun load(c: Context): Catalogue {
             val f = File(c.filesDir, "regions.json")
@@ -156,6 +157,30 @@ private fun planFor(c: Context, a: RegionSource, have: Set<String>): Plan? = try
 @Composable private fun DeleteRow(app: ViaroApp, r: Regions.Open) { var sure by remember(r.source.id) { mutableStateOf(false) }; val scope = rememberCoroutineScope()
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Text(r.source.name + " · " + Formatter.formatShortFileSize(LocalContext.current, r.size), Modifier.weight(1f))
         TextButton({ if (sure) scope.launch(Dispatchers.IO) { app.regions.delete(r.source) } else sure = true }) { Text(stringResource(if (sure) R.string.delete_sure else R.string.delete)) } } }
+
+/** The way needs maps that are not there: offers exactly those, one after the other. */
+@Composable fun AskWay(app: ViaroApp, w: Session.Missing, onClose: () -> Unit, onLoad: (List<RegionSource>) -> Unit) {
+    val c = LocalContext.current; val mine by app.regions.all.collectAsStateWithLifecycle(); var found by remember(w) { mutableStateOf<List<RegionSource>?>(null) }; var plan by remember(w) { mutableStateOf<Plan?>(null) }
+    var failed by remember(w) { mutableStateOf(false) }; var tries by remember(w) { mutableIntStateOf(0) }; var free by remember { mutableLongStateOf(Long.MAX_VALUE) }; val have = mine.mapTo(HashSet()) { it.source.id }
+    LaunchedEffect(w, tries) { failed = false; try {
+        val waiting = withContext(Dispatchers.IO) { ImportQueue(c).all().map { it.second.id } }
+        val need = withContext(Dispatchers.IO) { val p = doubleArrayOf(w.from.lat, w.from.lon) + w.targets.flatMap { listOf(it.lat, it.lon) }; Outlines.along(c, Online.way(p), have) { a, b -> app.regions.known(a, b) } }
+        val open = need.filter { it.id !in waiting }
+        if (open.isEmpty()) { app.session.message.value = if (need.isEmpty()) R.string.no_route else R.string.already_loading; onClose() } else found = open
+    } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { android.util.Log.w("viaro", "way: ${e.message}"); failed = true } }
+    LaunchedEffect(found, mine.size) { val l = found ?: return@LaunchedEffect; free = withContext(Dispatchers.IO) { c.filesDir.usableSpace }
+        val all = withContext(Dispatchers.IO) { l.map { planFor(c, it, have) } }
+        if (all.any { it == null }) failed = true else { val p = all.filterNotNull(); plan = if (p.any { it.list.isEmpty() && it.bytes > 0 }) Plan(emptyList(), p.first { it.list.isEmpty() && it.bytes > 0 }.bytes, 0) else Plan(p.flatMap { it.list }.distinctBy { it.id }, p.sumOf { it.bytes }, p.maxOf { it.largest }) } }
+    val p = plan; val enough = p == null || p.space <= free; fun size(b: Long) = Formatter.formatShortFileSize(c, b)
+    AlertDialog(onClose, title = { Text(stringResource(R.string.way_title)) }, dismissButton = { TextButton(onClose) { Text(stringResource(R.string.cancel)) } },
+        confirmButton = { if (failed) Button({ plan = null; found = null; tries++ }) { Text(stringResource(R.string.retry)) } else Button({ p?.let { onLoad(it.list) } }, enabled = p != null && p.list.isNotEmpty() && enough) { Text(stringResource(R.string.download)) } },
+        text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (failed) Text(stringResource(R.string.no_answer)) else if (p == null) { Text(stringResource(R.string.way_looking)); LinearProgressIndicator(Modifier.fillMaxWidth()) }
+            else if (p.list.isEmpty()) Text(stringResource(R.string.too_big, size(p.bytes)))
+            else { Text(stringResource(R.string.way_needs, w.targets.last().name)); p.list.forEach { Text("• " + it.name) }; Text(stringResource(R.string.download_size, size(p.bytes), size(p.space)))
+                if (!enough) { Text(stringResource(R.string.space_short, size(p.space), size(p.space - free)), color = MaterialTheme.colorScheme.error); if (mine.isNotEmpty()) { Text(stringResource(R.string.space_delete)); mine.forEach { DeleteRow(app, it) } } }
+                if (Catalogue.metered(c)) Text(stringResource(R.string.on_mobile)); Text(stringResource(R.string.way_after)) } } })
+}
 
 /** A place on the map without a detailed map. */
 data class Wish(val lat: Double, val lon: Double)

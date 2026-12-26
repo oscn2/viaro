@@ -34,40 +34,52 @@ std::string Region::roadAt(double la, double lo, double heading) const {
   auto const& a = roads.attr(best->edge * 2); std::string o = "{\"name\":"; quote(o, roads.str(a.name)); o += ",\"ref\":"; quote(o, roads.str(a.ref)); return o + ",\"limit\":" + std::to_string(a.speed[dir]) + ",\"cls\":" + std::to_string(a.cls) + "}";
 }
 
-Trip::Trip(std::shared_ptr<Region const> r, std::vector<double> const& p, double heading, RouteOptions const& o, std::shared_ptr<TrafficNow const> traffic) : m_region(std::move(r)) {
-  if (m_region->roads.empty()) throw Error("no road data"); if (p.size() < 4 || p.size() % 2) throw Error("two places are needed");
-  auto const& roads = m_region->roads; std::vector<std::pair<Half, uint32_t>> extra; std::unordered_map<Half, uint32_t> cost; std::map<std::string, Incident const*> met;
+Atlas::Atlas(std::vector<std::shared_ptr<Region const>> r) : regions(std::move(r)) {
+  std::erase_if(regions, [](auto const& x) { return x->roads.empty(); }); std::vector<Net::Source> s; for (auto const& x : regions) { roads.push_back(&x->roads); s.push_back({&x->roads, &x->overlay}); }
+  net = std::make_unique<Net>(s);
+}
+
+Trip::Trip(std::shared_ptr<Atlas const> all_, std::vector<double> const& p, double heading, RouteOptions const& o, std::shared_ptr<TrafficNow const> traffic) : m_all(std::move(all_)) {
+  auto const& roads = m_all->roads; Net& net = *m_all->net; if (roads.empty()) throw Error("no road data"); if (p.size() < 4 || p.size() % 2) throw Error("two places are needed");
+  std::vector<Extra> extra(roads.size()); std::map<std::pair<uint32_t, Half>, uint32_t> cost; std::map<std::string, Incident const*> met;
   // With traffic: look what lies on the route, make those roads cost more, look again. Ends when nothing new turns up.
   for (int round = 0;; ++round) {
     RouteResult all; std::vector<double> stops; double h = heading;
-    { std::lock_guard l(m_region->routing); auto& router = m_region->ready();
+    { std::lock_guard l(net.busy);
       for (size_t i = 0; i + 3 < p.size(); i += 2) {
-        auto q = router.route(at(p[i], p[i + 1]), at(p[i + 2], p[i + 3]), h, o, extra); if (q.parts.empty()) throw Error("no route");
+        auto q = net.route(at(p[i], p[i + 1]), at(p[i + 2], p[i + 3]), h, o, extra); if (q.parts.empty()) throw Error("no route");
         for (auto const& x : q.parts) all.parts.push_back(x); all.seconds += q.seconds; all.metres += q.metres; all.cost += q.cost; stops.push_back(all.metres);
-        h = roads.arriving(q.parts.back().half) * 360. / 256;
+        h = roads[q.parts.back().layer]->arriving(q.parts.back().half) * 360. / 256;
       } }
-    m_guide = std::make_unique<Guide>(roads, all, stops); if (!traffic) break;
-    auto const here = onRoute(*traffic, *m_guide, roads); bool fresh = false;
-    for (auto const& x : here) {
-      auto const& in = traffic->list[x.incident]; int const lost = lostSeconds(in, x.to - x.from); if (!met.try_emplace(in.id, &in).second || !lost) continue;
-      fresh = true; double at = 0; double const len = std::max(x.to - x.from, 1.0);
-      for (auto const& q : all.parts) { double const m = roads.length(q.half) * (q.to - q.from), mid = at + m / 2; at += m; if (mid < x.from - 1 || mid > x.to + 1) continue; if (roads.attr(q.half).cls == Ferry) continue;
-        cost[q.half] += uint32_t(std::min(in.kind == Trouble::Closure ? 1800.0 : lost * m / len, 7200.0) * 100); }
+    m_guide = std::make_unique<Guide>(roads, all, stops);
+    if (traffic) {
+      auto const here = onRoute(*traffic, *m_guide); bool fresh = false;
+      for (auto const& x : here) {
+        auto const& in = traffic->list[x.incident]; int const lost = lostSeconds(in, x.to - x.from); if (!met.try_emplace(in.id, &in).second || !lost) continue;
+        fresh = true; double at = 0; double const len = std::max(x.to - x.from, 1.0);
+        for (auto const& q : all.parts) { Roads const& r = *roads[q.layer]; double const m = r.length(q.half) * (q.to - q.from), mid = at + m / 2; at += m; if (mid < x.from - 1 || mid > x.to + 1) continue; if (r.attr(q.half).cls == Ferry) continue;
+          uint32_t const c = uint32_t(std::min(in.kind == Trouble::Closure ? 1800.0 : lost * m / len, 7200.0) * 100); cost[{q.layer, q.half}] += c; net.alike(q.layer, q.half, [&](uint32_t k, Half g) { cost[{k, g}] += c; }); }
+      }
+      if (fresh && round < 6) { for (auto& e : extra) e.clear(); for (auto const& [k, c] : cost) extra[k.first].push_back({k.second, c}); continue; }
+      for (auto const& [id, in] : met) { m_known.push_back(id); if (std::none_of(here.begin(), here.end(), [&](auto& x) { return traffic->list[x.incident].id == id; }) && lostSeconds(*in, 0)) { m_avoided += m_avoided.empty() ? "" : ","; m_avoided += kTroubleNames[size_t(in->kind)]; } }
     }
-    if (!fresh || round == 6) { for (auto const& [id, in] : met) { m_known.push_back(id); if (std::none_of(here.begin(), here.end(), [&](auto& x) { return traffic->list[x.incident].id == id; }) && lostSeconds(*in, 0)) { m_avoided += m_avoided.empty() ? "" : ","; m_avoided += kTroubleNames[size_t(in->kind)]; } } break; }
-    extra.assign(cost.begin(), cost.end());
+    std::vector<uint8_t> used(roads.size()); for (auto const& x : all.parts) used[x.layer] = 1;
+    for (uint32_t k = 0; k < used.size(); ++k) if (used[k]) { m_used.push_back(m_all->regions[k]); for (auto c : camerasOn(m_all->regions[k]->pack, *m_guide, *roads[k], net.router(k))) { c.index += k * 10000000; m_cams.push_back(c); } }
+    if (m_used.size() > 1) {  // near a border both files know a camera
+      std::sort(m_cams.begin(), m_cams.end(), [](auto& a, auto& b) { return a.at < b.at; }); m_cams.erase(std::unique(m_cams.begin(), m_cams.end(), [](auto& a, auto& b) { return b.at - a.at < 60; }), m_cams.end());
+    }
+    break;
   }
-  { std::lock_guard l(m_region->routing); m_cams = camerasOn(m_region->pack, *m_guide, m_region->roads, m_region->ready()); }
   m_nav = std::make_unique<Navigator>(*m_guide);
 }
 std::string Trip::json() const {
-  std::string o = m_guide->json(m_region->roads); o.pop_back(); o += ",\"cams\":["; bool f = true;
+  std::string o = m_guide->json(); o.pop_back(); o += ",\"cams\":["; bool f = true;
   for (auto const& c : m_cams) { if (!f) o += ','; f = false; o += "[" + std::to_string(int(c.at)) + "," + std::to_string(c.limit) + "," + std::to_string(c.index) + "]"; }
   return o + "]}";
 }
 std::string Trip::troubles(TrafficNow const& t, double from) const {
   std::string o = "{\"avoided\":"; quote(o, m_avoided); o += ",\"list\":["; bool f = true;
-  for (auto const& x : onRoute(t, *m_guide, m_region->roads)) {
+  for (auto const& x : onRoute(t, *m_guide)) {
     if (x.to < from) continue; auto const& i = t.list[x.incident]; auto name = [&](int c) { auto const* q = t.table->find(c); return q ? t.table->text(q->name) : std::string(); }; auto const* q = t.table->find(i.to); double const lost = i.kind == Trouble::Closure ? 0 : lostSeconds(i, x.to - x.from);
     bool const known = std::find(m_known.begin(), m_known.end(), i.id) != m_known.end();
     if (!f) o += ','; f = false; o += "{\"id\":"; quote(o, i.id); o += ",\"kind\":\""; o += kTroubleNames[size_t(i.kind)]; o += "\",\"from\":" + std::to_string(int(x.from)) + ",\"to\":" + std::to_string(int(x.to)) + ",\"lost\":" + std::to_string(int(lost)) + ",\"stated\":" + (i.delay ? "1" : "0") + ",\"new\":" + (known ? "0" : "1");
@@ -76,8 +88,8 @@ std::string Trip::troubles(TrafficNow const& t, double from) const {
   return o + "]}";
 }
 std::vector<double> Trip::line() const { auto const& g = *m_guide; std::vector<double> v; v.reserve(g.pts.size() * 3); for (size_t i = 0; i < g.pts.size(); ++i) { double la, lo; unproject(g.pts[i], la, lo); v.insert(v.end(), {la, lo, g.dist[i]}); } return v; }
-std::string Trip::update(Fix const& f) { at(f.lat, f.lon); std::lock_guard l(m_m); return Navigator::json(m_nav->update(f), m_region->roads); }
-std::string Trip::tick(double t) { std::lock_guard l(m_m); return Navigator::json(m_nav->tick(t), m_region->roads); }
+std::string Trip::update(Fix const& f) { at(f.lat, f.lon); std::lock_guard l(m_m); return Navigator::json(m_nav->update(f)); }
+std::string Trip::tick(double t) { std::lock_guard l(m_m); return Navigator::json(m_nav->tick(t)); }
 
 std::string Trip::along(SV classes, double from, size_t limit) const {
   auto const& g = *m_guide; double const mpu = metresPerUnit(g.pts[0].y); int32_t const cell = std::max(1, int32_t(1000 / mpu)); auto key = [&](int32_t x, int32_t y) { return uint64_t(uint32_t(x)) << 32 | uint32_t(y); };
@@ -85,12 +97,12 @@ std::string Trip::along(SV classes, double from, size_t limit) const {
   struct Found { double at, off; Hit h; }; std::vector<Found> v;
   eachClass(classes, [&](SV c) {
     double const reach = c == "rest_area" || c == "services" ? 250 : 700;
-    for (auto const& d : m_region->search.ofClass(c)) {
+    for (auto const& region : m_used) for (auto const& d : region->search.ofClass(c)) {
       double best = 1e9, where = 0; for (int dx = -1; dx <= 1; ++dx) for (int dy = -1; dy <= 1; ++dy) if (auto i = grid.find(key(d.x / cell + dx, d.y / cell + dy)); i != grid.end()) for (auto const& [p, a] : i->second) if (double m = std::hypot(double(p.x) - d.x, double(p.y) - d.y) * mpu; m < best) { best = m; where = a; }
       if (best <= reach && best > 12 && g.stretch(where).cls == Motorway) {  // the other carriageway cannot be reached
-        double br; Pt a = g.pointAt(where, &br); double r = br / 57.29578, side = std::cos(r) * (double(d.x) - a.x) + std::sin(r) * (double(d.y) - a.y); if (m_region->roads.meta.leftHand ? side > 0 : side < 0) continue;
+        double br; Pt a = g.pointAt(where, &br); double r = br / 57.29578, side = std::cos(r) * (double(d.x) - a.x) + std::sin(r) * (double(d.y) - a.y); if (region->roads.meta.leftHand ? side > 0 : side < 0) continue;
       }
-      if (best <= reach && where > from + 150) v.push_back({where, best, m_region->search.hit(d, {d.x, d.y})});
+      if (best <= reach && where > from + 150) { Hit h = region->search.hit(d, {d.x, d.y}); if (m_used.size() > 1 && std::any_of(v.begin(), v.end(), [&](Found const& x) { return x.h.p == h.p && x.h.cls == h.cls; })) continue; v.push_back({where, best, std::move(h)}); }
     }
   });
   std::stable_sort(v.begin(), v.end(), [](auto& a, auto& b) { return a.at < b.at; }); if (v.size() > limit) v.resize(limit);

@@ -15,10 +15,11 @@ struct Maneuver {
   Sign sign, other; std::vector<Lane> lanes; bool lanesGuessed = false, needed = false;  // needed: another road goes straighter here
 };
 struct LaneHint { double at; std::vector<Lane> lanes; Sign through, exit; std::string exitRef, exitName; };  // no manoeuvre, but choose the right lane
-struct Stretch { double from; uint8_t cls, limit; uint16_t flags; uint32_t name, ref; };
+struct Stretch { double from; uint8_t cls, limit; uint16_t flags; std::string_view name, ref; };  // texts lie in the region files
 
 class Guide {  // immutable; one per route
 public:
+  Guide(std::span<Roads const* const> layers, RouteResult const& route, std::vector<double> const& stops);
   Guide(Roads const& r, RouteResult const& route, std::vector<double> const& stops);
   std::vector<Pt> pts; std::vector<double> dist, time;  // cumulative metres and seconds per point
   std::vector<Maneuver> turns; std::vector<LaneHint> hints; std::vector<Stretch> stretches; std::vector<double> stops;
@@ -27,7 +28,7 @@ public:
   Stretch const& stretch(double at) const;
   Pt pointAt(double at, double* bearing = nullptr) const;
   double timeAt(double at) const;
-  std::string json(Roads const& r) const;
+  std::string json() const;
 };
 
 struct Fix { double lat, lon, speed, bearing, accuracy, time; };  // speed, bearing < 0 when unknown; time in seconds
@@ -41,7 +42,7 @@ public:
   explicit Navigator(Guide const& g) : m_g(g), m_said(g.turns.size(), -1) {}
   State update(Fix const& f);
   State tick(double time);  // no position arrived: move on along the route (tunnel)
-  static std::string json(State const& s, Roads const& r);
+  static std::string json(State const& s);
 private:
   State make(double time); struct Hit { double at, d, heading; };
   Hit nearest(Pt p, double from, double to, double bearing) const;

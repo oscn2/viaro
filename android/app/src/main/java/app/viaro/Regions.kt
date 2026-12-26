@@ -25,7 +25,7 @@ class Regions(private val context: Context) {
     @Volatile var world = 0L; private set
     /** True once the files were looked at. */
     val looked = MutableStateFlow(false)
-    @Volatile private var warmed = 0L
+    @Volatile private var warmed = LongArray(0)
 
     fun file(s: RegionSource) = File(dir, "${s.file}.viaro")
     /** [done] false: known by name, but the file, if there is one, is still the older one. */
@@ -33,14 +33,15 @@ class Regions(private val context: Context) {
     fun rules(s: RegionSource) = try { File(dir, "${s.file}.info").readLines()[3].toInt() } catch (_: Exception) { 0 }
     private fun source(f: File): RegionSource = try { File(dir, f.nameWithoutExtension + ".info").readLines().let { RegionSource(it[0], it[1], it[2]) } } catch (_: Exception) { switzerland(context).takeIf { it.file == f.nameWithoutExtension } ?: RegionSource(f.nameWithoutExtension.replace('~', '/'), f.nameWithoutExtension, "") }
 
-    /** The best region for all these points (lat, lon, ...), or null. */
-    fun at(vararg p: Double): Open? = candidates(*p).firstOrNull()
+    /** The best region for this place, or null: one that really shows something here before one that only reaches near. */
+    fun at(lat: Double, lon: Double): Open? = _all.value.filter { it.routable && Engine.covers(it.handle, lat, lon) }.let { l -> l.firstOrNull { Engine.detailed(it.handle, lat, lon) } ?: l.firstOrNull() }
+    /** All maps a route may use. */
+    fun roads(): LongArray = _all.value.filter { it.routable }.map { it.handle }.toLongArray()
     /** A detailed map is loaded here. */
     fun known(lat: Double, lon: Double) = _all.value.any { Engine.detailed(it.handle, lat, lon) }
-    fun candidates(vararg p: Double): List<Open> = _all.value.filter { r -> r.routable && (p.indices step 2).all { Engine.covers(r.handle, p[it], p[it + 1]) } }
 
     /** Makes the first route there quick. */
-    fun prepare(r: Open) { if (warmed == r.handle) return; warmed = r.handle; thread(name = "warm") { try { Engine.warm(r.handle) } catch (e: Exception) { Log.e("viaro", "warm", e) } } }
+    fun prepare() { val l = roads(); if (l.isEmpty() || l.contentEquals(warmed)) return; warmed = l; thread(name = "warm") { try { Engine.warm(l) } catch (e: Exception) { Log.e("viaro", "warm", e) } } }
 
     /** Opens new regions and newer versions, closes deleted ones. Cheap when nothing changed. Not for the main thread. */
     @Synchronized fun refresh() {
@@ -59,7 +60,7 @@ class Regions(private val context: Context) {
             }
         }
         now.sortWith(compareBy({ -it.size }, { it.source.id }))
-        if (now != old) { _all.value = now; if (now.size == 1) prepare(now[0]); old.filter { o -> now.none { it.handle == o.handle } }.forEach { Engine.close(it.handle) } }
+        if (now != old) { _all.value = now; old.filter { o -> now.none { it.handle == o.handle } }.forEach { Engine.close(it.handle) }; prepare() }
         looked.value = true
     }
     /** Removes the description of a map that never got finished. */

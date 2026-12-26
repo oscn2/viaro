@@ -92,7 +92,7 @@ The previous app crashed on opening and on turning the phone. So:
 | 5 | **done** Routing with precomputed shortcuts | same cost as plain search on 80 routes; time within 2 % of OSRM and Valhalla (median) |
 | 6 | **done** Guidance, lanes, signs, voice, tunnels, auto-start | 200 simulated drives, none off route; screen off, turned, process killed: trip goes on (emulator) |
 | 7 | **partly** Own places with import and export, places on the way, speed tone; traffic open | emulator |
-| 8 | Relief, borders, large countries | cross-border routes |
+| 8 | Relief, borders (done), large countries (done) | cross-border routes |
 | 9 | Public release replaces the old Viaro | update over the old version keeps bookmarks |
 
 The app is worth driving with from step 6. Until step 9 it installs next to the old one under its own id.

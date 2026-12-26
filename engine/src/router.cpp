@@ -16,25 +16,30 @@ double edgeSpeed(RoadAttr const& a, int dir, uint8_t curve) {
   return std::max(v, 4.0);
 }
 
-Router::Router(Roads const& r, Router const* share) : m_r(r) { if (share) m_weights = share->m_weights; weigh({}); }
+Router::Router(Roads const& r, Router const* share) : m_r(r) { if (share) m_weights = share->m_weights; else { m_weights = std::make_shared<Weights>(); m_weights->w = ZeroArray<uint32_t>(r.edges.size() * 2); } }
 
-void Router::weigh(RouteOptions const& o) {
-  if (m_weights && (!m_cost || o == m_o)) { m_cost = m_weights->data(); return; }
-  m_o = o; m_weights = std::make_shared<std::vector<uint32_t>>(m_r.edges.size() * 2, kNever); auto& w = *m_weights; m_cost = w.data();
-  for (size_t i = 0; i < m_r.edges.size(); ++i) {
-    auto const& e = m_r.edges[i]; auto const& a = m_r.attrs[e.attr];
-    for (uint32_t d = 0; d < 2; ++d) {
-      if (!(a.flags & (d ? Backward : Forward))) continue;
-      double s = e.lengthCm * 0.036 / edgeSpeed(a, int(d), e.curve);
-      if (a.cls == Ferry || a.cls == CarTrain) s = (a.minutes ? a.minutes * 60.0 : s) + 900;  // loading and waiting
-      s += (e.flags >> 4) * 6.0;
-      if (a.flags & Restricted) s = s * 2;
-      // Avoided roads stay possible when there is no other way.
-      if ((o.noMotorway && a.cls <= MotorwayLink) || (o.noToll && a.flags & Toll) || (o.noUnpaved && a.flags & Unpaved) || (o.noFerry && (a.cls == Ferry || a.cls == CarTrain))) s = s * 8 + 5;
-      w[i * 2 + d] = uint32_t(std::clamp(s * 100, 1.0, 2e7));
-    }
-  }
+void Router::weigh(RouteOptions const& o) { if (o == m_o) return; m_o = o; m_weights->w.release(); m_avoid.clear(); }
+
+static bool avoided(RoadAttr const& a, RouteOptions const& o) { return (o.noMotorway && a.cls <= MotorwayLink) || (o.noToll && a.flags & Toll) || (o.noUnpaved && a.flags & Unpaved) || (o.noFerry && (a.cls == Ferry || a.cls == CarTrain)); }
+
+uint32_t Router::price(Half h) const {
+  auto const& e = m_r.edges[h >> 1]; auto const& a = m_r.attrs[e.attr]; if (!(a.flags & (h & 1 ? Backward : Forward))) return kNever;
+  double s = e.lengthCm * 0.036 / edgeSpeed(a, int(h & 1), e.curve);
+  if (a.cls == Ferry || a.cls == CarTrain) s = (a.minutes ? a.minutes * 60.0 : s) + 900;  // loading and waiting
+  s += (e.flags >> 4) * 6.0;
+  if (a.flags & Restricted) s = s * 2;
+  if (avoided(a, m_o)) s = s * 8 + 5;  // stays possible when there is no other way
+  return uint32_t(std::clamp(s * 100, 1.0, 2e7));
 }
+
+std::vector<uint8_t> const& Router::avoidedCells() {
+  if (!m_avoid.empty()) return m_avoid;
+  m_avoid.assign(overlay->cells.size(), 0); std::vector<uint8_t> bad(m_r.attrs.size()); for (size_t i = 0; i < bad.size(); ++i) bad[i] = avoided(m_r.attrs[i], m_o);
+  for (auto const& e : m_r.edges) if (bad[e.attr]) for (int l = 0; l < int(overlay->levels.size()); ++l) m_avoid[overlay->cell(l, e.from)] = m_avoid[overlay->cell(l, e.to)] = 1;
+  return m_avoid;
+}
+
+void Router::release() { for (Side* s : {&m_f, &m_b, &m_u}) { s->label.release(); s->stamp.release(); s->now = 0; } }
 
 uint32_t Router::turnCost(Half a, Half b) const {
   uint32_t const v = m_r.head(a); auto const outs = m_r.out(v);
@@ -95,8 +100,8 @@ void Router::next(Side& s) {
 // level < 0: single roads. Otherwise the whole cell is crossed at once. relax(road, cost added, was a jump)
 template <class Relax> void Router::leave(Half h, int level, bool back, Relax&& relax) const {
   if (level < 0) {
-    if (!back) { for (Half g : m_r.out(m_r.head(h))) { if (m_cost[g] >= kNever) continue; uint32_t t = turnCost(h, g); if (t < kNever) relax(g, t + m_cost[g], false); } }
-    else for (Half r : m_r.out(m_r.tail(h))) { Half g = r ^ 1; if (m_cost[g] >= kNever) continue; uint32_t t = turnCost(g, h); if (t < kNever) relax(g, t + m_cost[g], false); }
+    if (!back) { for (Half g : m_r.out(m_r.head(h))) { if (cost(g) >= kNever) continue; uint32_t t = turnCost(h, g); if (t < kNever) relax(g, t + cost(g), false); } }
+    else for (Half r : m_r.out(m_r.tail(h))) { Half g = r ^ 1; if (cost(g) >= kNever) continue; uint32_t t = turnCost(g, h); if (t < kNever) relax(g, t + cost(g), false); }
     return;
   }
   auto const& o = *overlay; uint32_t const c = o.cell(level, back ? m_r.tail(h) : m_r.head(h)); auto const& a = o.cells[c]; auto const& b = o.cells[c + 1]; uint32_t const nx = b.exit - a.exit;
@@ -107,7 +112,7 @@ template <class Relax> void Router::leave(Half h, int level, bool back, Relax&& 
   } else {
     auto it = std::lower_bound(o.exits.begin() + a.exit, o.exits.begin() + b.exit, h); if (it == o.exits.begin() + b.exit || *it != h) return;
     uint32_t const* col = &o.matrix[a.matrix] + (it - (o.exits.begin() + a.exit));
-    for (uint32_t i = 0; i < b.entry - a.entry; ++i, col += nx) if (*col < kNever) { Half g = o.entries[a.entry + i]; relax(g, *col - m_cost[h] + m_cost[g], true); }
+    for (uint32_t i = 0; i < b.entry - a.entry; ++i, col += nx) if (*col < kNever) { Half g = o.entries[a.entry + i]; relax(g, *col - cost(h) + cost(g), true); }
   }
 }
 
@@ -143,62 +148,112 @@ void Router::unpack(Half from, Half to, int level, std::vector<Half>& out) {
 }
 
 RouteResult Router::route(Pt from, Pt to, double heading, RouteOptions const& o, std::span<std::pair<Half, uint32_t> const> extra) {
-  weigh(o); settled = 0;
+  NetLayer one{this, {}, {}}; Extra const e(extra.begin(), extra.end()); return routeAcross({&one, 1}, from, to, heading, o, {&e, 1}, settled);
+}
+
+// Search from both ends through all networks at once. Where the same road is in two of them, it changes over at no cost.
+RouteResult routeAcross(std::span<NetLayer> layers, Pt from, Pt to, double heading, RouteOptions const& o, std::span<Extra const> extra, size_t& settled) {
+  constexpr Half kSame = kNoHalf - 1; constexpr uint32_t kNever = Router::kNever, kRoot = Router::kRoot, kJump = Router::kJump, kLink = 0xf0000000;  // parents: a road, a road before a jump, kLink + number of the link, or kRoot
+  auto linked = [](uint32_t p) { return p >= kLink && p != kRoot; }; settled = 0; size_t const n = layers.size(); if (!n || n > 250) return {};
+  struct At { uint32_t layer; Snap s; }; std::vector<At> a, b;
   // The weights are changed for this one search and always put back.
-  struct Restore { std::vector<uint32_t>& w; std::vector<std::pair<Half, uint32_t>> old; ~Restore() { for (auto i = old.size(); i--;) w[old[i].first] = old[i].second; } } restore{*m_weights, {}};
-  restore.old.reserve(extra.size()); for (auto [h, c] : extra) if (h < m_weights->size() && (*m_weights)[h] < kNever) { auto& w = (*m_weights)[h]; restore.old.push_back({h, w}); w += std::min(c, 2000000u); }
-  next(m_f); next(m_b);
-  auto a = snap(from, 3000, 4), b = snap(to, 3000, 4); if (a.empty() || b.empty()) return {};
+  struct Restore { std::vector<std::pair<uint32_t*, uint32_t>> old; ~Restore() { for (auto i = old.size(); i--;) *old[i].first = old[i].second; } } restore;
+  bool const plain = o == RouteOptions{}; std::vector<std::vector<uint8_t>> shut(n); std::vector<uint8_t> jump(n);
+  auto shutNode = [&](size_t l, uint32_t node) { auto const& ov = *layers[l].router->overlay; for (int k = 0; k < int(ov.levels.size()); ++k) shut[l][ov.cell(k, node)] = 1; };
+  auto shutEdge = [&](size_t l, uint32_t e) { if (jump[l]) { auto const& x = layers[l].router->m_r.edges[e]; shutNode(l, x.from); shutNode(l, x.to); } };
+  for (size_t l = 0; l < n; ++l) {
+    Router& r = *layers[l].router; r.weigh(o); r.next(r.m_f); r.next(r.m_b); jump[l] = r.overlay && !r.overlay->empty();
+    if (jump[l]) { shut[l] = layers[l].shut; shut[l].resize(r.overlay->cells.size()); }
+    if (l < extra.size()) for (auto [h, c] : extra[l]) if (h < r.m_r.edges.size() * 2 && r.cost(h) < kNever) { uint32_t& w = r.m_weights->w[h]; restore.old.push_back({&w, w}); w += std::min(c, 2000000u); shutEdge(l, h >> 1); }  // the shortcuts do not know these costs
+    for (auto const& s : r.snap(from, 3000, 4)) a.push_back({uint32_t(l), s});
+    for (auto const& s : r.snap(to, 3000, 4)) b.push_back({uint32_t(l), s});
+  }
+  if (a.empty() || b.empty()) return {};
   // Several candidates only if they are about equally near.
-  auto trim = [](std::vector<Snap>& s) { double lim = s[0].metres + 12; std::erase_if(s, [&](Snap const& x) { return x.metres > lim; }); };
-  trim(a); trim(b);
-  Queue qf, qb; uint32_t best = kNever, bestF = kRoot; bool direct = false;
-  // Cells with a start or destination road are searched road by road, all others are jumped at the highest possible level.
-  std::vector<uint32_t> ends; bool const jump = overlay && !overlay->empty() && m_o == RouteOptions{};
-  if (jump) for (auto* v : {&a, &b}) for (auto const& s : *v) { ends.push_back(m_r.edges[s.edge].from); ends.push_back(m_r.edges[s.edge].to); }
-  if (jump) { for (auto const& [h, c] : restore.old) { ends.push_back(m_r.edges[h >> 1].from); ends.push_back(m_r.edges[h >> 1].to); } }  // the shortcuts do not know these costs
-  std::vector<std::vector<uint32_t>> slow(jump ? overlay->levels.size() : 0); for (size_t l = 0; l < slow.size(); ++l) { for (uint32_t e : ends) slow[l].push_back(overlay->cell(int(l), e)); std::sort(slow[l].begin(), slow[l].end()); slow[l].erase(std::unique(slow[l].begin(), slow[l].end()), slow[l].end()); }
-  auto levelAt = [&](uint32_t node) {
-    if (!jump) return -1;
-    for (int l = int(overlay->levels.size()); l--;) if (!std::binary_search(slow[size_t(l)].begin(), slow[size_t(l)].end(), overlay->cell(l, node))) return l;
+  for (auto* v : {&a, &b}) { double lim = 1e18; for (auto const& x : *v) lim = std::min(lim, x.s.metres + 12); std::erase_if(*v, [&](At const& x) { return x.s.metres > lim; }); for (auto const& x : *v) shutEdge(x.layer, x.s.edge); }
+  struct Item { uint32_t cost, layer; Half h; bool operator<(Item const& x) const { return std::tie(cost, layer, h) > std::tie(x.cost, x.layer, x.h); } };
+  std::priority_queue<Item> qf, qb; uint32_t best = kNever, bestL = 0; Half bestF = kRoot; bool direct = false;
+  // Cells with links, a start or destination road, or avoided roads are searched road by road, all others are jumped at the highest possible level.
+  std::vector<std::vector<uint8_t> const*> avoid(n, nullptr);
+  auto levelAt = [&](uint32_t l, uint32_t node) {
+    if (!jump[l]) return -1; auto const& ov = *layers[l].router->overlay; if (!plain && !avoid[l]) avoid[l] = &layers[l].router->avoidedCells();
+    for (int k = int(ov.levels.size()); k--;) { uint32_t const c = ov.cell(k, node); if (!shut[l][c] && (plain || !(*avoid[l])[c])) return k; }
     return -1;
   };
-  auto relax = [&](bool back, uint32_t h, uint32_t cost, uint32_t parent) {
-    Side& s = back ? m_b : m_f; if (s.has(h) && s.label[h].cost <= cost) return;
-    s.stamp[h] = s.now; s.label[h] = {cost, parent}; (back ? qb : qf).push({cost, h});
-    Side const& t = back ? m_f : m_b; if (t.has(h)) if (uint64_t c = uint64_t(cost) + t.label[h].cost - m_cost[h]; c < best && !(m_f.label[h].parent == kRoot && m_b.label[h].parent == kRoot)) { best = uint32_t(c); bestF = h; direct = false; }
+  auto linksOf = [&](uint32_t l, Half h) { auto const& v = layers[l].links; auto i = std::lower_bound(v.begin(), v.end(), h, [](Link const& x, Half y) { return x.mine < y; }), e = i; while (e != v.end() && e->mine == h) ++e; return std::span<Link const>(v.data() + (i - v.begin()), size_t(e - i)); };
+  auto linkAt = [&](uint32_t l, uint32_t p) -> Link const& { return layers[l].links[p - kLink]; };
+  auto side = [&](uint32_t l, bool back) -> Router::Side& { return back ? layers[l].router->m_b : layers[l].router->m_f; };
+  // Where a side begins on this road: the forward one may join it halfway from another network, and a drive may start or end on it.
+  struct Use { bool part, root; double at; };
+  auto use = [&](uint32_t l, Half h, bool back) -> Use {
+    uint32_t p; for (int n = 0; (p = side(l, back).label[h].parent) >= kLink && p != kRoot; ++n) {
+      auto const& x = linkAt(l, p); if (x.kind == Link::Next) return {!back && x.part < 1, false, 1 - double(x.part)}; if (n > 300) throw Error("damaged road data"); h = x.other; l = x.layer;
+    }
+    if (p == kRoot) for (auto const& x : back ? b : a) if (x.layer == l && x.s.edge == h >> 1) return {true, true, h & 1 ? 1 - x.s.along : x.s.along};
+    return {p == kRoot, p == kRoot, 0};
+  };
+  auto fits = [&](uint32_t l, Half h) { Use const f = use(l, h, false); if (!f.part) return true; Use const g = use(l, h, true); return !g.root || (!f.root && f.at <= g.at); };
+  auto relax = [&](auto&& self, bool back, uint32_t l, Half h, uint32_t cost, uint32_t parent) -> void {
+    auto& s = side(l, back); if (s.has(h) && s.label[h].cost <= cost) return;
+    s.stamp[h] = s.now; s.label[h] = {cost, parent}; (back ? qb : qf).push({cost, l, h}); Router const& r = *layers[l].router;
+    auto const& t = side(l, !back); if (t.has(h)) if (uint64_t c = uint64_t(cost) + t.label[h].cost - r.cost(h); c < best && fits(l, h)) { best = uint32_t(c); bestF = h; bestL = l; direct = false; }
+    if (layers[l].links.empty()) return;
+    for (auto const& x : linksOf(l, h)) if (back ? x.come : x.go) {
+      Router const& q = *layers[x.layer].router; uint32_t const mine = r.cost(h), its = q.cost(x.other); if (its >= kNever) continue; int64_t c = cost;
+      // Costs include the whole road; of a later one only the part ahead counts.
+      if (x.kind == Link::Same) { if (back) c += int64_t(its) - mine; } else if (back) c += int64_t(mine * double(x.part)) - mine + x.turn + its; else c += x.turn + int64_t(its * double(x.part));
+      self(self, back, x.layer, x.other, uint32_t(std::max<int64_t>(c, 0)), kLink + x.back);
+    }
   };
   auto off = [](double m) { return uint32_t(m * 30); };  // walking distance to the road counts a little
-  for (auto const& s : a) for (uint32_t d = 0; d < 2; ++d) {
-    Half h = s.edge * 2 + d; if (m_cost[h] >= kNever) continue; double left = d ? s.along : 1 - s.along; uint32_t c = uint32_t(m_cost[h] * left) + off(s.metres);
-    if (heading >= 0) { std::vector<Pt> pts; m_r.shape(h, pts); size_t k = 0; double bd = 1e18; for (size_t i = 0; i + 1 < pts.size(); ++i) { double q = std::hypot(double(pts[i].x + pts[i + 1].x) / 2 - s.p.x, double(pts[i].y + pts[i + 1].y) / 2 - s.p.y); if (q < bd) { bd = q; k = i; } }
+  for (auto const& [l, s] : a) for (uint32_t d = 0; d < 2; ++d) {
+    Router const& r = *layers[l].router; Half h = s.edge * 2 + d; uint32_t const w = r.cost(h); if (w >= kNever) continue; double left = d ? s.along : 1 - s.along; uint32_t c = uint32_t(w * left) + off(s.metres);
+    if (heading >= 0) { std::vector<Pt> pts; r.m_r.shape(h, pts); size_t k = 0; double bd = 1e18; for (size_t i = 0; i + 1 < pts.size(); ++i) { double q = std::hypot(double(pts[i].x + pts[i + 1].x) / 2 - s.p.x, double(pts[i].y + pts[i + 1].y) / 2 - s.p.y); if (q < bd) { bd = q; k = i; } }
       double br = std::atan2(double(pts[k + 1].x) - pts[k].x, double(pts[k].y) - pts[k + 1].y) * 57.29578; double df = std::abs(std::remainder(br - heading, 360)); if (df > 100) c += 6000; }
-    relax(false, h, c, kRoot);
-    for (auto const& t : b) if (t.edge == s.edge) { double e = d ? 1 - t.along : t.along, st = d ? 1 - s.along : s.along; if (e >= st) { uint32_t w = c - uint32_t(m_cost[h] * left) + uint32_t(m_cost[h] * (e - st)) + off(t.metres); if (w < best) { best = w; bestF = h; direct = true; } } }
+    relax(relax, false, l, h, c, kRoot);
+    for (auto const& [m, t] : b) if (m == l && t.edge == s.edge) { double e = d ? 1 - t.along : t.along, st = d ? 1 - s.along : s.along; if (e >= st) { uint32_t x = c - uint32_t(w * left) + uint32_t(w * (e - st)) + off(t.metres); if (x < best) { best = x; bestF = h; bestL = l; direct = true; } } }
   }
-  for (auto const& s : b) for (uint32_t d = 0; d < 2; ++d) { Half h = s.edge * 2 + d; if (m_cost[h] < kNever) relax(true, h, uint32_t(m_cost[h] * (d ? 1 - s.along : s.along)) + off(s.metres), kRoot); }
+  for (auto const& [l, s] : b) for (uint32_t d = 0; d < 2; ++d) { Half h = s.edge * 2 + d; uint32_t const w = layers[l].router->cost(h); if (w < kNever) relax(relax, true, l, h, uint32_t(w * (d ? 1 - s.along : s.along)) + off(s.metres), kRoot); }
   while (!qf.empty() || !qb.empty()) {
-    uint32_t tf = qf.empty() ? kNever : qf.top().first, tb = qb.empty() ? kNever : qb.top().first;
+    uint32_t tf = qf.empty() ? kNever : qf.top().cost, tb = qb.empty() ? kNever : qb.top().cost;
     if (uint64_t(tf) + tb >= best || (tf == kNever && tb == kNever)) break;
-    bool const back = tb < tf; auto& q = back ? qb : qf; auto [c, h] = q.top(); q.pop(); if (c != (back ? m_b : m_f).label[h].cost) continue;
-    ++settled;
-    leave(h, levelAt(back ? m_r.tail(h) : m_r.head(h)), back, [&, c = c, h = h](Half g, uint32_t w, bool j) { relax(back, g, c + w, h | (j ? kJump : 0)); });
+    bool const back = tb < tf; auto& q = back ? qb : qf; auto const x = q.top(); q.pop(); if (x.cost != side(x.layer, back).label[x.h].cost) continue;
+    ++settled; Router const& r = *layers[x.layer].router;
+    r.leave(x.h, levelAt(x.layer, back ? r.m_r.tail(x.h) : r.m_r.head(x.h)), back, [&](Half g, uint32_t w, bool j) { relax(relax, back, x.layer, g, x.cost + w, x.h | (j ? kJump : 0)); });
   }
+  struct Tidy { std::span<NetLayer> l; ~Tidy() { if (l.size() > 1) for (auto& x : l) x.router->release(); } } tidy{layers};  // many networks would keep much memory
   if (best >= kNever) return {};
-  // Collect the found chain, then replace every jump by the roads it stands for.
-  struct Step { Half h; bool jump; bool back; }; std::vector<Step> chain;
-  for (uint32_t h = bestF; h != kRoot;) { uint32_t p = m_f.label[h].parent; chain.push_back({h, p != kRoot && (p >> 31), false}); h = p == kRoot ? kRoot : p & ~kJump; }
+  size_t most = 0; for (auto const& l : layers) most += l.router->m_r.edges.size() * 2; auto grown = [&](size_t have) { if (have > most) throw Error("damaged road data"); };  // a circle must not go on for ever
+  // over: the share of this road that the one before it covers too, seen from another network.
+  struct Step { uint32_t layer; Half h; bool jump; double over = 0; Half via = kNoHalf; }; std::vector<Step> chain, path;
+  for (uint32_t l = bestL, h = bestF;;) {
+    grown(chain.size()); uint32_t const p = side(l, false).label[h].parent; bool const k = linked(p); chain.push_back({l, h, p != kRoot && !k && (p >> 31)}); if (k) { chain.back().over = linkAt(l, p).part; chain.back().via = linkAt(l, p).via; if (linkAt(l, p).kind == Link::Next) chain.back().jump = false; } if (p == kRoot) break;
+    if (k) { auto const& x = linkAt(l, p); h = x.other; l = x.layer; } else h = p & ~kJump;
+  }
   std::reverse(chain.begin(), chain.end());
-  if (!direct) for (uint32_t h = bestF, p = m_b.label[h].parent; p != kRoot; p = m_b.label[h].parent) { bool j = p >> 31; h = p & ~kJump; chain.push_back({h, j, true}); }
-  std::vector<Half> path; for (size_t i = 0; i < chain.size(); ++i) { if (chain[i].jump) { Half f = chain[i - 1].h; unpack(f, chain[i].h, levelAt(m_r.head(f)), path); } else path.push_back(chain[i].h); }
-  RouteResult res; res.cost = best; auto where = [](std::vector<Snap> const& s, Half h, double dflt) { for (auto const& x : s) if (x.edge == h >> 1) return h & 1 ? 1 - x.along : x.along; return dflt; };
+  if (!direct) for (uint32_t l = bestL, h = bestF, p; (p = side(l, true).label[h].parent) != kRoot;) {
+    grown(chain.size()); if (linked(p)) { auto const& x = linkAt(l, p); h = x.other; l = x.layer; chain.push_back({l, h, false, double(x.part), x.via}); } else { h = p & ~kJump; chain.push_back({l, h, (p >> 31) != 0}); }
+  }
+  std::vector<Half> inner;
+  for (size_t i = 0; i < chain.size(); ++i) {
+    // At a border junction the earlier network still knows the start of the next road: so the turn into it is not lost.
+    if (Step& x = chain[i]; i && x.layer != chain[i - 1].layer && x.via != kSame) { if (x.via != kNoHalf) path.push_back({chain[i - 1].layer, x.via, false}); path.push_back(x); if (x.via == kNoHalf) path.back().over = -x.over; continue; }
+    if (!chain[i].jump) { path.push_back(chain[i]); continue; }
+    Router& r = *layers[chain[i].layer].router; Half const f = chain[i - 1].h; inner.clear(); r.unpack(f, chain[i].h, levelAt(chain[i].layer, r.m_r.head(f)), inner); for (Half h : inner) path.push_back({chain[i].layer, h, false});
+  }
+  RouteResult res; res.cost = best; auto where = [](std::vector<At> const& v, Step const& p, double dflt) { for (auto const& x : v) if (x.layer == p.layer && x.s.edge == p.h >> 1) return p.h & 1 ? 1 - x.s.along : x.s.along; return dflt; };
+  std::vector<std::pair<double, double>> span(path.size(), {0, 1}); if (!path.empty()) { span[0].first = where(a, path[0], 0); span.back().second = where(b, path.back(), 1); }
+  for (size_t i = 1; i < path.size(); ++i) if (double const part = path[i].over; part < 0) span[i].first = std::min(1 + part, span[i].second); else if (part > 0) {  // both networks know this stretch: they meet in the middle of it
+    double const lp = layers[path[i - 1].layer].router->m_r.length(path[i - 1].h), lq = layers[path[i].layer].router->m_r.length(path[i].h); auto &p = span[i - 1], &q = span[i];
+    double const from = p.first * lp, to = std::max(from, std::min(lp, (part - 1 + q.second) * lq)), mid = (from + to) / 2; p.second = std::clamp(lp > 0 ? mid / lp : 1, p.first, 1.); q.first = std::clamp(1 - part + (lq > 0 ? mid / lq : 0), 0., q.second);
+  }
   for (size_t i = 0; i < path.size(); ++i) {
-    RoutePart p{path[i], i ? 0 : where(a, path[i], 0), i + 1 < path.size() ? 1 : where(b, path[i], 1), 0};
-    auto const& at = m_r.attr(p.half); double full = m_r.length(p.half) * 3.6 / edgeSpeed(at, p.half & 1, m_r.edges[p.half >> 1].curve);  // real time, without detour penalties
+    Router const& q = *layers[path[i].layer].router; Roads const& r = q.m_r; RoutePart p{path[i].h, span[i].first, span[i].second, 0, path[i].layer};
+    auto const& at = r.attr(p.half); double full = r.length(p.half) * 3.6 / edgeSpeed(at, p.half & 1, r.edges[p.half >> 1].curve);  // real time, without detour penalties
     if (at.cls == Ferry || at.cls == CarTrain) full = (at.minutes ? at.minutes * 60.0 : full) + 900;
-    p.seconds = full * (p.to - p.from) + m_r.signals(p.half) * 6;
-    if (i) { uint32_t t = turnCost(path[i - 1], path[i]); if (t >= 30000 && t < kNever) t -= 30000; p.seconds += t / 100.0; }
-    res.seconds += p.seconds; res.metres += m_r.length(p.half) * (p.to - p.from); res.parts.push_back(p);
+    p.seconds = full * (p.to - p.from) + (path[i].over > 0 ? 0 : r.signals(p.half) * 6);
+    if (i && path[i - 1].layer == path[i].layer) { uint32_t t = q.turnCost(path[i - 1].h, path[i].h); if (t >= 30000 && t < kNever) t -= 30000; p.seconds += t / 100.0; }
+    res.seconds += p.seconds; res.metres += r.length(p.half) * (p.to - p.from); res.parts.push_back(p);
   }
   return res;
 }

@@ -44,6 +44,6 @@ std::vector<ParsedSituation> parseSituations(std::string_view xml);
 double parseIsoTime(std::string_view s);  // 0 when unreadable
 
 struct OnRoute { uint32_t incident; double from, to; };  // metres from the start
-std::vector<OnRoute> onRoute(TrafficNow const& t, Guide const& g, Roads const& r);
+std::vector<OnRoute> onRoute(TrafficNow const& t, Guide const& g);
 int lostSeconds(Incident const& i, double metres);        // stated or estimated
 }  // namespace viaro

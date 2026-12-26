@@ -1,6 +1,7 @@
 #include "guide.h"
 #include "geom.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 namespace viaro {
 using SV = std::string_view;
@@ -21,7 +22,7 @@ bool fast(uint8_t c) { return c <= TrunkLink; }
 
 class Builder {
 public:
-  Builder(Roads const& r, RouteResult const& q, Guide& g) : r(r), p(q.parts), g(g) {}
+  Builder(Roads const& r, std::vector<RoutePart> const& parts, Guide& g) : r(r), p(parts), g(g) {}
   void run(std::vector<double> const& start) {
     for (size_t i = 1; i < p.size(); ++i) { step(i, start[i]); }
     for (size_t i = 0; i + 1 < g.turns.size();) {  // two bends of one junction are one instruction
@@ -188,10 +189,11 @@ void lanesJson(std::string& o, std::vector<Lane> const& l) { o += '['; for (size
 void signJson(std::string& o, char const* k, Sign const& s) { if (s.to.empty() && s.ref.empty()) return; o += ",\""; o += k; o += "\":{\"to\":"; quote(o, s.to); o += ",\"ref\":"; quote(o, s.ref); o += s.motorway ? ",\"mw\":1}" : ",\"mw\":0}"; }
 }  // namespace
 
-Guide::Guide(Roads const& r, RouteResult const& q, std::vector<double> const& st) : stops(st) {
+Guide::Guide(Roads const& r, RouteResult const& q, std::vector<double> const& st) : Guide(std::array<Roads const*, 1>{&r}, q, st) {}
+Guide::Guide(std::span<Roads const* const> layers, RouteResult const& q, std::vector<double> const& st) : stops(st) {
   std::vector<double> start; double at = 0, t = 0; std::vector<Pt> s;
   for (auto const& p : q.parts) {
-    start.push_back(at); double const len = r.length(p.half) * (p.to - p.from); s.clear(); r.shape(p.half, s);
+    Roads const& r = *layers[p.layer]; start.push_back(at); double const len = r.length(p.half) * (p.to - p.from); s.clear(); r.shape(p.half, s);
     if (p.from > 0 || p.to < 1) {  // first and last road are driven only in part
       double full = 0; for (size_t i = 1; i < s.size(); ++i) full += std::hypot(double(s[i].x) - s[i - 1].x, double(s[i].y) - s[i - 1].y);
       std::vector<Pt> c; double a = full * p.from, b = full * p.to, w = 0;
@@ -200,12 +202,16 @@ Guide::Guide(Roads const& r, RouteResult const& q, std::vector<double> const& st
       if (c.size() >= 2) s = c;
     }
     double full = 0; for (size_t i = 1; i < s.size(); ++i) full += std::hypot(double(s[i].x) - s[i - 1].x, double(s[i].y) - s[i - 1].y);
-    double w = 0; auto const& a = r.attr(p.half); Stretch z{at, a.cls, a.speed[p.half & 1], a.flags, a.name, a.ref};
+    double w = 0; auto const& a = r.attr(p.half); Stretch z{at, a.cls, a.speed[p.half & 1], a.flags, r.str(a.name), r.str(a.ref)};
     if (stretches.empty() || std::tie(stretches.back().cls, stretches.back().limit, stretches.back().flags, stretches.back().name, stretches.back().ref) != std::tie(z.cls, z.limit, z.flags, z.name, z.ref)) stretches.push_back(z);
     for (size_t i = pts.empty() ? 0 : 1; i < s.size(); ++i) { if (i) w += std::hypot(double(s[i].x) - s[i - 1].x, double(s[i].y) - s[i - 1].y); double k = full > 0 ? w / full : 1; pts.push_back(s[i]); dist.push_back(at + len * k); time.push_back(t + p.seconds * k); }
     at += len; t += p.seconds;
   }
-  Builder(r, q, *this).run(start);
+  // Piece by piece, each with its own network. They meet in the middle of a road, so no junction is lost.
+  for (size_t i = 0, e; i < q.parts.size(); i = e) {
+    for (e = i + 1; e < q.parts.size() && q.parts[e].layer == q.parts[i].layer;) ++e;
+    std::vector<RoutePart> const piece(q.parts.begin() + long(i), q.parts.begin() + long(e)); Builder(*layers[q.parts[i].layer], piece, *this).run({start.begin() + long(i), start.begin() + long(e)});
+  }
   for (double x : stops) { Maneuver m{Turn::Arrive, x, x}; turns.push_back(m); }
   if (stops.empty() || stops.back() < at - 1) { turns.push_back({Turn::Arrive, at, at}); stops.push_back(at); }
   std::stable_sort(turns.begin(), turns.end(), [](auto& a, auto& b) { return a.at < b.at; });
@@ -218,7 +224,7 @@ Pt Guide::pointAt(double at, double* br) const {
   return {int32_t(std::lround(pts[i - 1].x + dx * k)), int32_t(std::lround(pts[i - 1].y + dy * k))};
 }
 double Guide::timeAt(double at) const { size_t i = size_t(std::lower_bound(dist.begin(), dist.end(), at) - dist.begin()); i = std::clamp<size_t>(i, 1, dist.size() - 1); double l = dist[i] - dist[i - 1], k = l > 0 ? std::clamp((at - dist[i - 1]) / l, 0.0, 1.0) : 1; return time[i - 1] + (time[i] - time[i - 1]) * k; }
-std::string Guide::json(Roads const&) const {
+std::string Guide::json() const {
   std::string o = "{\"m\":" + num(metres()) + ",\"s\":" + num(seconds()) + ",\"turns\":["; bool f = true;
   for (auto const& m : turns) {
     if (!f) o += ',';
@@ -304,11 +310,11 @@ State Navigator::make(double) {
   if (h != m_g.hints.end() && h->at - m_at < (fast(s.road.cls) ? 1000 : 250) && (s.next < 0 || h->at < m_g.turns[size_t(s.next)].at)) { s.hint = int(h - m_g.hints.begin()); s.toHint = h->at - m_at; }
   return s;
 }
-std::string Navigator::json(State const& s, Roads const& r) {
+std::string Navigator::json(State const& s) {
   double la, lo; unproject(s.p, la, lo); char b[400];
   std::snprintf(b, sizeof b, "{\"lat\":%.6f,\"lon\":%.6f,\"brg\":%.0f,\"at\":%.1f,\"off\":%d,\"est\":%d,\"done\":%d,\"stops\":%d,\"next\":%d,\"to\":%.0f,\"inlane\":%d,\"hint\":%d,\"tohint\":%.0f,\"left\":%.0f,\"sec\":%.0f,\"limit\":%d,\"cls\":%d,\"tunnel\":%d,\"name\":",
                 la, lo, s.bearing, s.at, s.offRoute, s.estimated, s.arrived, s.stopsLeft, s.next, s.toNext, s.inLane, s.hint, s.toHint, s.left, s.seconds, s.road.limit, s.road.cls, (s.road.flags & Tunnel) != 0);
-  std::string o = b; quote(o, r.str(s.road.name)); o += ",\"ref\":"; quote(o, r.str(s.road.ref)); o += ",\"say\":["; bool f = true;
+  std::string o = b; quote(o, s.road.name); o += ",\"ref\":"; quote(o, s.road.ref); o += ",\"say\":["; bool f = true;
   for (auto const& y : s.say) { if (!f) o += ','; f = false; o += "[" + std::to_string(y.turn) + "," + std::to_string(y.metres) + "," + std::to_string(y.then) + "]"; }
   return o + "]}";
 }

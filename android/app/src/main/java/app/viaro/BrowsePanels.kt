@@ -66,7 +66,15 @@ app.regions.all.value.flatMap { r -> try { Place.answers(Engine.find(r.handle, t
                 items(app.settings.recent.take(5)) { p -> PlaceRow(p.copy(metres = metresBetween(near.first, near.second, p.lat, p.lon)), "🕘") { onPick(p) } }
                 items(marks.sortedWith(compareBy({ !it.home }, { app.settings.age(it.place) }))) { b -> PlaceRow(b.place.copy(metres = metresBetween(near.first, near.second, b.place.lat, b.place.lon)), if (b.home) "🏠" else "⭐") { onPick(b.place) } }
             }
-        } else { if (found.isEmpty() && asked == q) Text(stringResource(R.string.nothing_found), Modifier.padding(20.dp)); LazyColumn(Modifier.fillMaxSize()) { items(found) { p -> PlaceRow(p) { onPick(p) } } } }
+        } else {
+            var far by remember(q) { mutableStateOf<List<Place>?>(null) }; var busy by remember(q) { mutableStateOf(false) }; var failed by remember(q) { mutableStateOf(false) }; val scope = rememberCoroutineScope()
+            LazyColumn(Modifier.fillMaxSize()) {
+                if (far == null) { if (found.isEmpty() && asked == q) item { Text(stringResource(R.string.nothing_found), Modifier.padding(20.dp)) }; items(found) { p -> PlaceRow(p) { onPick(p) } } }
+                else { if (far!!.isEmpty()) item { Text(stringResource(R.string.nothing_found), Modifier.padding(20.dp)) }; items(far!!) { p -> PlaceRow(p.copy(metres = metresBetween(near.first, near.second, p.lat, p.lon)), "🌍") { onPick(p) } } }
+                if (asked == q && far == null) item { Column(Modifier.padding(16.dp)) {
+                    OutlinedButton({ busy = true; failed = false; val text = q; scope.launch { val l = withContext(Dispatchers.IO) { try { Online.find(text) } catch (e: Exception) { android.util.Log.w("viaro", "search: ${e.message}"); null } }; busy = false; if (text == q) { if (l == null) failed = true else far = l } } }, enabled = !busy) { Text(stringResource(R.string.search_online)) }
+                    Text(stringResource(if (failed) R.string.no_answer else R.string.search_online_text), style = MaterialTheme.typography.bodySmall) } }
+            } }
     } }
 }
 

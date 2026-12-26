@@ -4,7 +4,8 @@ Android navigation for drivers. Offline, no account, no server: the phone downlo
 prepares map, search and routing itself.
 
 **Status: in active development.** This is a complete rewrite. Any region of the world can be loaded; most tested in Switzerland. Working: map, search, routing, spoken navigation with
-lanes and signs, places on the way, own places, Swiss traffic messages (with your own free key), warnings about fixed speed cameras (switch, off at first). A simple world map is built in. Not yet: routes from one loaded region into another.
+lanes and signs, places on the way, own places, Swiss traffic messages (with your own free key), warnings about fixed speed cameras (switch, off at first). A simple world map is built in. Routes run through all loaded regions, also across borders. If maps are missing for a route, the app offers exactly those.
+Only there, and only when you ask for it, it uses public OpenStreetMap services: nominatim.openstreetmap.org for the search outside your maps, routing.openstreetmap.de (or router.project-osrm.org) to learn which maps lie on the way.
 
 Install: [latest release](https://github.com/oscn2/viaro/releases/latest) (64-bit ARM phones, Android 8 or newer), or
 [add it to Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/oscn2/viaro) once to get all updates.

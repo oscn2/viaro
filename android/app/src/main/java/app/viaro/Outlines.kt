@@ -15,7 +15,8 @@ import java.util.zip.GZIPOutputStream
 object Outlines {
     private class Region(val id: String, val rings: List<FloatArray>) {  // lon, lat, ...
         val size = rings.sumOf { r -> var a = 0.0; for (i in 0 until r.size - 2 step 2) a += r[i].toDouble() * r[i + 3] - r[i + 2].toDouble() * r[i + 1]; kotlin.math.abs(a) / 2 * kotlin.math.cos(Math.toRadians(r[1].toDouble())) }
-        fun has(lat: Double, lon: Double): Boolean { var inside = false
+        private val west = rings.minOf { r -> (r.indices step 2).minOf { r[it] } }; private val east = rings.maxOf { r -> (r.indices step 2).maxOf { r[it] } }; private val south = rings.minOf { r -> (1 until r.size step 2).minOf { r[it] } }; private val north = rings.maxOf { r -> (1 until r.size step 2).maxOf { r[it] } }
+        fun has(lat: Double, lon: Double): Boolean { var inside = false; if (lon < west || lon > east || lat < south || lat > north) return false
             for (r in rings) for (i in 0 until r.size - 2 step 2) { val ay = r[i + 1]; val by = r[i + 3]; if ((ay > lat) != (by > lat) && lon < r[i] + (lat - ay) * (r[i + 2] - r[i]) / (by - ay)) inside = !inside }
             return inside }
     }
@@ -25,6 +26,21 @@ object Outlines {
     @Synchronized fun at(c: Context, lat: Double, lon: Double): List<RegionSource> {
         val l = all ?: load(c).also { all = it }; val names = Catalogue.load(c)
         return l.filter { it.has(lat, lon) }.sortedBy { it.size }.mapNotNull { names.item(it.id) }.filter { !(it.folder && it.parent.isEmpty()) }.map { it.source }
+    }
+
+    /** The regions that a way needs, in its order: small ones, and as few of them as possible. [line]: lat, lon, ... close together. [has]: a map is there already. */
+    @Synchronized fun along(c: Context, line: DoubleArray, mine: Set<String>, has: (Double, Double) -> Boolean): List<RegionSource> {
+        val l = all ?: load(c).also { all = it }; val names = Catalogue.load(c); val n = line.size / 2; val out = ArrayList<RegionSource>(); var i = 0
+        val usable = l.filter { r -> names.item(r.id)?.let { !(it.folder && it.parent.isEmpty()) && !Catalogue.combined(r.id) } == true }; val parent = usable.associate { it.id to names.item(it.id)!!.parent }
+        while (i < n) {
+            val la = line[i * 2]; val lo = line[i * 2 + 1]; if (has(la, lo)) { i++; continue }
+            val here = usable.filter { it.has(la, lo) }; if (here.isEmpty() || here.any { it.id in mine }) { i++; continue }  // open sea, or an empty corner of a loaded map
+            val parents = here.mapTo(HashSet()) { parent[it.id] }; val small = here.filter { it.id !in parents }
+            // Neighbours overlap a little: take the one that leads furthest.
+            val (best, end) = small.map { r -> var k = i + 1; while (k < n && r.has(line[k * 2], line[k * 2 + 1])) k++; r to k }.maxWith(compareBy({ it.second }, { -it.first.size }))
+            names.item(best.id)?.source?.let { s -> if (out.none { it.id == s.id }) out.add(s) }; i = end
+        }
+        return out
     }
 
     private fun load(c: Context): List<Region> {

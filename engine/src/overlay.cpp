@@ -73,6 +73,7 @@ void buildOverlay(Roads const& r, std::vector<uint32_t> const& leafStart, PackWr
   { std::vector<uint32_t> fe(total), fx(total); for (uint32_t i = 0; i < total; ++i) { fe[i] = cells[i].entry; fx[i] = cells[i].exit; } crossing([&](uint32_t a, uint32_t b, Half h) { exits[fx[a]++] = h; entries[fe[b]++] = h; }); }
   o.levels = levels; o.cells = cells; o.entries = entries; o.exits = exits; o.matrix = matrix;
   std::vector<std::unique_ptr<Router>> routers; for (unsigned i = 0; i < threads; ++i) { routers.push_back(std::make_unique<Router>(r, i ? routers[0].get() : nullptr)); routers.back()->overlay = &o; }
+  routers[0]->weighAll();
   for (size_t l = 0; l < levels.size(); ++l)
     parallelFor(levels[l].cells, threads, [&](size_t k, unsigned w) {
       uint32_t c = levels[l].firstCell + uint32_t(k); auto const& a = cells[c]; auto const& b = cells[c + 1]; uint32_t const nx = b.exit - a.exit;

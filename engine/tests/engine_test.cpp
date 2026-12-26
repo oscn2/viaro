@@ -1,4 +1,5 @@
 // Self-contained tests: viaro_test <small.osm.pbf> <tempdir>
+#include "../tools/limit.h"
 #include "../src/api.h"
 #include "../src/geom.h"
 #include "../src/guide.h"
@@ -32,10 +33,10 @@ static int useAll(Pack const& p, std::mt19937& rnd, int trips) {
     auto q = fast.route(pa, pb, -1, {}), w = plain.route(pa, pb, -1, {});
     CHECK(q.parts.empty() == w.parts.empty()); if (q.parts.empty()) continue;
     ++found; CHECK(std::abs(double(q.cost) - double(w.cost)) <= 2 + double(w.cost) * 1e-3);
-    Guide g(r, q, {}); CHECK(g.turns.back().turn == Turn::Arrive && std::abs(g.metres() - q.metres) < 5); CHECK(g.json(r).size() > 20);
+    Guide g(r, q, {}); CHECK(g.turns.back().turn == Turn::Arrive && std::abs(g.metres() - q.metres) < 5); CHECK(g.json().size() > 20);
     for (size_t k = 1; k < g.turns.size(); ++k) CHECK(g.turns[k].at >= g.turns[k - 1].at);
     Navigator n(g); State st{}; double t = 0; for (double at = 0; at < g.metres() + 12; at += 12, ++t) { double la, lo, br; unproject(g.pointAt(std::min(at, g.metres()), &br), la, lo); st = n.update({la, lo, 12, br, 5, t}); CHECK(!st.offRoute); }
-    CHECK(st.arrived); CHECK(Navigator::json(st, r).size() > 20);
+    CHECK(st.arrived); CHECK(Navigator::json(st).size() > 20);
     double la, lo; unproject(pa, la, lo); Navigator away(g); for (int k = 0; k < 6; ++k) st = away.update({la + .02, lo + .02 * k, 14, -1, 5, double(k)}); CHECK(st.offRoute);
   }
   for (char const* q : {"a", "bahnhof", "strasse 5", "sanct galen", "\xff\xfe", "   ", "1 2 3 4 5 6 7 8 9 10"}) s.find(q, {r.nodes[0].x, r.nodes[0].y}, 8);
@@ -44,7 +45,7 @@ static int useAll(Pack const& p, std::mt19937& rnd, int trips) {
 }
 
 int main(int c, char** v) {
-  if (c < 3) return 2;
+  memoryLimit(); if (c < 3) return 2;
   std::string const pbf = v[1], dir = v[2], out = dir + "/t.viaro";
   // geometry
   double la, lo; unproject(project(46.9480, 7.4474), la, lo); CHECK(std::abs(la - 46.9480) < 3e-6 && std::abs(lo - 7.4474) < 3e-6);
@@ -75,6 +76,11 @@ int main(int c, char** v) {
     for (int i = 0; i < 30 && !ok; ++i) { for (int k = 0; k < 3; ++k) { auto& z = n[q() % (n.size() - 1)]; unproject({z.x, z.y}, la[k], lo[k]); }
       try { Trip tr(rg, {la[0], lo[0], la[1], lo[1], la[2], lo[2]}, -1, {}); ok = tr.guide().stops.size() == 2 && tr.line().size() > 6 && tr.along("fuel,restaurant", 0, 9).front() == '[' && !tr.update({la[0], lo[0], 0, -1, 5, 1}).empty(); } catch (Error const&) {} }
     CHECK(ok); CHECK(throws([&] { Trip x(rg, {la[0], lo[0]}, -1, {}); })); CHECK(throws([&] { rg->find("x", NAN, 0, 3); })); CHECK(rg->find("vaduz", 47.1, 9.5, 5).size() > 20); }
+  {  // the same region twice as one network: every road is known to both, routes stay as cheap
+    auto r1 = std::make_shared<Region const>(out), r2 = std::make_shared<Region const>(dir + "/t1.viaro"); Atlas two({r1, r2}); std::mt19937 q(5); auto const& n = r1->roads.nodes; int seen = 0;
+    for (int i = 0; i < 30; ++i) { auto &a1 = n[q() % (n.size() - 1)], &b1 = n[q() % (n.size() - 1)]; auto one = r1->ready().route({a1.x, a1.y}, {b1.x, b1.y}, -1, {}), both = two.net->route({a1.x, a1.y}, {b1.x, b1.y}, -1, {}); CHECK(one.cost == both.cost); seen += !both.parts.empty(); int alike = 0; if (!both.parts.empty()) { two.net->alike(both.parts[0].layer, both.parts[0].half, [&](uint32_t, Half) { ++alike; }); CHECK(alike == 1); } }
+    CHECK(seen > 15); Atlas none({}); CHECK(none.net->route({1, 1}, {2, 2}, -1, {}).parts.empty());
+  }
   // cancel keeps the old file and leaves nothing behind
   std::string const before = slurp(out); bool cancelled = false;
   try { importRegion({pbf, out, dir, 4, [](int p, char const*) { return p < 50; }}); } catch (Cancelled const&) { cancelled = true; }

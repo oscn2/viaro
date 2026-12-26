@@ -12,8 +12,8 @@ object Engine {
     external fun covers(handle: Long, lat: Double, lon: Double): Boolean
     /** Reads the whole file once and compares checksums. Needed once per new region file, before anything else uses it. */
     @Throws(IOException::class) external fun verify(handle: Long)
-    /** Prepares routing so the first route is quick. */
-    @Throws(IOException::class) external fun warm(handle: Long)
+    /** Joins the road networks of these regions, so the first route is quick. */
+    @Throws(IOException::class) external fun warm(regions: LongArray)
     external fun hasRoads(handle: Long): Boolean
     /** Whether the region really shows something here; [covers] also says yes a few kilometres outside. */
     external fun detailed(handle: Long, lat: Double, lon: Double): Boolean
@@ -24,8 +24,8 @@ object Engine {
     @Throws(IOException::class) external fun nearest(handle: Long, classes: ByteArray, lat: Double, lon: Double, limit: Int): ByteArray?
     @Throws(IOException::class) external fun describe(handle: Long, lat: Double, lon: Double, metres: Double): ByteArray?
     @Throws(IOException::class) external fun roadAt(handle: Long, lat: Double, lon: Double, heading: Double): ByteArray?
-    /** [points]: lat, lon, ... from start to destination. [avoid]: 1 motorway, 2 toll, 4 ferry, 8 unpaved. A trip keeps its region alive. */
-    @Throws(IOException::class) external fun route(handle: Long, points: DoubleArray, heading: Double, avoid: Int): Long
+    /** Goes from region to region as needed; pass all of them. [points]: lat, lon, ... from start to destination. [avoid]: 1 motorway, 2 toll, 4 ferry, 8 unpaved. A trip keeps its region alive. */
+    @Throws(IOException::class) external fun route(regions: LongArray, points: DoubleArray, heading: Double, avoid: Int): Long
     external fun closeTrip(trip: Long)
     /** Traffic messages are kept once for all regions; [route] uses what is known at that moment. */
     @Throws(IOException::class) external fun trafficTables(dir: String)

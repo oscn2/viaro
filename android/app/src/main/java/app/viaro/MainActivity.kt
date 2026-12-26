@@ -130,7 +130,7 @@ class MainActivity : ComponentActivity() {
         }
         // Nobody touched anything for 15 s while driving: close menus and follow again.
         LaunchedEffect(driving) { while (true) { delay(1000); if ((driving || (app.locator.fix.value?.speed ?: 0.0) > 4 && mode is Mode.Browse) && android.os.SystemClock.elapsedRealtime() - driver.lastTouch > 15_000) { if (page == "along" || driving) page = ""; if (page.isEmpty()) session.follow.value = true } } }
-        LaunchedEffect(message) { if (message == R.string.no_map_there) (session.mode.value as? Mode.Show)?.place?.let { p -> if (!app.regions.known(p.lat, p.lon)) wish = Wish(p.lat, p.lon) }; if (message != null) { delay(6000); session.message.value = null } }
+        LaunchedEffect(message) { if (message != null) { delay(6000); session.message.value = null } }
         BackHandler(page.isNotEmpty() || (mode !is Mode.Browse && !driving)) { if (page.isNotEmpty()) page = "" else session.browse() }
 
         var topH by remember { mutableIntStateOf(0) }; var bottomH by remember { mutableIntStateOf(0) }; val wide = LocalConfiguration.current.screenWidthDp > LocalConfiguration.current.screenHeightDp
@@ -178,6 +178,7 @@ class MainActivity : ComponentActivity() {
                     Mode.Browse -> if (checked && looked && (maps.none { it.routable } || status?.running == true || status?.phase == ImportStatus.Phase.FAILED)) DataPanel(status, maps.any { it.routable }, maps.isNotEmpty()) { page = "maps" }
                 }
             }
+            val missing by session.missing.collectAsStateWithLifecycle(); missing?.let { w -> AskWay(app, w, { session.missing.value = null }) { session.missing.value = null; download(it) } }
             wish?.let { w -> AskHere(app, w, { wish = null }) { wish = null; download(it) } }
             if (page == "search") SearchScreen(app, { driver.map?.cameraPosition?.target?.let { it.latitude to it.longitude } ?: (46.9 to 8.2) }, { page = "" }) { p -> page = ""; app.settings.visited(p); session.show(p) }
             if (page == "settings") SettingsScreen(app, status, { page = "" }) { page = "maps" }

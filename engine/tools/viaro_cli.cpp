@@ -1,3 +1,4 @@
+#include "limit.h"
 #include "../src/importer.h"
 #include "../src/api.h"
 #include "../src/guide.h"
@@ -6,12 +7,14 @@
 #include "../src/search.h"
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
 #include <sys/resource.h>
 using namespace viaro;
 int main(int c, char** v) try {
+  memoryLimit();
   std::string cmd = c > 1 ? v[1] : "";
   if (cmd == "import" && c >= 5) {
     ImportOptions o{v[2], v[3], v[4], c > 5 ? unsigned(std::atoi(v[5])) : 0, {}}; auto t0 = std::chrono::steady_clock::now(); std::string stage;
@@ -59,8 +62,8 @@ int main(int c, char** v) try {
     for (auto const& w : {std::shared_ptr<TrafficNow const>(), n}) { auto t0 = std::chrono::steady_clock::now(); Trip q(r, {a, b, x, y}, -1, {}, w); std::printf("%s: %.1f km %.0f min (%.0f ms) %s\n", w ? "with traffic" : "without", q.guide().metres() / 1000, q.guide().seconds() / 60, std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() * 1e3, q.troubles(*n, 0).c_str()); }
     return 0;
   }
-  if (cmd == "track" && c >= 5) {  // track file lat,lon lat,lon : "seconds lat lon speed bearing tunnel" once per second, for simulated drives
-    Region r(v[2]); double a, b, x, y; std::sscanf(v[3], "%lf,%lf", &a, &b); std::sscanf(v[4], "%lf,%lf", &x, &y); auto q = r.ready().route(project(a, b), project(x, y), -1, {}); if (q.parts.empty()) return 1; Guide g(r.roads, q, {});
+  if (cmd == "track" && c >= 5) {  // track file lat,lon lat,lon [more files] : "seconds lat lon speed bearing tunnel" once per second, for simulated drives
+    std::vector<std::shared_ptr<Region const>> all{std::make_shared<Region const>(v[2])}; for (int i = 5; i < c; ++i) all.push_back(std::make_shared<Region const>(v[i])); double a, b, x, y; std::sscanf(v[3], "%lf,%lf", &a, &b); std::sscanf(v[4], "%lf,%lf", &x, &y); Trip trip(std::make_shared<Atlas const>(all), {a, b, x, y}, -1, {}); Guide const& g = trip.guide();
     for (double t = 0; t < g.seconds(); ++t) { size_t i = size_t(std::lower_bound(g.time.begin(), g.time.end(), t) - g.time.begin()); i = std::clamp<size_t>(i, 1, g.time.size() - 1); double l = g.time[i] - g.time[i - 1], d = g.dist[i - 1] + (g.dist[i] - g.dist[i - 1]) * (l > 0 ? std::clamp((t - g.time[i - 1]) / l, 0., 1.) : 0), sp = l > 0 ? (g.dist[i] - g.dist[i - 1]) / l : 0, br, la, lo; unproject(g.pointAt(d, &br), la, lo); std::printf("%.0f %.6f %.6f %.1f %.0f %d\n", t, la, lo, std::min(sp, 40.), br, (g.stretch(d).flags & Tunnel) != 0); }
     return 0;
   }
@@ -68,6 +71,25 @@ int main(int c, char** v) try {
     Pack p(v[2]); Search s(p); double a, b; std::sscanf(v[3], "%lf,%lf", &a, &b);
     for (int i = 4; i < c; ++i) { auto t0 = std::chrono::steady_clock::now(); auto r = s.find(v[i], project(a, b), 6); std::printf("\"%s\"  %.1f ms\n", v[i], std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count()); for (auto const& h : r) std::printf("   %-34s %-20s %-12s %7.1f km  %.2f\n", (h.name + (h.number.empty() ? "" : " " + h.number)).c_str(), h.city.c_str(), h.cls.c_str(), h.metres / 1000, h.score); }
     return 0;
+  }
+  auto atlas = [&](int from) { std::vector<std::shared_ptr<Region const>> r; for (int i = from; i < c; ++i) r.push_back(std::make_shared<Region const>(v[i])); return std::make_shared<Atlas const>(r); };
+  auto now = [] { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count(); };
+  if (cmd == "across" && c >= 5) {  // across lat,lon lat,lon file... : instructions for a route through several files
+    double a, b, x, y; if (std::sscanf(v[2], "%lf,%lf", &a, &b) != 2 || std::sscanf(v[3], "%lf,%lf", &x, &y) != 2) return 1; auto t0 = now(); auto all = atlas(4); auto t1 = now(); Trip t(all, {a, b, x, y}, -1, {}); auto t2 = now();
+    for (auto const& m : t.guide().turns) { double la, lo; unproject(t.guide().pointAt(m.at), la, lo); std::printf("%8.0f %-12s %s|%s %s  %.5f,%.5f\n", m.at, kTurnNames[size_t(m.turn)], m.ref.c_str(), m.name.c_str(), m.sign.to.c_str(), la, lo); }
+    std::printf("%.1f km %.0f min; open and join %.0f ms, %zu links, route %.0f ms, %zu steps\n", t.guide().metres() / 1000, t.guide().seconds() / 60, t1 - t0, all->net->links(), t2 - t1, all->net->settled); return 0;
+  }
+  if (cmd == "joined" && c >= 6) {  // joined n whole.viaro part... : routes through the parts against those in the one file that holds them all
+    auto one = std::make_shared<Region const>(v[3]); auto t0 = now(); auto all = atlas(4); std::printf("%zu links, opened and joined in %.0f ms\n", all->net->links(), now() - t0); auto& w = one->ready(); std::srand(11); int n = std::atoi(v[2]), same = 0, close = 0, bad = 0, crossed = 0; double tw = 0, tj = 0, most = 0; size_t steps = 0;
+    for (int i = 0; i < n; ++i) {
+      auto pick = [&] { for (;;) { auto const& x = one->roads.nodes[(size_t(std::rand()) << 16 ^ size_t(std::rand())) % one->roads.meta.nodes]; for (auto const& r : all->regions) for (auto const& s : r->ready().snap({x.x, x.y}, 1, 1)) if (s.metres < 1) return Pt{x.x, x.y}; } };
+      Pt a = pick(), b = pick(); RouteOptions o; if (i % 5 == 4) o.noMotorway = true; auto t1 = now(); auto x = w.route(a, b, -1, o); auto t2 = now(); auto y = all->net->route(a, b, -1, o); auto t3 = now(); if (!o.noMotorway) { tw += t2 - t1; tj += t3 - t2; most = std::max(most, t3 - t2); steps += all->net->settled; }
+      bool joined = true, over = false; for (size_t k = 1; k < y.parts.size(); ++k) { auto const &p = y.parts[k - 1], &q = y.parts[k]; Roads const &r = *all->roads[p.layer], &z = *all->roads[q.layer];
+        auto spot = [](Roads const& d, RoutePart const& w, bool end) { std::vector<Pt> l; d.shape(w.half, l); double all = 0, at = 0; for (size_t i = 1; i < l.size(); ++i) all += std::hypot(double(l[i].x) - l[i - 1].x, double(l[i].y) - l[i - 1].y); double const want = all * (end ? w.to : w.from); for (size_t i = 1; i < l.size(); ++i) { double const d2 = std::hypot(double(l[i].x) - l[i - 1].x, double(l[i].y) - l[i - 1].y); if (at + d2 >= want - 1e-6) { double const f = d2 > 0 ? (want - at) / d2 : 0; return std::pair(l[i - 1].x + f * (double(l[i].x) - l[i - 1].x), l[i - 1].y + f * (double(l[i].y) - l[i - 1].y)); } at += d2; } return std::pair(double(l.back().x), double(l.back().y)); };
+        auto const e = spot(r, p, true), f = spot(z, q, false); joined &= std::hypot(e.first - f.first, e.second - f.second) * metresPerUnit(int32_t(e.second)) < 3; over |= p.layer != q.layer; }
+      crossed += over; double const d = double(y.cost) - double(x.cost); if (x.parts.empty() != y.parts.empty() || !joined || std::abs(d) > 6000) { ++bad; double la, lo, lc, ld; unproject(a, la, lo); unproject(b, lc, ld); std::printf("different: %.5f,%.5f %.5f,%.5f cost %u / %u, %.0f / %.0f m, joined %d%s\n", la, lo, lc, ld, x.cost, y.cost, x.metres, y.metres, joined, o.noMotorway ? " (no motorway)" : ""); } else if (d == 0) ++same; else ++close;
+    }
+    std::printf("%d routes, %d through several files: %d the same, %d within a minute, %d different; one file %.1f ms, joined %.1f ms (worst %.1f, %zu steps)\n", n, crossed, same, close, bad, tw / n, tj / n, most, steps / size_t(n)); return bad != 0;
   }
   if (cmd == "verify" && c >= 3) {  // random routes: with shortcuts and without must cost exactly the same
     Pack p(v[2]); Roads r(p); Overlay ov(p, r); std::printf("levels:"); for (auto const& l : ov.levels) { size_t e = 0; for (uint32_t i = 0; i < l.cells; ++i) e = std::max<size_t>(e, ov.cells[l.firstCell + i + 1].entry - ov.cells[l.firstCell + i].entry); std::printf(" %u cells (max %zu ways in)", l.cells, e); } std::printf(", %.1f MB\n", double(ov.matrix.size()) * 4e-6);

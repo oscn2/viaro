@@ -2,6 +2,7 @@
 #pragma once
 #include "cameras.h"
 #include "guide.h"
+#include "net.h"
 #include "search.h"
 #include "traffic.h"
 #include <mutex>
@@ -22,10 +23,17 @@ public:
   std::mutex mutable routing; std::unique_ptr<Router> mutable router;                        // made when first needed
   Router& ready() const;
 };
+// All loaded regions as one road network. Made once for a set of regions, then used for every route.
+class Atlas {
+public:
+  explicit Atlas(std::vector<std::shared_ptr<Region const>> r);  // without those that have no roads
+  std::vector<std::shared_ptr<Region const>> regions; std::vector<Roads const*> roads; std::unique_ptr<Net> net;
+};
 class Trip {
 public:
+  Trip(std::shared_ptr<Region const> r, std::vector<double> const& points, double heading, RouteOptions const& o, std::shared_ptr<TrafficNow const> traffic = nullptr) : Trip(std::make_shared<Atlas const>(std::vector{std::move(r)}), points, heading, o, std::move(traffic)) {}
   // points: lat, lon, ... start, stops, destination. Throws Error with "no route" when there is none.
-  Trip(std::shared_ptr<Region const> r, std::vector<double> const& points, double heading, RouteOptions const& o, std::shared_ptr<TrafficNow const> traffic = nullptr);
+  Trip(std::shared_ptr<Atlas const> all, std::vector<double> const& points, double heading, RouteOptions const& o, std::shared_ptr<TrafficNow const> traffic = nullptr);
   // Messages ahead of the driver as JSON; `new` marks those the route was not calculated with.
   std::string troubles(TrafficNow const& t, double at) const;
   std::string json() const;  // with "cams": [[metres from the start, limit, number], ...]
@@ -34,6 +42,6 @@ public:
   std::string along(std::string_view classes, double fromMetres, size_t limit) const;
   Guide const& guide() const { return *m_guide; }
 private:
-  std::shared_ptr<Region const> m_region; std::unique_ptr<Guide> m_guide; std::mutex m_m; std::unique_ptr<Navigator> m_nav; std::vector<std::string> m_known; std::string m_avoided; std::vector<CameraAhead> m_cams;
+  std::shared_ptr<Atlas const> m_all; std::unique_ptr<Guide> m_guide; std::mutex m_m; std::unique_ptr<Navigator> m_nav; std::vector<std::string> m_known; std::string m_avoided; std::vector<CameraAhead> m_cams; std::vector<std::shared_ptr<Region const>> m_used;
 };
 }  // namespace viaro
