@@ -188,4 +188,7 @@
     <string name="too_big">Diese Region (%1$s) ist zu gross für dieses Telefon. Bitte eine kleinere wählen.</string>
     <string name="space_short">Zu wenig Platz: Beim Aufbereiten braucht es etwa %1$s, es fehlen %2$s.</string>
     <string name="way_after">Danach das Ziel nochmals wählen. Weg bei openstreetmap.de nachgeschlagen, mit gerundeten Positionen.</string>
+    <string name="paused">Pausiert. Geht von selbst weiter. Noch offene Karten: %1$d</string>
+    <string name="go_on">Jetzt weiter</string>
+    <string name="tap_go_on">Antippen, um jetzt weiterzumachen</string>
 </resources>

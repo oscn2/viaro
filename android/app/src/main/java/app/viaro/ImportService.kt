@@ -1,15 +1,24 @@
 package app.viaro
 
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.app.job.JobInfo
+import android.app.job.JobParameters
+import android.app.job.JobScheduler
+import android.app.job.JobService
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
 import android.os.Process
 import android.util.Log
@@ -18,13 +27,16 @@ import okhttp3.Request
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
 /** What the import process tells the app; exchanged through a small file, so it survives either side dying. */
 data class ImportStatus(val phase: Phase, val percent: Int, val message: String, val at: Long) {
-    enum class Phase { DOWNLOAD, PROCESS, DONE, FAILED, STOPPED }
+    enum class Phase { DOWNLOAD, PROCESS, DONE, FAILED, STOPPED, PAUSED }
+    /** Interrupted by Android, a restart or a missing connection, not by the user: goes on by itself. */
+    val paused get() = phase == Phase.PAUSED || phase <= Phase.PROCESS && !running
     val running get() = (phase == Phase.DOWNLOAD || phase == Phase.PROCESS) && System.currentTimeMillis() - at < 20_000
     companion object {
         fun file(c: Context) = File(c.filesDir, "import.status")
@@ -39,45 +51,58 @@ data class ImportStatus(val phase: Phase, val percent: Int, val message: String,
 }
 
 /**
- * Downloads raw OSM data and turns it into a region file. Runs in its own process: if Android kills it or it
- * fails, the map keeps running with the old data. The new file replaces the old one in a single step.
+ * Downloads raw OSM data and turns it into region files, one after the other. Runs in its own process: if Android kills it
+ * or it fails, the map keeps running with the old data. A new file replaces the old one in a single step.
+ *
+ * What is still to do is in [ImportQueue], on disk. Only the user empties it (cancel) or a finished map leaves it. Everything
+ * else that stops the work is a pause: downloads go on where they were, a map that was being prepared starts over.
  */
-class ImportService : Service() {
-    private val busy = AtomicBoolean(false)
-    @Volatile private var cancelled = false
-    override fun onBind(intent: Intent?): IBinder? = null
+class Importer private constructor(private val c: ViaroApp) {
+    enum class Stop { NO, PAUSE, CANCEL }
+    /** One host (service or job) that lets the work run. */
+    class Run(val show: (Notification) -> Unit) { @Volatile var stop = Stop.NO }
+    private class Paused(val net: Boolean) : Exception()
+    private val runs = CopyOnWriteArrayList<Run>(); private val one = Any()
+    @Volatile private var run = Run {}; @Volatile private var call: okhttp3.Call? = null
+    private val cancelled get() = run.stop != Stop.NO
+    val busy get() = runs.isNotEmpty()
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (Build.VERSION.SDK_INT >= 29) startForeground(1, notification(0, true), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-        else startForeground(1, notification(0, true))
-        if (intent?.action == ACTION_CANCEL) {
-            cancelled = true; Engine.cancelImport()
-            if (!busy.get()) { ImportQueue(this).clear(); ImportStatus.write(this, ImportStatus(ImportStatus.Phase.STOPPED, 0, "", System.currentTimeMillis())); finish() }
-            return START_NOT_STICKY
-        }
-        if (busy.compareAndSet(false, true)) { cancelled = false; thread(name = "import") { work() } }
-        return START_REDELIVER_INTENT  // killed: Android starts us again and the download resumes
-    }
+    /** Works until the queue is empty or [r] is stopped; [end] gets true when something is left that should go on later. */
+    fun start(r: Run, end: (Boolean) -> Unit) { runs.add(r); thread(name = "import") { var left = true
+        try { synchronized(one) { run = r; if (r.stop == Stop.NO) left = work() } } catch (e: Throwable) { Log.e("viaro", "import", e) } finally { runs.remove(r); end(left) } } }
+    fun stop(r: Run, how: Stop) { r.stop = how; if (run === r) halt() }
+    fun cancel() { runs.forEach { it.stop = Stop.CANCEL }; if (busy) halt() else cleared() }
+    private fun halt() { call?.cancel(); Engine.cancelImport() }
+    private fun cleared() { ImportQueue(c).clear(); File(c.filesDir, "raw").deleteRecursively(); ImportJob.watch(c, false); status(ImportStatus.Phase.STOPPED, 0, "") }
 
-    override fun onTimeout(startId: Int, fgsType: Int) { cancelled = true; Engine.cancelImport() }
-
-    private fun work() {
+    private fun work(): Boolean {
+        val queue = ImportQueue(c); if (queue.all().isEmpty()) { ImportJob.watch(c, false); return false }
         Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)  // inherited by the engine's workers
-        val lock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "viaro:import")
-        lock.acquire(TimeUnit.HOURS.toMillis(5))
-        val regions = (application as ViaroApp).regions; val queue = ImportQueue(this); var failed = false
+        ImportJob.watch(c, true)  // from now on Android starts us again, whatever happens
+        val lock = c.getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "viaro:import"); lock.acquire(TimeUnit.HOURS.toMillis(12))
+        val failed = LinkedHashMap<String, String>(); var paused = false
         try {
-            while (!cancelled && !failed) {
-                val (job, src) = queue.all().firstOrNull() ?: break
-                now = src.name
-                try { prepare(src, regions); job.delete() } catch (_: InterruptedException) { break } catch (e: Throwable) { Log.e("viaro", "import failed", e); failed = true; status(ImportStatus.Phase.FAILED, 0, e.message ?: e.javaClass.simpleName) }
+            while (!cancelled) {
+                val (job, src) = queue.all().firstOrNull { it.second.id !in failed } ?: break
+                now = src.name; c.getSystemService(NotificationManager::class.java).cancel(3)
+                try { prepare(src, c.regions); job.delete() } catch (e: InterruptedException) { break } catch (e: Paused) { paused = true; break }
+                catch (e: Throwable) { if (cancelled) break; Log.e("viaro", "import ${src.id}", e); failed[src.id] = "${src.name}: ${e.message ?: e.javaClass.simpleName}" }  // the others can still work
             }
-            if (cancelled) { queue.clear(); File(filesDir, "raw").deleteRecursively(); status(ImportStatus.Phase.STOPPED, 0) } else if (!failed) { File(filesDir, "raw").deleteRecursively(); status(ImportStatus.Phase.DONE, 100) }
-        } finally { lock.release(); busy.set(false); if (!cancelled && !failed && queue.all().isNotEmpty() && busy.compareAndSet(false, true)) thread(name = "import") { work() } else finish() }
+            if (run.stop == Stop.CANCEL) { cleared(); return false }
+            if (cancelled || paused) { status(ImportStatus.Phase.PAUSED, 0); Log.i("viaro", "import paused"); return true }
+            ImportJob.watch(c, false)
+            if (failed.isEmpty()) { File(c.filesDir, "raw").deleteRecursively(); status(ImportStatus.Phase.DONE, 100) } else status(ImportStatus.Phase.FAILED, 0, failed.values.first())
+            return false
+        } finally { lock.release() }
     }
+
+    /** Did Android stop the last attempt for lack of memory? Restarts, updates and the user's own stops do not count. */
+    private fun outOfMemory(since: Long): Boolean { if (Build.VERSION.SDK_INT < 30) return true
+        val last = c.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(null, 0, 20).firstOrNull { it.processName.endsWith(":import") } ?: return false
+        return last.timestamp >= since && last.reason in listOf(ApplicationExitInfo.REASON_LOW_MEMORY, ApplicationExitInfo.REASON_SIGNALED, ApplicationExitInfo.REASON_CRASH_NATIVE, ApplicationExitInfo.REASON_CRASH) }
 
     private fun prepare(src: RegionSource, regions: Regions) {
-        val raw = File(filesDir, "raw").apply { mkdirs() }; val temp = File(filesDir, "import-temp")
+        val raw = File(c.filesDir, "raw").apply { mkdirs() }; val temp = File(c.filesDir, "import-temp")
         try {
             temp.deleteRecursively(); temp.mkdirs()
             val pbf = File(raw, "${src.file}.osm.pbf")
@@ -85,10 +110,10 @@ class ImportService : Service() {
             if (cancelled) throw InterruptedException()
             status(ImportStatus.Phase.PROCESS, 0)
             val need = pbf.length() * 3
-            if (temp.usableSpace < need) throw IOException(getString(R.string.no_space, need / 1_000_000_000.0))
+            if (temp.usableSpace < need) throw IOException(c.getString(R.string.no_space, need / 1_000_000_000.0))
             // Android stops an app without a word when memory runs out. Then try once more with less at a time, not for ever.
-            val tries = File(raw, "${src.file}.tries"); val n = try { tries.readText().toInt() } catch (_: Exception) { 0 }
-            if (n >= 3) { tries.delete(); pbf.delete(); throw IOException(getString(R.string.no_memory)) }
+            val tries = File(raw, "${src.file}.tries"); val before = try { tries.readText().toInt() } catch (_: Exception) { 0 }; val n = if (before > 0 && !outOfMemory(tries.lastModified())) before - 1 else before
+            if (n >= 3) { tries.delete(); pbf.delete(); throw IOException(c.getString(R.string.no_memory)) }
             tries.writeText("${n + 1}")
             val done = AtomicBoolean(false)
             val ticker = thread(name = "progress") { while (!done.get()) { status(ImportStatus.Phase.PROCESS, Engine.importPercent()); try { Thread.sleep(500) } catch (_: InterruptedException) {} } }
@@ -117,13 +142,14 @@ class ImportService : Service() {
                 val old = resume(); val from = old?.second ?: 0L
                 val req = Request.Builder().url(old?.first ?: url).header("User-Agent", "Viaro/${BuildConfig.VERSION_NAME}")
                 if (from > 0) req.header("Range", "bytes=$from-")
-                http.newCall(req.build()).execute().use { r ->
+                http.newCall(req.build()).also { call = it; if (cancelled) it.cancel() }.execute().use { r ->
+                    if (r.code == 404 && from == 0L) throw Gone()
                     if (r.code == 416 || r.code == 404 || r.code == 410) { part.delete(); memo.delete(); throw IOException("file changed on the server") }
                     if (!r.isSuccessful) throw IOException("server answered ${r.code}")
                     val at = if (r.code == 206) from else 0L
                     val body = r.body ?: throw IOException("empty answer"); val total = at + body.contentLength()
                     val link = r.request.url.toString()
-                    if (part.absoluteFile.parentFile!!.usableSpace < (total - at) + total * 3) throw NoSpace(getString(R.string.no_space, total * 4 / 1_000_000_000.0))
+                    if (part.absoluteFile.parentFile!!.usableSpace < (total - at) + total * 3) throw NoSpace(c.getString(R.string.no_space, total * 4 / 1_000_000_000.0))
                     RandomAccessFile(part, "rw").use { out ->
                         out.setLength(at); out.seek(at)
                         val buf = ByteArray(1 shl 17); var pos = at; var last = 0L; var safe = at; val ins = body.byteStream()
@@ -141,36 +167,98 @@ class ImportService : Service() {
                 }
                 if (!part.renameTo(target)) throw IOException("cannot store the download")
                 memo.delete(); return
-            } catch (e: NoSpace) { throw e }
+            } catch (e: NoSpace) { throw e } catch (e: Gone) { throw e }
             catch (e: IOException) {
-                if (++tries > 8) throw e
+                if (cancelled) throw InterruptedException()
+                if (++tries > 8) throw Paused(true)  // no connection for minutes: later again
                 Log.w("viaro", "download: ${e.message}, try $tries")
                 for (i in 0 until (1 shl tries).coerceAtMost(60)) { if (cancelled) throw InterruptedException(); Thread.sleep(1000) }
             }
         }
     }
     private class NoSpace(m: String) : IOException(m)
+    private class Gone : IOException("not on the server any more")
 
     private var lastShown = -1
     @Volatile private var now = ""
     private fun status(phase: ImportStatus.Phase, percent: Int, message: String = now) {
-        ImportStatus.write(this, ImportStatus(phase, percent, message, System.currentTimeMillis()))
+        ImportStatus.write(c, ImportStatus(phase, percent, message, System.currentTimeMillis()))
         val key = phase.ordinal * 1000 + percent
-        if (key != lastShown && phase <= ImportStatus.Phase.PROCESS) { lastShown = key; getSystemService(NotificationManager::class.java).notify(1, notification(percent, phase == ImportStatus.Phase.DOWNLOAD)) }
+        if (key != lastShown && phase <= ImportStatus.Phase.PROCESS) { lastShown = key; run.show(notification(percent, phase == ImportStatus.Phase.DOWNLOAD)) }
     }
-    private fun finish() { stopForeground(STOP_FOREGROUND_REMOVE); stopSelf() }
+    fun notification(percent: Int, downloading: Boolean): Notification {
+        c.getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("import", c.getString(R.string.map_data), NotificationManager.IMPORTANCE_LOW))
+        val open = PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        return Notification.Builder(c, "import").setSmallIcon(android.R.drawable.stat_sys_download).setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
+            .setContentTitle(c.getString(if (downloading) R.string.downloading else R.string.preparing)).setContentText(now).setProgress(100, percent, false).build()
+    }
 
-    private fun notification(percent: Int, downloading: Boolean): Notification {
-        getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("import", getString(R.string.map_data), NotificationManager.IMPORTANCE_LOW))
-        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        return Notification.Builder(this, "import").setSmallIcon(android.R.drawable.stat_sys_download).setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
-            .setContentTitle(getString(if (downloading) R.string.downloading else R.string.preparing)).setContentText(now).setProgress(100, percent, false).build()
+    fun waiting(): Notification { notification(0, true)  // makes the channel
+        return Notification.Builder(c, "import").setSmallIcon(android.R.drawable.stat_sys_download_done).setAutoCancel(true).setContentTitle(c.getString(R.string.paused, ImportQueue(c).all().size)).setContentText(c.getString(R.string.tap_go_on))
+            .setContentIntent(PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)).build() }
+
+    companion object {
+        @Volatile private var me: Importer? = null
+        /** Only for the import process. */
+        fun of(c: Context) = me ?: synchronized(this) { me ?: Importer(c.applicationContext as ViaroApp).also { me = it } }
     }
+}
+
+/**
+ * Lets the work run up to Android 13, and takes the user's cancel. From Android 14 on [ImportJob] does it: such a service may
+ * only work six hours a day there.
+ */
+class ImportService : Service() {
+    private var run: Importer.Run? = null
+    override fun onBind(intent: Intent?): IBinder? = null
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val im = Importer.of(this)
+        if (intent?.action == ACTION_CANCEL) { im.cancel(); if (run == null) stopSelf(); return START_NOT_STICKY }
+        try { if (Build.VERSION.SDK_INT >= 29) startForeground(1, im.notification(0, true), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC) else startForeground(1, im.notification(0, true)) }
+        catch (e: IllegalStateException) { Log.w("viaro", "import service: ${e.message}"); ImportJob.watch(this, true); stopSelf(); return START_NOT_STICKY }
+        if (run == null) { val r = Importer.Run { getSystemService(NotificationManager::class.java).notify(1, it) }; run = r; im.start(r) { Handler(Looper.getMainLooper()).post { finish() } } }
+        return START_REDELIVER_INTENT
+    }
+    override fun onTimeout(startId: Int, fgsType: Int) { run?.let { Importer.of(this).stop(it, Importer.Stop.PAUSE) }; finish() }
+    private fun finish() { run = null; stopForeground(STOP_FOREGROUND_REMOVE); stopSelf() }
 
     companion object {
         const val ACTION_CANCEL = "app.viaro.CANCEL"
-        /** An empty list goes on with what is waiting (after an interruption, or an update from a version without a queue). */
-        fun start(c: Context, l: List<RegionSource>) { val q = ImportQueue(c); l.forEach { q.add(it) }; if (q.all().isEmpty()) q.add(Regions.switzerland(c)); c.startForegroundService(Intent(c, ImportService::class.java)) }
-        fun cancel(c: Context) { c.startForegroundService(Intent(c, ImportService::class.java).setAction(ACTION_CANCEL)) }
+        /** Adds [l] to what is waiting and goes on with it. Starts at once while the app is in view, otherwise within a quarter of an hour. */
+        fun start(c: Context, l: List<RegionSource>) { val q = ImportQueue(c); l.forEach { q.add(it) }; if (q.all().isEmpty()) { ImportStatus.file(c).delete(); return }
+            ImportJob.watch(c, true); if (Build.VERSION.SDK_INT >= 34 && ImportJob.now(c)) return
+            try { c.startForegroundService(Intent(c, ImportService::class.java)) } catch (e: IllegalStateException) { Log.i("viaro", "import later: ${e.message}") } }  // the app has just left the screen: the watch does it
+        fun cancel(c: Context) { c.startService(Intent(c, ImportService::class.java).setAction(ACTION_CANCEL)) }
+    }
+}
+
+/**
+ * NOW: a transfer the user asked for (Android 14 and later). It has no time limit, and Android itself starts it again after a break.
+ * WATCH: looks every quarter of an hour, also after a restart of the phone, whether something is left that nobody works on.
+ */
+class ImportJob : JobService() {
+    private val hosted = HashMap<Int, Importer.Run>()
+    override fun onStartJob(p: JobParameters): Boolean {
+        val im = Importer.of(this); if (p.jobId == WATCH && im.busy) return false
+        if (ImportQueue(this).all().isEmpty()) { watch(this, false); return false }
+        val id = p.jobId; val r: Importer.Run
+        if (id == NOW && Build.VERSION.SDK_INT >= 34) { r = Importer.Run { setNotification(p, 1, it, JOB_END_NOTIFICATION_POLICY_REMOVE) }; setNotification(p, 1, im.notification(0, true), JOB_END_NOTIFICATION_POLICY_REMOVE) } else r = Importer.Run {}
+        hosted[id] = r; im.start(r) { left -> Handler(Looper.getMainLooper()).post { if (hosted[id] === r) { hosted.remove(id); jobFinished(p, left && id == NOW) } } }
+        return true
+    }
+    override fun onStopJob(p: JobParameters): Boolean { hosted.remove(p.jobId)?.let { Importer.of(this).stop(it, Importer.Stop.PAUSE)
+            // The watch only gets some ten minutes, maybe too little for a large map. Opening the app gives it all the time.
+            if (p.jobId == WATCH) getSystemService(NotificationManager::class.java).notify(3, Importer.of(this).waiting()) }; return p.jobId == NOW }
+
+    companion object {
+        @Volatile private var asked = 0L
+        private const val NOW = 1; private const val WATCH = 2
+        private fun jobs(c: Context) = c.getSystemService(JobScheduler::class.java)
+        private fun job(c: Context, id: Int) = JobInfo.Builder(id, ComponentName(c, ImportJob::class.java)).setPersisted(true)
+        fun watch(c: Context, on: Boolean) { val j = jobs(c); if (!on) j.cancel(WATCH) else if (j.getPendingJob(WATCH) == null) j.schedule(job(c, WATCH).setPeriodic(15 * 60_000L).build()) }
+        @androidx.annotation.RequiresApi(34) fun now(c: Context): Boolean { val j = jobs(c); val t = android.os.SystemClock.elapsedRealtime()
+            // Asking again would stop a job that works, or one that is just about to start.
+            if (j.getPendingJob(NOW) != null && (ImportStatus.read(c)?.running == true || asked > 0 && t - asked < 30_000)) return true; asked = t
+            return try { j.schedule(job(c, NOW).setUserInitiated(true).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setEstimatedNetworkBytes(500_000_000L, 0).setBackoffCriteria(30_000L, JobInfo.BACKOFF_POLICY_LINEAR).build()) == JobScheduler.RESULT_SUCCESS } catch (e: Exception) { Log.w("viaro", "import job: ${e.message}"); false } }
     }
 }

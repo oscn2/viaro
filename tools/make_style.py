@@ -87,7 +87,7 @@ add("world_country", "symbol", "place", {"text-color": "@text_soft"} | halo, {"t
 
 style = {"version": 8, "name": "Viaro", "glyphs": "https://map.viaro.invalid/font/{fontstack}/{range}.pbf",
   "light": {"anchor": "map", "intensity": .25, "position": [1.3, 210, 35]},
-  "sources": {"world": {"type": "vector", "tiles": ["https://map.viaro.invalid/world/@stamp/{z}/{x}/{y}"], "minzoom": 0, "maxzoom": 7, "attribution": "Natural Earth"}, "map": {"type": "vector", "tiles": ["https://map.viaro.invalid/tile/@stamp/{z}/{x}/{y}"], "minzoom": 5, "maxzoom": 14, "attribution": "<a href=\"https://www.openstreetmap.org/copyright\">© OpenStreetMap contributors</a>"}}, "layers": L}
+  "sources": {"world": {"type": "vector", "volatile": True, "tiles": ["https://map.viaro.invalid/world/@stamp/{z}/{x}/{y}"], "minzoom": 0, "maxzoom": 7, "attribution": "Natural Earth"}, "map": {"type": "vector", "volatile": True, "tiles": ["https://map.viaro.invalid/tile/@stamp/{z}/{x}/{y}"], "minzoom": 5, "maxzoom": 14, "attribution": "<a href=\"https://www.openstreetmap.org/copyright\">© OpenStreetMap contributors</a>"}}, "layers": L}
 out = pathlib.Path(__file__).resolve().parent.parent / "android/app/src/main/assets/style.json"
 out.write_text(json.dumps(style, ensure_ascii=False, separators=(",", ":")))
 import re; print(sorted(set(re.findall(r"@[a-z_]+", out.read_text()))))

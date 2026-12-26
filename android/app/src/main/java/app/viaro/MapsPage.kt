@@ -206,11 +206,12 @@ data class Wish(val lat: Double, val lon: Double)
 
 /** What is being downloaded or prepared, or why it stopped. */
 @Composable fun ImportProgress(s: ImportStatus?, waiting: List<RegionSource>, modifier: Modifier = Modifier, onRetry: () -> Unit) {
-    val c = LocalContext.current; val first = waiting.firstOrNull()?.name ?: ""
+    val c = LocalContext.current
     if (s?.running == true) Column(modifier) { Text((if (s.message.isEmpty()) "" else s.message + " · ") + stringResource(if (s.phase == ImportStatus.Phase.DOWNLOAD) R.string.downloading else R.string.preparing) + "  ${s.percent} %"); LinearProgressIndicator({ s.percent / 100f }, Modifier.fillMaxWidth().padding(vertical = 6.dp))
         if (waiting.size > 1) Text(stringResource(R.string.waiting, waiting.size - 1, waiting[1].name), style = MaterialTheme.typography.bodySmall)
         TextButton({ ImportService.cancel(c) }) { Text(stringResource(R.string.cancel)) } }
-    else if (s?.phase == ImportStatus.Phase.FAILED && waiting.isNotEmpty()) Column(modifier) { Text(first + ": " + stringResource(R.string.failed, s.message)); Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Button(onRetry) { Text(stringResource(R.string.retry)) }; TextButton({ ImportService.cancel(c) }) { Text(stringResource(R.string.cancel)) } } }
+    else if (s?.paused == true && waiting.isNotEmpty()) Column(modifier) { Text(stringResource(R.string.paused, waiting.size)); Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Button(onRetry) { Text(stringResource(R.string.go_on)) }; TextButton({ ImportService.cancel(c) }) { Text(stringResource(R.string.cancel)) } } }
+    else if (s?.phase == ImportStatus.Phase.FAILED && waiting.isNotEmpty()) Column(modifier) { Text(stringResource(R.string.failed, s.message)); Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Button(onRetry) { Text(stringResource(R.string.retry)) }; TextButton({ ImportService.cancel(c) }) { Text(stringResource(R.string.cancel)) } } }
 }
 
 /** Preparing a map takes memory of about half the size of the raw data (measured: Switzerland 0.4 GB, the Alps 1.2 GB); Android stops an app that takes too much of the phone. */

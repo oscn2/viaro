@@ -90,7 +90,7 @@ class MainActivity : ComponentActivity() {
         val road by session.road.collectAsStateWithLifecycle(); val message by session.message.collectAsStateWithLifecycle(); val following by session.follow.collectAsStateWithLifecycle(); val busy by session.rerouting.collectAsStateWithLifecycle(); val marks by app.bookmarks.all.collectAsStateWithLifecycle()
         var status by remember { mutableStateOf<ImportStatus?>(null) }
         var checked by remember { mutableStateOf(false) }; var interrupted by remember { mutableStateOf(false) }
-        var drawn by remember { mutableStateOf(false) }
+        var drawn by remember { mutableStateOf(false) }; var shown by remember { mutableStateOf(maps) }
         var page by rememberSaveable { mutableStateOf("") }  // "", search, settings, along
         val driver = remember { MapDriver(this, session) { app.locator.fix.value } }
         val lifecycle = LocalLifecycleOwner.current.lifecycle; val scope = rememberCoroutineScope()
@@ -99,7 +99,7 @@ class MainActivity : ComponentActivity() {
                 while (true) {
                     status = withContext(Dispatchers.IO) { if (!app.health.safeMode) app.regions.refresh(); ImportStatus.read(this@MainActivity) }
                     // "running" also depends on the clock, so it has to be asked again each time even if the file did not change
-                    interrupted = status?.let { !it.running && it.phase <= ImportStatus.Phase.PROCESS } == true
+                    interrupted = status?.paused == true
                     checked = true; delay(if (status?.running == true) 600 else 2000)
                 }
             }
@@ -122,6 +122,9 @@ class MainActivity : ComponentActivity() {
             driver.setPins(when (val m = mode) { is Mode.Show -> listOf(m.place); is Mode.Calculating -> m.targets; is Mode.Preview -> m.trip.targets; is Mode.Driving -> m.trip.targets; else -> emptyList() })
             (mode as? Mode.Show)?.place?.let { delay(60); driver.goTo(it.lat, it.lon, (driver.map?.cameraPosition?.zoom ?: 15.0).coerceIn(14.5, 17.5)) }
         }
+        // Drawing everything anew empties the map for a moment: only when a new or deleted map can be seen.
+        LaunchedEffect(maps) { if (!drawn) shown = maps else { val new = maps.filter { it !in shown }; val less = shown.any { o -> maps.none { it.source.id == o.source.id } }
+            while (shown != maps) { if (less || driver.sees { la, lo -> new.any { Engine.detailed(it.handle, la, lo) } }) shown = maps else delay(700) } } }
         val driving = mode is Mode.Driving
         LaunchedEffect(driving, drawn) { driver.setCalm(driving); driver.map?.uiSettings?.isCompassEnabled = !driving }
         LaunchedEffect(driving) {
@@ -137,7 +140,7 @@ class MainActivity : ComponentActivity() {
         val den = LocalDensity.current; val side = with(den) { if (wide) 390.dp.toPx().toDouble() else 0.0 }
         SideEffect { driver.padding = if (wide) doubleArrayOf(if (topH + bottomH > 0) side else 0.0, 0.0, 0.0, 0.0) else doubleArrayOf(0.0, topH.toDouble(), 0.0, bottomH.toDouble()) }
         Box(Modifier.fillMaxSize().pointerInput(Unit) { awaitPointerEventScope { while (true) { val e = awaitPointerEvent(PointerEventPass.Initial); driver.touched(); if (e.type == PointerEventType.Press) session.stopCountdown(); if (locked()) unlock(); } } }) {
-            MapScreen(if (app.health.safeMode) 0L else if (!looked) null else maps.fold(1L) { a, m -> a * 31 + m.stamp }, driver, Modifier.fillMaxSize(), onTap = { p ->
+            MapScreen(if (app.health.safeMode) 0L else if (!looked) null else shown.fold(1L) { a, m -> a * 31 + m.stamp }, driver, Modifier.fillMaxSize(), onTap = { p ->
                 session.stopCountdown()
                 val m = session.mode.value; if (m is Mode.Browse || m is Mode.Show) scope.launch { val z = driver.map?.cameraPosition?.zoom ?: 15.0; val reach = 24 * 40_075_000 * Math.cos(Math.toRadians(p.latitude)) / 512 / Math.pow(2.0, z)
                     val mark = marks.firstOrNull { metresBetween(it.place.lat, it.place.lon, p.latitude, p.longitude) < reach * 1.6 }?.place
@@ -175,7 +178,7 @@ class MainActivity : ComponentActivity() {
                     is Mode.Preview -> PreviewPanel(app, m, Modifier.fillMaxWidth())
                     is Mode.Calculating -> Panel { Text(stringResource(R.string.calculating)); LinearProgressIndicator(Modifier.fillMaxWidth()) }
                     is Mode.Show -> PlacePanel(app, m.place, Modifier.fillMaxWidth())
-                    Mode.Browse -> if (checked && looked && (maps.none { it.routable } || status?.running == true || status?.phase == ImportStatus.Phase.FAILED)) DataPanel(status, maps.any { it.routable }, maps.isNotEmpty()) { page = "maps" }
+                    Mode.Browse -> if (checked && looked && (maps.none { it.routable } || status?.running == true || interrupted || status?.phase == ImportStatus.Phase.FAILED)) DataPanel(status, maps.any { it.routable }, maps.isNotEmpty()) { page = "maps" }
                 }
             }
             val missing by session.missing.collectAsStateWithLifecycle(); missing?.let { w -> AskWay(app, w, { session.missing.value = null }) { session.missing.value = null; download(it) } }

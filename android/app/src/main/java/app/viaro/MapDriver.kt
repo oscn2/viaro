@@ -175,6 +175,9 @@ class MapDriver(private val c: Context, private val session: Session, private va
         try { val cam = m.getCameraForLatLngBounds(LatLngBounds.from(b, y, a, x), intArrayOf(p[0].toInt() + e, p[1].toInt() + e, p[2].toInt() + e, p[3].toInt() + e), 0.0, 0.0) ?: return
             m.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(cam).padding(0.0, 0.0, 0.0, 0.0).build()), 700) } catch (e2: Exception) { android.util.Log.w("viaro", "bounds: ${e2.message}") }
     }
+    /** Is there a place in view, or just outside, for which [at] holds? */
+    fun sees(at: (Double, Double) -> Boolean): Boolean { val b = try { map?.projection?.visibleRegion?.latLngBounds } catch (_: Exception) { null } ?: return true; val h = b.latitudeSpan; val w = b.longitudeSpan
+        for (i in -2..10) for (k in -2..10) if (at((b.latitudeSouth + h * i / 8).coerceIn(-85.0, 85.0), (b.longitudeWest + w * k / 8).coerceIn(-180.0, 180.0))) return true; return false }
     fun goTo(la: Double, lo: Double, z: Double) { session.follow.value = false; map?.let { it.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(it.cameraPosition).target(LatLng(la, lo)).zoom(z).padding(padding[0], padding[1], padding[2], padding[3]).build()), 700) } }
 
     companion object {

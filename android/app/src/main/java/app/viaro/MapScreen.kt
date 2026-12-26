@@ -48,6 +48,9 @@ fun MapScreen(stamp: Long?, driver: MapDriver, modifier: Modifier = Modifier, on
     val view = remember {
         MapView(context, MapLibreMapOptions.createFromAttributes(context).camera(memory.load()).logoEnabled(false).maxPitchPreference(60.0)).apply {
             onCreate(null as Bundle?)
+            // Says in the log when the map took long to fill.
+            var since = 0L; addOnCameraDidChangeListener { since = android.os.SystemClock.elapsedRealtime() }
+            addOnDidFinishRenderingMapListener { full -> if (full && since > 0) { val ms = android.os.SystemClock.elapsedRealtime() - since; since = 0; if (ms > 0) Log.i("viaro", "map complete after $ms ms") } }
             getMapAsync { m -> map = m; driver.attach(m, this); m.addOnMapClickListener { onTap(it); true }; m.addOnMapLongClickListener { onHold(it); true } }
         }
     }

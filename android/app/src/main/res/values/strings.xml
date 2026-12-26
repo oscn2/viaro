@@ -191,4 +191,7 @@
     <string name="too_big">This region (%1$s) is too large for this phone. Please choose a smaller one.</string>
     <string name="space_short">Not enough space: about %1$s are needed while preparing, %2$s are missing.</string>
     <string name="way_after">Then choose the destination again. Way looked up at openstreetmap.de, with rounded positions.</string>
+    <string name="paused">Paused. Goes on by itself. Maps still to go: %1$d</string>
+    <string name="go_on">Go on now</string>
+    <string name="tap_go_on">Tap to go on now</string>
 </resources>
