@@ -1,0 +1,313 @@
+#include "guide.h"
+#include "geom.h"
+#include <algorithm>
+#include <cmath>
+namespace viaro {
+using SV = std::string_view;
+char const* const kTurnNames[] = {"straight", "slight_left", "left", "sharp_left", "slight_right", "right", "sharp_right", "uturn", "keep_left", "keep_right", "exit_left", "exit_right", "merge", "roundabout", "ferry", "car_train", "arrive"};
+
+std::vector<Lane> parseLanes(SV s) {
+  std::vector<Lane> v; if (s.empty()) return v;
+  static constexpr std::pair<SV, uint16_t> names[] = {{"left", ALeft}, {"slight_left", ASlightLeft}, {"sharp_left", ASharpLeft}, {"through", AThrough}, {"right", ARight}, {"slight_right", ASlightRight}, {"sharp_right", ASharpRight}, {"reverse", AReverse}, {"merge_to_left", AMergeLeft}, {"merge_to_right", AMergeRight}};
+  Lane l; std::string w; auto word = [&] { for (auto& n : names) if (n.first == w) l.arrows |= n.second; w.clear(); };
+  for (char c : s) { if (c == '|') { word(); v.push_back(l); l = {}; } else if (c == ';') word(); else if (c != ' ') w += c; }
+  word(); v.push_back(l); if (v.size() > 9) v.clear(); return v;
+}
+
+namespace {
+int angle(Roads const& r, Half a, Half b) { return int8_t(uint8_t(r.leaving(b) - r.arriving(a))) * 45 / 32; }  // > 0 right
+bool drivable(Roads const& r, Half h) { auto const& a = r.attr(h); return r.open(h) && !(a.flags & Restricted) && a.cls <= Service; }
+bool fast(uint8_t c) { return c <= TrunkLink; }
+
+class Builder {
+public:
+  Builder(Roads const& r, RouteResult const& q, Guide& g) : r(r), p(q.parts), g(g) {}
+  void run(std::vector<double> const& start) {
+    for (size_t i = 1; i < p.size(); ++i) { step(i, start[i]); }
+    for (size_t i = 0; i + 1 < g.turns.size();) {  // two bends of one junction are one instruction
+      auto &a = g.turns[i], &b = g.turns[i + 1]; double gap = b.at - a.at; bool const plain = simple(a.turn) && simple(b.turn);
+      if (plain && gap < 28 && a.angle * b.angle > 0) { a.angle += b.angle; a.turn = std::abs(a.angle) > 160 ? Turn::UTurn : byAngle(a.angle); a.name = b.name; a.ref = b.ref; a.sign = b.sign; g.turns.erase(g.turns.begin() + long(i) + 1); }
+      else if (plain && gap < 16 && std::abs(a.angle + b.angle) < 35) g.turns.erase(g.turns.begin() + long(i), g.turns.begin() + long(i) + 2);
+      else ++i;
+    }
+  }
+private:
+  Roads const& r; std::vector<RoutePart> const& p; Guide& g;
+  static bool simple(Turn t) { return t <= Turn::UTurn; }
+  static Turn byAngle(int d) {
+    int a = std::abs(d); if (a > 165) return Turn::UTurn; if (a < 25) return Turn::Straight;
+    if (d > 0) return a < 50 ? Turn::SlightRight : a < 125 ? Turn::Right : Turn::SharpRight;
+    return a < 50 ? Turn::SlightLeft : a < 125 ? Turn::Left : Turn::SharpLeft;
+  }
+  std::string text(uint32_t o) const { return std::string(r.str(o)); }
+
+  // What the sign above this road says: the first destination on it before the next fork.
+  Sign signOf(Half h) const {
+    Sign s; double walked = 0; auto const& first = r.attr(h); s.motorway = first.cls <= MotorwayLink;
+    for (int n = 0; n < 40 && walked < 1500; ++n) {
+      auto const& a = r.attr(h); int d = h & 1;
+      if (s.to.empty()) { s.to = text(a.dest[d]); if (s.to.empty() && a.destLanes[d]) { SV l = r.str(a.destLanes[d]); for (char c : l) s.to += c == '|' ? ';' : c; } }
+      if (s.ref.empty()) s.ref = text(a.destRef[d]);
+      if (a.cls <= MotorwayLink) s.motorway = s.motorway || a.cls == Motorway;
+      if (!s.to.empty() || (!isLink(a.cls) && n)) break;
+      walked += r.length(h); Half nxt = 0; int c = 0; for (Half o : r.out(r.head(h))) if (o != (h ^ 1) && drivable(r, o)) { nxt = o; ++c; }
+      if (c != 1) break; h = nxt;
+    }
+    if (s.ref.empty() && first.ref) s.ref = text(first.ref);
+    // "a;b;a" -> "a;b"
+    std::string out; std::vector<std::string> seen; size_t b = 0;
+    while (b <= s.to.size()) { size_t e = std::min(s.to.find(';', b), s.to.size()); std::string x = s.to.substr(b, e - b); while (!x.empty() && x[0] == ' ') x.erase(0, 1); if (!x.empty() && std::find(seen.begin(), seen.end(), x) == seen.end()) { out += (out.empty() ? "" : ";") + x; seen.push_back(x); } b = e + 1; }
+    s.to = out; return s;
+  }
+  void describe(Maneuver& m, Half b) const { auto const& a = r.attr(b); m.name = text(a.name); m.ref = text(a.ref); }
+
+  static uint16_t wanted(Turn t) {
+    switch (t) {
+      case Turn::Straight: return AThrough; case Turn::SlightLeft: case Turn::KeepLeft: case Turn::ExitLeft: return ASlightLeft | ALeft; case Turn::Left: return ALeft | ASlightLeft;
+      case Turn::SharpLeft: return ASharpLeft | ALeft; case Turn::SlightRight: case Turn::KeepRight: case Turn::ExitRight: return ASlightRight | ARight; case Turn::Right: return ARight | ASlightRight;
+      case Turn::SharpRight: return ASharpRight | ARight; case Turn::UTurn: return AReverse | ALeft; default: return 0;
+    }
+  }
+  static bool mark(std::vector<Lane>& l, Turn t) {
+    uint16_t w = wanted(t); bool any = false, all = true;
+    for (auto& x : l) { uint16_t a = x.arrows ? x.arrows : uint16_t(AThrough); x.use = a & w; any |= x.use; all &= x.use; }
+    if (!any && (t == Turn::KeepLeft || t == Turn::KeepRight || t == Turn::SlightLeft || t == Turn::SlightRight)) for (auto& x : l) { x.use = !x.arrows || (x.arrows & AThrough); any |= x.use; all &= x.use; }
+    return any && !(all && l.size() == 1);
+  }
+  // Lanes on the road before junction i, and where they begin to differ (the start of an exit lane).
+  void lanes(size_t i, double at, Turn t, std::vector<Lane>& out, double* laneStart, bool* guessed, Half other) const {
+    Half a = p[i - 1].half; auto const& x = r.attr(a); out = parseLanes(r.str(x.turn[a & 1]));
+    if (!out.empty() && mark(out, t)) {
+      if (laneStart) {
+        uint16_t const w = wanted(t); double s = at;
+        for (size_t k = i; k-- > 0 && at - s < 2500;) {
+          auto l = parseLanes(r.str(r.attr(p[k].half).turn[p[k].half & 1])); bool own = false, through = false;
+          for (auto& z : l) { own |= (z.arrows & w) != 0; through |= !(z.arrows & w); }
+          if (!own || !through) break;
+          s -= r.length(p[k].half) * (p[k].to - p[k].from);
+        }
+        *laneStart = s;
+      }
+      return;
+    }
+    out.clear(); if (!fast(x.cls) || !other) return;
+    // Nothing tagged: work it out from the number of lanes before and after a motorway fork.
+    int n = x.lanes[a & 1]; Half b = p[i].half; int nb = std::max<int>(1, r.attr(b).lanes[b & 1]), no = std::max<int>(1, r.attr(other).lanes[other & 1]); if (n < 2 || n > 8) return;
+    bool const right = angle(r, a, b) > angle(r, a, other); if (nb + no < n) return; int own = nb, share = nb + no - n;  // share: lanes leading both ways
+    if (no >= n && isLink(r.attr(b).cls)) own = 1; if (nb >= n && isLink(r.attr(other).cls)) own = n;
+    own = std::min(own, n); out.resize(size_t(n));
+    for (int k = 0; k < n; ++k) {
+      bool mine = right ? k >= n - own : k < own; bool both = share > 0 && (right ? k == n - own : k == own - 1); if (nb >= n) both = right ? k == 0 : k == n - 1;
+      uint16_t me = isLink(r.attr(b).cls) || !isLink(r.attr(other).cls) ? uint16_t(right ? ASlightRight : ASlightLeft) : uint16_t(AThrough), oth = isLink(r.attr(other).cls) || !isLink(r.attr(b).cls) ? uint16_t(right ? ASlightLeft : ASlightRight) : uint16_t(AThrough);
+      out[size_t(k)] = {uint16_t((mine ? me : 0) | (!mine || both ? oth : 0)), mine};
+    }
+    *guessed = true;
+  }
+
+  void step(size_t i, double at) {
+    Half const a = p[i - 1].half, b = p[i].half; uint32_t const v = r.head(a); if (v != r.tail(b)) return;  // a stop on the way
+    auto const &x = r.attr(a), &y = r.attr(b); int const d = angle(r, a, b);
+    if ((a ^ b) == 1) { Maneuver m{Turn::UTurn, at, at}; m.angle = 180; describe(m, b); g.turns.push_back(m); return; }
+    if ((y.cls == Ferry || y.cls == CarTrain) && x.cls != y.cls) { Maneuver m{y.cls == Ferry ? Turn::Ferry : Turn::CarTrain, at, at}; describe(m, b); g.turns.push_back(m); return; }
+    if (y.flags & Roundabout) { if (!(x.flags & Roundabout)) roundabout(i, at); return; }
+    if (x.flags & Roundabout) return;
+    // The other ways one could take here.
+    std::vector<Half> alt; bool const small = y.cls >= Service || (y.flags & Restricted);
+    for (Half o : r.out(v)) if (o != b && o != (a ^ 1) && r.open(o) && (drivable(r, o) || (small && !r.banned(a, o)))) alt.push_back(o);
+    if (fast(x.cls)) { fork(i, at, alt); return; }
+    if (fast(y.cls) && !isLink(x.cls) && alt.empty()) return;
+    Maneuver m{byAngle(d), at, at}; m.angle = d; describe(m, b);
+    if (isLink(y.cls) && !isLink(x.cls)) {  // slip road: what counts is the direction after it
+      double len = 0; size_t k = i; while (k + 1 < p.size() && isLink(r.attr(p[k].half).cls)) len += r.length(p[k++].half);
+      auto const& end = r.attr(p[k].half);
+      if (fast(end.cls) || end.cls == MotorwayLink || y.cls <= TrunkLink) m.sign = signOf(b);
+      else if (len < 260) { int t = int8_t(uint8_t(r.leaving(p[k].half) - r.arriving(a))) * 45 / 32; if (d * t > 0 || std::abs(t) < 25) { if (std::abs(t) > std::abs(d)) { m.angle = t; m.turn = byAngle(t); } } describe(m, p[k].half); }
+      if (m.sign.to.empty()) m.sign = signOf(b);
+      if (m.turn == Turn::Straight && !alt.empty()) m.turn = d >= 0 ? Turn::SlightRight : Turn::SlightLeft;
+    } else if (isLink(x.cls) && !isLink(y.cls) && std::abs(d) < 50) {
+      bool cross = false; for (Half o : alt) cross |= std::abs(angle(r, a, o)) > 60; if (!cross || std::abs(d) < 25) return;  // end of a slip road
+    } else {
+      int const ad = std::abs(d); bool rival = false, straighter = false; int nearest = 180;
+      for (Half o : alt) { int q = angle(r, a, o), aq = std::abs(q); nearest = std::min(nearest, aq); auto c = r.attr(o).cls; rival |= aq < 45 && std::abs(q - d) < 55 && c <= y.cls + 1; straighter |= aq + 12 < ad && c <= y.cls + 3; }
+      bool const same = (y.name && y.name == x.name) || (y.ref && y.ref == x.ref) || (y.cls == x.cls && !y.name && !x.name);
+      if (ad < 30) {
+        if (!(rival && (!same || straighter))) { hint(i, at, alt); return; }
+        bool right = true; for (Half o : alt) if (int q = angle(r, a, o); std::abs(q) < 45 && q > d) right = false;
+        m.turn = right ? Turn::KeepRight : Turn::KeepLeft;
+      } else if (alt.empty() || (same && !straighter && ad < 65 && !(rival && nearest < ad))) return;
+      if (y.destRef[b & 1] || y.dest[b & 1]) m.sign = signOf(b);
+    }
+    lanes(i, at, m.turn, m.lanes, nullptr, &m.lanesGuessed, 0); g.turns.push_back(m);
+  }
+
+  void fork(size_t i, double at, std::vector<Half> const& alt) {
+    Half const a = p[i - 1].half, b = p[i].half; auto const &x = r.attr(a), &y = r.attr(b); int const d = angle(r, a, b);
+    if (isLink(x.cls) && y.cls <= Trunk && !isLink(y.cls)) { Maneuver m{Turn::Merge, at, at}; m.angle = d; describe(m, b); m.sign = signOf(b); g.turns.push_back(m); return; }
+    if (alt.empty()) return;
+    Half other = alt[0]; for (Half o : alt) if (r.attr(o).cls < r.attr(other).cls) other = o;
+    int const od = angle(r, a, other); auto const& o = r.attr(other);
+    bool const crossing = !fast(y.cls) && (std::abs(d) > 40 || std::abs(od) > 60);
+    if (crossing || (!fast(y.cls) && !fast(o.cls))) {  // the ramp meets an ordinary road
+      Maneuver m{byAngle(d), at, at}; m.angle = d; describe(m, b); if (m.turn == Turn::Straight && std::abs(od) > 35) { hint(i, at, alt); return; } if (m.turn == Turn::Straight) m.turn = d > od ? Turn::KeepRight : Turn::KeepLeft;
+      m.sign = signOf(b); lanes(i, at, m.turn, m.lanes, nullptr, &m.lanesGuessed, 0); g.turns.push_back(m); return;
+    }
+    if (isLink(o.cls) && !isLink(y.cls) && !isLink(x.cls)) { hint(i, at, alt); return; }  // stay on the motorway
+    if (o.cls >= Service || (std::abs(od) > 70 && std::abs(d) < 30)) return;
+    bool const right = d > od || (d == od && isLink(y.cls)); bool leaves = isLink(y.cls) && !isLink(x.cls);
+    if (leaves) { size_t k = i; while (k + 1 < p.size() && fast(r.attr(p[k].half).cls) && isLink(r.attr(p[k].half).cls)) ++k; leaves = !(r.attr(p[k].half).cls == Motorway || r.attr(p[k].half).cls == Trunk); }
+    Maneuver m{leaves ? (right ? Turn::ExitRight : Turn::ExitLeft) : (right ? Turn::KeepRight : Turn::KeepLeft), at, at}; m.angle = d; describe(m, b); m.sign = signOf(b); m.other = signOf(other);
+    if (uint32_t info = r.nodes[r.head(a)].info & 0x7fffffff) { std::string s = text(info); size_t c = s.find('\x1f'); m.exitRef = s.substr(0, c); if (c != std::string::npos) m.exitName = s.substr(c + 1); }
+    lanes(i, at, m.turn, m.lanes, isLink(x.cls) ? nullptr : &m.laneStart, &m.lanesGuessed, other); g.turns.push_back(m);
+  }
+
+  void hint(size_t i, double at, std::vector<Half> const& alt) {
+    LaneHint h{at, {}, {}, {}, {}, {}}; bool guess = false; Half other = 0; for (Half o : alt) if (fast(r.attr(o).cls)) other = o;
+    lanes(i, at, Turn::Straight, h.lanes, nullptr, &guess, other); if (h.lanes.size() < 2) return;
+    bool all = true; for (auto const& l : h.lanes) all &= l.use; if (all && !other) return;
+    if (other) { h.through = signOf(p[i].half); h.exit = signOf(other); if (uint32_t n = r.nodes[r.head(p[i - 1].half)].info & 0x7fffffff) { std::string s = text(n); size_t c = s.find('\x1f'); h.exitRef = s.substr(0, c); if (c != std::string::npos) h.exitName = s.substr(c + 1); } }
+    g.hints.push_back(std::move(h));
+  }
+
+  void roundabout(size_t i, double at) {
+    Maneuver m{Turn::Roundabout, at, at}; size_t k = i; int n = 0; Half const in = p[i - 1].half;
+    for (; k < p.size() && (r.attr(p[k].half).flags & Roundabout); ++k) {
+      for (Half o : r.out(r.head(p[k].half))) if (!(r.attr(o).flags & Roundabout) && o != (p[k].half ^ 1) && r.open(o) && ((k + 1 < p.size() && o == p[k + 1].half) || (drivable(r, o) && r.attr(o).cls <= Service))) { ++n; break; }
+    }
+    m.exit = std::max(1, n); if (k < p.size()) { describe(m, p[k].half); m.angle = int8_t(uint8_t(r.leaving(p[k].half) - r.arriving(in))) * 45 / 32; m.sign = signOf(p[k].half); if (m.sign.to.empty()) m.sign = {}; }
+    m.lanes = parseLanes(r.str(r.attr(in).turn[in & 1])); if (!m.lanes.empty() && !mark(m.lanes, byAngle(m.angle))) m.lanes.clear();
+    g.turns.push_back(m);
+  }
+};
+void quote(std::string& o, SV s) {
+  o += '"';
+  for (char c : s) { if (c == '"' || c == '\\') { o += '\\'; o += c; } else if (uint8_t(c) < 0x20) o += ' '; else o += c; }
+  o += '"';
+}
+std::string num(double v) { char b[32]; std::snprintf(b, sizeof b, "%.1f", v); return b; }
+void lanesJson(std::string& o, std::vector<Lane> const& l) { o += '['; for (size_t i = 0; i < l.size(); ++i) { if (i) o += ','; o += std::to_string(l[i].use ? int(l[i].arrows) + 4096 : int(l[i].arrows)); } o += ']'; }
+void signJson(std::string& o, char const* k, Sign const& s) { if (s.to.empty() && s.ref.empty()) return; o += ",\""; o += k; o += "\":{\"to\":"; quote(o, s.to); o += ",\"ref\":"; quote(o, s.ref); o += s.motorway ? ",\"mw\":1}" : ",\"mw\":0}"; }
+}  // namespace
+
+Guide::Guide(Roads const& r, RouteResult const& q, std::vector<double> const& st) : stops(st) {
+  std::vector<double> start; double at = 0, t = 0; std::vector<Pt> s;
+  for (auto const& p : q.parts) {
+    start.push_back(at); double const len = r.length(p.half) * (p.to - p.from); s.clear(); r.shape(p.half, s);
+    if (p.from > 0 || p.to < 1) {  // first and last road are driven only in part
+      double full = 0; for (size_t i = 1; i < s.size(); ++i) full += std::hypot(double(s[i].x) - s[i - 1].x, double(s[i].y) - s[i - 1].y);
+      std::vector<Pt> c; double a = full * p.from, b = full * p.to, w = 0;
+      for (size_t i = 1; i < s.size(); ++i) { double l = std::hypot(double(s[i].x) - s[i - 1].x, double(s[i].y) - s[i - 1].y); auto pos = [&](double x) { double k = l > 0 ? (x - w) / l : 0; return Pt{int32_t(std::lround(s[i - 1].x + k * (double(s[i].x) - s[i - 1].x))), int32_t(std::lround(s[i - 1].y + k * (double(s[i].y) - s[i - 1].y)))}; };
+        if (c.empty() && w + l >= a) c.push_back(pos(a)); if (!c.empty() && w + l >= b) { c.push_back(pos(b)); break; } if (!c.empty()) c.push_back(s[i]); w += l; }
+      if (c.size() >= 2) s = c;
+    }
+    double full = 0; for (size_t i = 1; i < s.size(); ++i) full += std::hypot(double(s[i].x) - s[i - 1].x, double(s[i].y) - s[i - 1].y);
+    double w = 0; auto const& a = r.attr(p.half); Stretch z{at, a.cls, a.speed[p.half & 1], a.flags, a.name, a.ref};
+    if (stretches.empty() || std::tie(stretches.back().cls, stretches.back().limit, stretches.back().flags, stretches.back().name, stretches.back().ref) != std::tie(z.cls, z.limit, z.flags, z.name, z.ref)) stretches.push_back(z);
+    for (size_t i = pts.empty() ? 0 : 1; i < s.size(); ++i) { if (i) w += std::hypot(double(s[i].x) - s[i - 1].x, double(s[i].y) - s[i - 1].y); double k = full > 0 ? w / full : 1; pts.push_back(s[i]); dist.push_back(at + len * k); time.push_back(t + p.seconds * k); }
+    at += len; t += p.seconds;
+  }
+  Builder(r, q, *this).run(start);
+  for (double x : stops) { Maneuver m{Turn::Arrive, x, x}; turns.push_back(m); }
+  if (stops.empty() || stops.back() < at - 1) { turns.push_back({Turn::Arrive, at, at}); stops.push_back(at); }
+  std::stable_sort(turns.begin(), turns.end(), [](auto& a, auto& b) { return a.at < b.at; });
+}
+Stretch const& Guide::stretch(double at) const { auto i = std::upper_bound(stretches.begin(), stretches.end(), at, [](double v, Stretch const& s) { return v < s.from; }); return i == stretches.begin() ? stretches.front() : *(i - 1); }
+Pt Guide::pointAt(double at, double* br) const {
+  size_t i = size_t(std::lower_bound(dist.begin(), dist.end(), at) - dist.begin()); i = std::clamp<size_t>(i, 1, dist.size() - 1); while (i + 1 < dist.size() && pts[i] == pts[i - 1]) ++i;
+  double l = dist[i] - dist[i - 1], k = l > 0 ? std::clamp((at - dist[i - 1]) / l, 0.0, 1.0) : 0, dx = double(pts[i].x) - pts[i - 1].x, dy = double(pts[i].y) - pts[i - 1].y;
+  if (br) { *br = std::atan2(dx, -dy) * 57.29578; if (*br < 0) *br += 360; }
+  return {int32_t(std::lround(pts[i - 1].x + dx * k)), int32_t(std::lround(pts[i - 1].y + dy * k))};
+}
+double Guide::timeAt(double at) const { size_t i = size_t(std::lower_bound(dist.begin(), dist.end(), at) - dist.begin()); i = std::clamp<size_t>(i, 1, dist.size() - 1); double l = dist[i] - dist[i - 1], k = l > 0 ? std::clamp((at - dist[i - 1]) / l, 0.0, 1.0) : 1; return time[i - 1] + (time[i] - time[i - 1]) * k; }
+std::string Guide::json(Roads const&) const {
+  std::string o = "{\"m\":" + num(metres()) + ",\"s\":" + num(seconds()) + ",\"turns\":["; bool f = true;
+  for (auto const& m : turns) {
+    if (!f) o += ',';
+    f = false; o += "{\"t\":\""; o += kTurnNames[size_t(m.turn)]; o += "\",\"at\":" + num(m.at) + ",\"lane\":" + num(m.laneStart) + ",\"exit\":" + std::to_string(m.exit) + ",\"angle\":" + std::to_string(m.angle) + ",\"name\":"; quote(o, m.name); o += ",\"ref\":"; quote(o, m.ref);
+    o += ",\"nr\":"; quote(o, m.exitRef); o += ",\"junction\":"; quote(o, m.exitName); o += ",\"lanes\":"; lanesJson(o, m.lanes); signJson(o, "sign", m.sign); signJson(o, "other", m.other); o += '}';
+  }
+  o += "],\"hints\":["; f = true;
+  for (auto const& h : hints) { if (!f) o += ','; f = false; o += "{\"at\":" + num(h.at) + ",\"nr\":"; quote(o, h.exitRef); o += ",\"junction\":"; quote(o, h.exitName); o += ",\"lanes\":"; lanesJson(o, h.lanes); signJson(o, "sign", h.through); signJson(o, "other", h.exit); o += '}'; }
+  return o + "]}";
+}
+
+// ---- following the position ----
+Navigator::Hit Navigator::nearest(Pt p, double from, double to, double bearing) const {
+  auto const& D = m_g.dist; size_t i = size_t(std::upper_bound(D.begin(), D.end(), std::max(0.0, from)) - D.begin()); i = std::max<size_t>(i, 1); Hit best{0, 1e18, 0}; double bestScore = 1e18; double const mpu = metresPerUnit(p.y);
+  for (; i < D.size() && D[i - 1] <= to; ++i) {
+    double ax = m_g.pts[i - 1].x, ay = m_g.pts[i - 1].y, dx = m_g.pts[i].x - ax, dy = m_g.pts[i].y - ay, l = dx * dx + dy * dy, t = l > 0 ? std::clamp(((p.x - ax) * dx + (p.y - ay) * dy) / l, 0.0, 1.0) : 0;
+    double d = std::hypot(p.x - ax - t * dx, p.y - ay - t * dy) * mpu, at = D[i - 1] + (D[i] - D[i - 1]) * t, h = 0;
+    if (bearing >= 0 && l > 0) h = std::abs(std::remainder(std::atan2(dx, -dy) * 57.29578 - bearing, 360));
+    double score = d + h * .25 + std::abs(at - m_since) * .02; if (score < bestScore) { bestScore = score; best = {at, d, h}; }
+  }
+  return best;
+}
+// Usual speed at this place, m/s.
+double Navigator::expected(double at) const { double a = std::max(0.0, at - 60), b = std::min(m_g.metres(), at + 60), t = m_g.timeAt(b) - m_g.timeAt(a); return t > .1 ? std::clamp((b - a) / t, 3.0, 45.0) : 14; }
+State Navigator::update(Fix const& f) {
+  Pt p = project(f.lat, f.lon); double const dt = m_time < 0 ? 1 : std::clamp(f.time - m_time, 0.0, 30.0); double const acc = std::clamp(f.accuracy, 0.0, 100.0);
+  double v = f.speed; if (v < 0 && m_fixTime >= 0 && f.time - m_fixTime > .5 && f.time - m_fixTime < 5) v = std::hypot(double(p.x) - m_last.x, double(p.y) - m_last.y) * metresPerUnit(p.y) / (f.time - m_fixTime);
+  if (v < 0 || v > 90) v = m_speed;
+  double const br = v > 2.5 ? f.bearing : -1;
+  m_since = m_started ? m_at + v * dt : 0;  // where we should be by now
+  // The window reaches ahead as far as one can have driven; after a gap (tunnel) it is wider.
+  double const back = 60 + m_blind * .5;
+  Hit h = nearest(p, m_started ? m_at - back : 0, m_started ? m_since + 150 + acc * 2 + m_blind * .8 : std::min(3000.0, m_g.metres()), br);
+  bool wide = m_blind > 0;
+  if (h.d > 45 + acc && m_started) { Hit w = nearest(p, m_at - 5000, m_at + 8000, br); if (w.d < 20 + acc * .5 && w.heading < 45) { h = w; wide = true; } }  // lost and found again elsewhere on the route
+  bool const bad = h.d > 28 + acc * 1.2 || (br >= 0 && h.heading > 100 && v > 4);
+  m_off = bad ? m_off + (h.d > 120 + acc ? 2 : 1) : 0;
+  m_speed = v; m_last = p; m_fixTime = m_time = f.time; m_est = false; m_started = true;
+  if (!bad) {
+    if (wide && h.at < m_at - 60) while (m_next > 0 && m_g.turns[size_t(m_next) - 1].at > h.at + 3) m_said[size_t(--m_next)] = -1;
+    m_at = wide ? h.at : std::max(h.at, m_at - (v < 1 ? 0 : 30)); m_blind = 0;
+    m_pace = m_pace * .9 + .1 * std::clamp(v / expected(m_at), .5, 1.4);
+  }
+  State s = make(f.time); s.offRoute = m_off >= 3;
+  if (bad) { s.p = p; if (br >= 0) s.bearing = br; }
+  return s;
+}
+State Navigator::tick(double time) {
+  if (m_started && m_time >= 0 && m_off == 0) {
+    double const dt = std::clamp(time - m_time, 0.0, 5.0);
+    if (m_speed > 2.5 && time - m_fixTime < 1200) {
+      // Keep the last speed at first, then drive like before relative to what is usual on each stretch.
+      double const w = std::clamp((time - m_fixTime) / 15, 0.0, 1.0), v = m_speed * (1 - w) + std::clamp(expected(m_at) * m_pace, m_speed * .5, m_speed * 1.6) * w;
+      double const step = std::min(v * dt, m_g.metres() - m_at); m_at += step; m_blind += step; m_est = true;
+    }
+  }
+  m_time = time; return make(time);
+}
+State Navigator::make(double) {
+  State s; s.at = m_at; s.p = m_g.pointAt(m_at, &s.bearing); s.estimated = m_est; s.road = m_g.stretch(m_at); s.left = m_g.metres() - m_at; s.seconds = m_g.seconds() - m_g.timeAt(m_at); s.arrived = s.left < 25;
+  for (double x : m_g.stops) s.stopsLeft += x > m_at + 25;
+  while (m_next < int(m_g.turns.size()) && m_g.turns[size_t(m_next)].at <= m_at + 3) ++m_next;  // never announce a passed turn again
+  auto it = m_g.turns.begin() + m_next;
+  if (it != m_g.turns.end()) {
+    s.next = int(it - m_g.turns.begin()); s.inLane = it->laneStart < it->at && m_at >= it->laneStart; s.toNext = (s.inLane ? it->at : it->laneStart) - m_at;
+    // Announcements. Each turn: early, middle, close, now. Distances are ones people say.
+    bool const quick = fast(s.road.cls) && m_speed > 17; double const d = s.inLane ? std::min(s.toNext, m_speed * 4) : s.toNext; int& said = m_said[size_t(s.next)];
+    double const now = std::max(28.0, m_speed * (quick ? 4.5 : 3.2)); double lim[4] = {quick ? 2000. : m_speed > 17 ? 1000. : 0, quick ? 1000. : m_speed > 17 ? 400. : 300, quick ? 400. : 100, now};
+    if (it->turn == Turn::Merge) lim[0] = lim[1] = lim[2] = 0; if (it->turn == Turn::Merge) lim[3] = 0;
+    int level = -1; for (int k = 0; k < 4; ++k) if (lim[k] > 0 && d <= lim[k] && said < k) level = k;
+    if (level >= 0) {
+      Spoken y{s.next, 0, -1}; said = level;
+      if (level < 3) { static constexpr int say[] = {50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000, 1500, 2000, 2500}; double b = 1e9; for (int q : say) if (std::abs(q - d) < b) { b = std::abs(q - d); y.metres = q; } }
+      auto n = it + 1; while (n != m_g.turns.end() && n->turn == Turn::Merge) ++n;
+      if (n != m_g.turns.end() && level >= 2 && n->at - it->at < std::max(120.0, m_speed * 9)) y.then = int(n - m_g.turns.begin());
+      if (level == 2 && d < now * 1.5) { said = 3; y.metres = 0; }  // too close for two sentences
+      s.say.push_back(y);
+    }
+  }
+  auto h = std::find_if(m_g.hints.begin(), m_g.hints.end(), [&](LaneHint const& x) { return x.at > m_at + 3; });
+  if (h != m_g.hints.end() && h->at - m_at < (fast(s.road.cls) ? 1000 : 250) && (s.next < 0 || h->at < m_g.turns[size_t(s.next)].at)) { s.hint = int(h - m_g.hints.begin()); s.toHint = h->at - m_at; }
+  return s;
+}
+std::string Navigator::json(State const& s, Roads const& r) {
+  double la, lo; unproject(s.p, la, lo); char b[400];
+  std::snprintf(b, sizeof b, "{\"lat\":%.6f,\"lon\":%.6f,\"brg\":%.0f,\"at\":%.1f,\"off\":%d,\"est\":%d,\"done\":%d,\"stops\":%d,\"next\":%d,\"to\":%.0f,\"inlane\":%d,\"hint\":%d,\"tohint\":%.0f,\"left\":%.0f,\"sec\":%.0f,\"limit\":%d,\"cls\":%d,\"tunnel\":%d,\"name\":",
+                la, lo, s.bearing, s.at, s.offRoute, s.estimated, s.arrived, s.stopsLeft, s.next, s.toNext, s.inLane, s.hint, s.toHint, s.left, s.seconds, s.road.limit, s.road.cls, (s.road.flags & Tunnel) != 0);
+  std::string o = b; quote(o, r.str(s.road.name)); o += ",\"ref\":"; quote(o, r.str(s.road.ref)); o += ",\"say\":["; bool f = true;
+  for (auto const& y : s.say) { if (!f) o += ','; f = false; o += "[" + std::to_string(y.turn) + "," + std::to_string(y.metres) + "," + std::to_string(y.then) + "]"; }
+  return o + "]}";
+}
+}  // namespace viaro

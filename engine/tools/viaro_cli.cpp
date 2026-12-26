@@ -1,4 +1,5 @@
 #include "../src/importer.h"
+#include "../src/guide.h"
 #include "../src/pack.h"
 #include "../src/router.h"
 #include <chrono>
@@ -30,6 +31,16 @@ int main(int c, char** v) try {
     double a, b, x, y; auto one = [&] { ms(); auto s = q.route(project(a, b), project(x, y), -1, {}); double t = ms(); std::printf("{\"m\":%.0f,\"s\":%.0f,\"ms\":%.1f,\"settled\":%zu,\"pts\":[", s.metres, s.seconds, t, q.settled);
       std::vector<Pt> pts; for (auto const& e : s.parts) r.shape(e.half, pts, !pts.empty()); bool f = true; for (Pt u : pts) { double la, lo; unproject(u, la, lo); std::printf("%s[%.5f,%.5f]", f ? "" : ",", la, lo); f = false; } std::printf("]}\n"); };
     if (std::string(v[3]) == "-") { while (std::scanf("%lf,%lf %lf,%lf", &a, &b, &x, &y) == 4) one(); } else if (c > 4 && std::sscanf(v[3], "%lf,%lf", &a, &b) == 2 && std::sscanf(v[4], "%lf,%lf", &x, &y) == 2) one();
+    return 0;
+  }
+  if (cmd == "guide" && c >= 5) {  // guide file lat,lon lat,lon [drive]
+    Pack p(v[2]); Roads r(p); Overlay ov(p, r); Router q(r); q.overlay = &ov; double a, b, x, y; if (std::sscanf(v[3], "%lf,%lf", &a, &b) != 2 || std::sscanf(v[4], "%lf,%lf", &x, &y) != 2) return 1;
+    auto s = q.route(project(a, b), project(x, y), -1, {}); if (s.parts.empty()) { std::printf("no route\n"); return 1; } Guide g(r, s, {});
+    auto lanes = [](std::vector<Lane> const& l) { std::string o; for (auto const& z : l) { static char const* n[] = {"l", "sl", "xl", "t", "r", "sr", "xr", "u", "ml", "mr"}; o += z.use ? " [" : " "; for (int i = 0; i < 10; ++i) if (z.arrows >> i & 1) o += std::string(n[i]) + (z.arrows >> (i + 1) ? "+" : ""); if (!z.arrows) o += "-"; if (z.use) o += "]"; } return o; };
+    if (c == 5) for (auto const& m : g.turns) std::printf("%8.0f %-12s%s %4d %s|%s%s%s%s%s%s%s%s\n", m.at, kTurnNames[size_t(m.turn)], m.exit ? std::to_string(m.exit).c_str() : "", m.angle, m.ref.c_str(), m.name.c_str(), m.sign.to.empty() ? "" : ("  ->" + m.sign.ref + " " + m.sign.to).c_str(), m.exitName.empty() ? "" : ("  @" + m.exitRef + " " + m.exitName).c_str(), m.laneStart < m.at ? ("  lane " + std::to_string(int(m.at - m.laneStart)) + "m").c_str() : "", m.lanes.empty() ? "" : (std::string("  ") + (m.lanesGuessed ? "~" : "") + lanes(m.lanes)).c_str(), "", "", "");
+    std::printf("%.1f km %.0f min, %zu turns, %zu lane hints\n", g.metres() / 1000, g.seconds() / 60, g.turns.size(), g.hints.size());
+    if (c > 5) { Navigator n(g); int off = 0; std::srand(3); for (double t = 0, at = 0; at < g.metres(); ++t) { auto const& z = g.stretch(at); double sp = edgeSpeed(RoadAttr{z.cls, {z.limit, z.limit}, {}, 0, z.flags, 0, 0, {}, {}, {}, {}, 0}, 0, 0) / 3.6; at += sp; double br; Pt u = g.pointAt(at, &br); u.x += std::rand() % 120 - 60; u.y += std::rand() % 120 - 60; double la, lo; unproject(u, la, lo); auto st = z.flags & Tunnel ? n.tick(t) : n.update({la, lo, sp, br, 8, t}); off += st.offRoute; if (std::abs(st.at - at) > (st.estimated ? 400 : 60)) std::printf("  !! position %.0f instead of %.0f%s\n", st.at, at, st.estimated ? " (tunnel)" : "");
+        for (auto const& k : st.say) std::printf("%6.0fs %7.0f m  in %4d m: %s%s%s\n", t, at, k.metres, kTurnNames[size_t(g.turns[size_t(k.turn)].turn)], k.then >= 0 ? " then " : "", k.then >= 0 ? kTurnNames[size_t(g.turns[size_t(k.then)].turn)] : ""); } std::printf("off route %d times\n", off); }
     return 0;
   }
   if (cmd == "verify" && c >= 3) {  // random routes: with shortcuts and without must cost exactly the same

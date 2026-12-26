@@ -1,0 +1,51 @@
+// From a route to driving instructions, and from GPS positions to the current instruction.
+#pragma once
+#include "router.h"
+namespace viaro {
+enum class Turn : uint8_t { Straight, SlightLeft, Left, SharpLeft, SlightRight, Right, SharpRight, UTurn, KeepLeft, KeepRight, ExitLeft, ExitRight, Merge, Roundabout, Ferry, CarTrain, Arrive };
+extern char const* const kTurnNames[];
+struct Lane { uint16_t arrows = 0; bool use = false; };  // bits: see laneArrows
+enum LaneArrow : uint16_t { ALeft = 1, ASlightLeft = 2, ASharpLeft = 4, AThrough = 8, ARight = 16, ASlightRight = 32, ASharpRight = 64, AReverse = 128, AMergeLeft = 256, AMergeRight = 512 };
+std::vector<Lane> parseLanes(std::string_view turnLanes);
+
+struct Sign { std::string to, ref; bool motorway = false; };           // to: "Bern;Olten"
+struct Maneuver {
+  Turn turn; double at = 0; double laneStart = 0;                      // metres from the start; laneStart < at for exit lanes
+  int exit = 0, angle = 0; std::string name, ref, exitRef, exitName;   // exit: number in a roundabout
+  Sign sign, other; std::vector<Lane> lanes; bool lanesGuessed = false;
+};
+struct LaneHint { double at; std::vector<Lane> lanes; Sign through, exit; std::string exitRef, exitName; };  // no manoeuvre, but choose the right lane
+struct Stretch { double from; uint8_t cls, limit; uint16_t flags; uint32_t name, ref; };
+
+class Guide {  // immutable; one per route
+public:
+  Guide(Roads const& r, RouteResult const& route, std::vector<double> const& stops);
+  std::vector<Pt> pts; std::vector<double> dist, time;  // cumulative metres and seconds per point
+  std::vector<Maneuver> turns; std::vector<LaneHint> hints; std::vector<Stretch> stretches; std::vector<double> stops;
+  double metres() const { return dist.empty() ? 0 : dist.back(); }
+  double seconds() const { return time.empty() ? 0 : time.back(); }
+  Stretch const& stretch(double at) const;
+  Pt pointAt(double at, double* bearing = nullptr) const;
+  double timeAt(double at) const;
+  std::string json(Roads const& r) const;
+};
+
+struct Fix { double lat, lon, speed, bearing, accuracy, time; };  // speed, bearing < 0 when unknown; time in seconds
+struct Spoken { int turn, metres, then; };                       // metres 0: now; then: a second turn right after, or -1
+struct State {
+  double at = 0; Pt p{}; double bearing = 0; bool offRoute = false, estimated = false, arrived = false; int stopsLeft = 0;
+  int next = -1; double toNext = 0; bool inLane = false; int hint = -1; double toHint = 0; double left = 0, seconds = 0; Stretch road{}; std::vector<Spoken> say;
+};
+class Navigator {
+public:
+  explicit Navigator(Guide const& g) : m_g(g), m_said(g.turns.size(), -1) {}
+  State update(Fix const& f);
+  State tick(double time);  // no position arrived: move on along the route (tunnel)
+  static std::string json(State const& s, Roads const& r);
+private:
+  State make(double time); struct Hit { double at, d, heading; };
+  Hit nearest(Pt p, double from, double to, double bearing) const;
+  Guide const& m_g; double m_at = 0, m_speed = 0, m_time = -1, m_fixTime = -1, m_since = 0; Pt m_last{}; int m_off = 0; bool m_started = false, m_est = false; std::vector<int> m_said; double m_blind = 0, m_pace = 1; int m_next = 0;
+  double expected(double at) const;
+};
+}  // namespace viaro
