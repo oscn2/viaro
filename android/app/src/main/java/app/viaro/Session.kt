@@ -58,11 +58,13 @@ class Session(private val app: ViaroApp) {
     }
 
     /** Calculates and shows a route; it starts by itself after a countdown. */
-    fun plan(targets: List<Place>) {
+    fun plan(targets: List<Place>, atOnce: Boolean = false) {
         if (driving) { reroute(targets, true); return }
         drop(); _mode.value = Mode.Calculating(targets)
         work = scope.launch {
             var waited = 0
+            while (app.regions.current.value == null && waited++ < 40) delay(250)  // just started: the map is still being opened
+            waited = 0
             while (app.locator.fix.value == null && waited++ < 40) { if (waited == 4) message.value = if (app.locator.allowed && app.locator.switchedOn) R.string.waiting_gps else R.string.no_position; delay(500) }
             val f = app.locator.fix.value
             if (f == null) { _mode.value = Mode.Show(targets.last()); message.value = R.string.no_position; return@launch }
@@ -70,7 +72,8 @@ class Session(private val app: ViaroApp) {
             if (!isActive) { t?.close(); return@launch }
             if (t == null) { _mode.value = Mode.Show(targets.last()); message.value = R.string.no_route; return@launch }
             message.value = null; app.settings.visited(targets.last())
-            for (s in COUNTDOWN downTo 1) { _mode.value = Mode.Preview(t, s); delay(1000) }
+            for (s in (if (atOnce) 0 else COUNTDOWN) downTo 1) { _mode.value = Mode.Preview(t, s); delay(1000) }
+            if (atOnce) _mode.value = Mode.Preview(t, null)
             start()
         }
     }
@@ -96,8 +99,8 @@ class Session(private val app: ViaroApp) {
     fun resume(): Boolean {
         if (driving || _mode.value is Mode.Calculating) return true
         val l = try { Place.list(prefs.getString("targets", "[]")!!) } catch (_: Exception) { emptyList() }
-        if (l.isEmpty() || System.currentTimeMillis() - prefs.getLong("at", 0) > 6 * 3600_000L) return false
-        app.locator.need("trip", true); plan(l); return true
+        if (l.isEmpty() || System.currentTimeMillis() - prefs.getLong("at", 0) > 20 * 60_000L) return false
+        app.locator.need("trip", true); plan(l, true); return true
     }
 
     private fun onFix(f: Fix) {
@@ -118,12 +121,12 @@ class Session(private val app: ViaroApp) {
             _nav.value = s; _road.value = Road(s.name, s.ref, s.limit)
             if (!rerouting.value) s.say.forEach { app.voice.turn(t, it) }
             if (!s.estimated) speed(app.locator.fix.value?.speed ?: 0.0, s.limit)
-            if (s.stops < t.targets.size && s.stops > 0) remember(t.targets.takeLast(s.stops))
+            if (System.currentTimeMillis() - noted > 60_000) { noted = System.currentTimeMillis(); remember(t.targets.takeLast(s.stops.coerceAtLeast(1))) }
             if (s.done && !arriving) { arriving = true; scope.launch { delay(9000); arriving = false; if ((_mode.value as? Mode.Driving)?.trip === t) end() } }
             else if (s.off && !s.done) reroute(t.targets.takeLast(s.stops.coerceAtLeast(1)), false)
         }
     }
-    private var arriving = false
+    private var arriving = false; private var noted = 0L
 
     private fun reroute(targets: List<Place>, wanted: Boolean) {
         val now = SystemClock.elapsedRealtimeNanos() / 1e9; val f = app.locator.fix.value ?: return

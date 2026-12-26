@@ -154,7 +154,7 @@ private:
     if (isLink(o.cls) && !isLink(y.cls) && !isLink(x.cls)) { hint(i, at, alt); return; }  // stay on the motorway
     if (o.cls >= Service || (std::abs(od) > 70 && std::abs(d) < 30)) return;
     bool const right = d > od || (d == od && isLink(y.cls)); bool leaves = isLink(y.cls) && !isLink(x.cls);
-    if (leaves) { size_t k = i; while (k + 1 < p.size() && fast(r.attr(p[k].half).cls) && isLink(r.attr(p[k].half).cls)) ++k; leaves = !(r.attr(p[k].half).cls == Motorway || r.attr(p[k].half).cls == Trunk); }
+    if (leaves) { size_t k = i; while (k + 1 < p.size() && fast(r.attr(p[k].half).cls) && isLink(r.attr(p[k].half).cls)) ++k; auto end = r.attr(p[k].half).cls; leaves = !(end == Motorway || (end == Trunk && x.cls == Trunk)); }
     Maneuver m{leaves ? (right ? Turn::ExitRight : Turn::ExitLeft) : (right ? Turn::KeepRight : Turn::KeepLeft), at, at}; m.angle = d; describe(m, b); m.sign = signOf(b); m.other = signOf(other);
     if (uint32_t info = r.nodes[r.head(a)].info & 0x7fffffff) { std::string s = text(info); size_t c = s.find('\x1f'); m.exitRef = s.substr(0, c); if (c != std::string::npos) m.exitName = s.substr(c + 1); }
     lanes(i, at, m.turn, m.lanes, isLink(x.cls) ? nullptr : &m.laneStart, &m.lanesGuessed, other); g.turns.push_back(m);

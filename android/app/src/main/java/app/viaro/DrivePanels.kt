@@ -50,7 +50,7 @@ private val mainRoad = Color(0xFF1450A0)
         Row(verticalAlignment = Alignment.CenterVertically) {
             TurnArrow(m, 68.dp, Color.White)
             Column(Modifier.padding(start = 12.dp).weight(1f)) {
-                Text(if (n.inLane) stringResource(R.string.now_lane) else showMetres(n.toNext), color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                Text(if (n.inLane || n.toNext < 15) stringResource(R.string.now_lane) else showMetres(n.toNext), color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                 val road = listOf(m.ref, m.name).filter { it.isNotEmpty() }.joinToString("  ")
                 val last = m.type == "arrive"; Text(if (last) t.targets.getOrNull(t.targets.size - n.stops.coerceAtLeast(1))?.name ?: "" else if (road.isEmpty() || m.sign != null && m.sign.to.isNotEmpty()) Words.turn(LocalContext.current, m) else road, color = Color(0xFFD5DCE6), fontSize = 18.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
@@ -65,11 +65,11 @@ private val mainRoad = Color(0xFF1450A0)
     }
 }
 
-@Composable fun SpeedBadge(speed: Double, limit: Int, modifier: Modifier = Modifier) {
-    val k = (speed.coerceAtLeast(0.0) * 3.6 + .3).toInt(); val known = limit in 5..200; val over = known && k > limit + 3
+@Composable fun SpeedBadge(speed: Double, limit: Int, blind: Boolean, modifier: Modifier = Modifier) {
+    val k = (speed.coerceAtLeast(0.0) * 3.6 + .3).toInt(); val known = limit in 5..200; val over = !blind && known && k > limit + 3
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.clip(RoundedCornerShape(14.dp)).background(if (over) Color(0xFFC62828) else panel).padding(horizontal = 12.dp, vertical = 6.dp).widthIn(min = 44.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("$k", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold); Text("km/h", color = Color.White.copy(alpha = .8f), fontSize = 11.sp)
+            Text(if (blind) "–" else "$k", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold); Text("km/h", color = Color.White.copy(alpha = .8f), fontSize = 11.sp)
         }
         if (known) Box(Modifier.padding(start = 6.dp).size(52.dp).background(Color.White, CircleShape).border(6.dp, Color(0xFFD50000), CircleShape), Alignment.Center) { Text("$limit", color = Color.Black, fontSize = if (limit > 99) 17.sp else 20.sp, fontWeight = FontWeight.Bold) }
     }

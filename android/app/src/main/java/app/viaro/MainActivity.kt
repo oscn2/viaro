@@ -57,7 +57,7 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(scheme) { Screen() }
         }
         centred = savedInstanceState != null
-        if (savedInstanceState == null) { openLink(intent); if (!app.locator.allowed && !app.health.safeMode) askLocation.launch(LOCATION); if (app.locator.allowed) app.session.resume() }
+        if (savedInstanceState == null) { openLink(intent); if (!app.locator.allowed && !app.health.safeMode) askLocation.launch(LOCATION); if (app.locator.allowed && intent?.data == null) app.session.resume() }
     }
     override fun onStart() { super.onStart(); app.locator.need("screen", true) }
     override fun onNewIntent(intent: android.content.Intent) { super.onNewIntent(intent); openLink(intent) }
@@ -66,7 +66,7 @@ class MainActivity : ComponentActivity() {
     private fun openLink(i: android.content.Intent?) {
         val u = i?.data?.toString() ?: return; val t = android.net.Uri.decode(u); val name = Regex("\\(([^)]*)\\)").find(t)?.groupValues?.get(1) ?: getString(R.string.dropped_pin)
         val at = Regex("(-?\\d+(?:\\.\\d+)?),\\s*(-?\\d+(?:\\.\\d+)?)").findAll(t).map { it.groupValues[1].toDouble() to it.groupValues[2].toDouble() }.filter { (a, b) -> (a != 0.0 || b != 0.0) && a in -85.0..85.0 && b in -180.0..180.0 }.lastOrNull() ?: return
-        app.session.show(Place(name, at.first, at.second))
+        val p = Place(name, at.first, at.second); if (app.session.driving) app.session.plan(listOf(p)) else app.session.show(p)
     }
     override fun onStop() { super.onStop(); app.locator.need("screen", false); app.health.startWorked() }  // leaving normally is not a failed start
 
@@ -108,6 +108,7 @@ class MainActivity : ComponentActivity() {
             (mode as? Mode.Show)?.place?.let { delay(60); driver.goTo(it.lat, it.lon, (driver.map?.cameraPosition?.zoom ?: 15.0).coerceIn(14.5, 17.5)) }
         }
         val driving = mode is Mode.Driving
+        LaunchedEffect(driving, drawn) { driver.map?.uiSettings?.isCompassEnabled = !driving }
         LaunchedEffect(driving) {
             if (Build.VERSION.SDK_INT >= 27) setShowWhenLocked(driving)
             if (driving) { page = ""; window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) } else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -142,7 +143,7 @@ class MainActivity : ComponentActivity() {
             // Bottom: what belongs to the current step
             Column(Modifier.align(Alignment.BottomStart).then(area).onSizeChanged { bottomH = it.height + 20 }, Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
-                    if (driving || (fix?.speed ?: 0.0) > 3) SpeedBadge(fix?.speed ?: 0.0, road?.limit ?: 0)
+                    if (driving || (fix?.speed ?: 0.0) > 3) SpeedBadge(fix?.speed ?: 0.0, road?.limit ?: 0, driving && nav?.estimated == true)
                     Spacer(Modifier.weight(1f))
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (!driving) FilledTonalButton({ driver.map?.let { x -> val c = x.cameraPosition; session.follow.value = false; x.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(c).tilt(if (c.tilt < 20) 55.0 else 0.0).build()), 500) } }) { Text("3D") }
