@@ -15,7 +15,7 @@ tap() { # tap by visible text
 status() { $A shell su 0 cat /data/data/$PKG/files/import.status 2>/dev/null | tr '\n' ' '; echo; }
 start() { $A shell am start -W -n $PKG/app.viaro.MainActivity | grep -E "TotalTime|Error"; }
 emu() { # software rendering: the emulator's GPU mode crashes on this PC when an app dies
-  nohup "$ANDROID_HOME/emulator/emulator" -avd viaro -no-window -no-audio -no-boot-anim -no-snapshot -gpu ${1:-swiftshader_indirect} > engine/build/emulator.log 2>&1 &
+  nohup systemd-run --user --scope -q -p MemoryHigh=8G -p MemoryMax=9G -p MemorySwapMax=0 "$ANDROID_HOME/emulator/emulator" -avd viaro -no-window -no-audio -no-boot-anim -no-snapshot -gpu ${1:-swiftshader_indirect} > engine/build/emulator.log 2>&1 &
   timeout 60 $A wait-for-device; for i in $(seq 40); do [ "$($A shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 1; done; $A root >/dev/null; sleep 1; timeout 20 $A wait-for-device
 }
 view() { # view lat lon zoom tilt bearing : restart at this camera

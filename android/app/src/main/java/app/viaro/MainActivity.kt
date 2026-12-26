@@ -106,7 +106,7 @@ class MainActivity : ComponentActivity() {
         }
         // An import that was cut off (killed, power lost) goes on by itself.
         LaunchedEffect(interrupted) { if (interrupted && !app.health.safeMode) ImportService.start(this@MainActivity, emptyList()) }
-        LaunchedEffect(maps, checked) { if (maps.isNotEmpty() && checked && app.settings.autoUpdate && !app.health.safeMode && status?.running != true && status?.phase != ImportStatus.Phase.STOPPED) { delay(60_000); val old = maps.filter { (it.rules < Regions.RULES || System.currentTimeMillis() - it.stamp > 14 * 86_400_000L) && it.source.url.isNotEmpty() }
+        LaunchedEffect(maps, checked) { if (maps.isNotEmpty() && checked && app.settings.autoUpdate && !app.health.safeMode && status?.running != true && status?.phase != ImportStatus.Phase.STOPPED) { delay(60_000); val old = maps.filter { (app.regions.rules(it.source) < Regions.RULES || System.currentTimeMillis() - it.stamp > 14 * 86_400_000L) && it.source.url.isNotEmpty() }
             if (!session.driving && old.isNotEmpty() && (app.settings.updateMobile || freeNetwork())) ImportService.start(this@MainActivity, old.map { it.source }) } }
         LaunchedEffect(drawn) { if (drawn) { delay(4000); app.health.startWorked() } }
         LaunchedEffect(drawn, fix != null) { if (drawn && fix != null && !centred) { centred = true; if (mode is Mode.Browse) session.follow.value = true } }
@@ -122,7 +122,7 @@ class MainActivity : ComponentActivity() {
             (mode as? Mode.Show)?.place?.let { delay(60); driver.goTo(it.lat, it.lon, (driver.map?.cameraPosition?.zoom ?: 15.0).coerceIn(14.5, 17.5)) }
         }
         val driving = mode is Mode.Driving
-        LaunchedEffect(driving, drawn) { driver.map?.uiSettings?.isCompassEnabled = !driving }
+        LaunchedEffect(driving, drawn) { driver.setCalm(driving); driver.map?.uiSettings?.isCompassEnabled = !driving }
         LaunchedEffect(driving) {
             if (Build.VERSION.SDK_INT >= 27) setShowWhenLocked(driving)
             if (driving) { page = ""; window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) } else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)

@@ -88,13 +88,13 @@ class ImportService : Service() {
             if (temp.usableSpace < need) throw IOException(getString(R.string.no_space, need / 1_000_000_000.0))
             val done = AtomicBoolean(false)
             val ticker = thread(name = "progress") { while (!done.get()) { status(ImportStatus.Phase.PROCESS, Engine.importPercent()); try { Thread.sleep(500) } catch (_: InterruptedException) {} } }
-            regions.describe(src)
+            regions.describe(src, false)
             val ok = try {
                 Engine.importRegion(pbf.path, regions.file(src).path, temp.path, (Runtime.getRuntime().availableProcessors() - 2).coerceIn(2, 6))
             } catch (e: IOException) { pbf.delete(); throw e }  // damaged download: fetch it again next time
             finally { done.set(true); ticker.interrupt(); ticker.join() }
             if (!ok) throw InterruptedException()
-            pbf.delete()
+            regions.describe(src, true); pbf.delete()
         } finally { temp.deleteRecursively() }
     }
 

@@ -87,7 +87,7 @@ class MapDriver(private val c: Context, private val session: Session, private va
         s.addLayer(SymbolLayer("marks", "marks").withProperties(iconImage(Expression.get("i")), iconAnchor(Property.ICON_ANCHOR_BOTTOM), iconAllowOverlap(true), textField(Expression.get("n")), textFont(arrayOf("Noto Sans Medium")), textSize(13f), textAnchor(Property.TEXT_ANCHOR_TOP), textOptional(true), textColor(if (night) "#FFB068" else "#8A4200"), textHaloColor(if (night) "#14171C" else "#FFFFFF"), textHaloWidth(1.5f)).apply { minZoom = 11f })
         s.addLayer(SymbolLayer("pins", "pins").withProperties(iconImage("pin"), iconAnchor(Property.ICON_ANCHOR_BOTTOM), iconAllowOverlap(true), iconIgnorePlacement(true), iconSize(1.25f)))
         s.addLayer(SymbolLayer("puck", "puck").withProperties(iconImage("puck"), iconRotate(Expression.get("b")), iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP), iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_MAP), iconAllowOverlap(true), iconIgnorePlacement(true)))
-        drawTrip(); drawPins(); drawMarks(); puckDrawn = 0; passedDrawn = -1e9; turnDrawn = -1; dirty = true
+        setCalm(calm); drawTrip(); drawPins(); drawMarks(); puckDrawn = 0; passedDrawn = -1e9; turnDrawn = -1; dirty = true
     }
     private fun src(id: String): GeoJsonSource? = try { style?.takeIf { it.isFullyLoaded }?.getSourceAs(id) } catch (_: IllegalStateException) { null }
     private fun line(l: List<DoubleArray>) = LineString.fromLngLats(l.map { Point.fromLngLat(it[1], it[0]) })
@@ -98,6 +98,9 @@ class MapDriver(private val c: Context, private val session: Session, private va
     private var troubles: List<Trouble> = emptyList()
     fun setTroubles(l: List<Trouble>) { troubles = l; drawTroubles() }
     private fun drawTroubles() { val t = trip; src("trouble")?.setGeoJson(if (t == null || troubles.isEmpty()) nothing else FeatureCollection.fromFeatures(troubles.map { x -> val mid = maxOf(x.to - x.from, 120.0); Feature.fromGeometry(line(t.piece(x.from, x.from + mid))).apply { addStringProperty("c", if (x.kind in listOf("jam", "closure", "accident")) "#C62828" else "#E08A00") } })) }
+    /** While driving the map stays calm: no shops, restaurants and house numbers. */
+    fun setCalm(yes: Boolean) { calm = yes; val s = style?.takeIf { it.isFullyLoaded } ?: return; for (id in listOf("poi_mid", "poi_minor", "housenumber")) s.getLayer(id)?.setProperties(visibility(if (yes) Property.NONE else Property.VISIBLE)) }
+    private var calm = false
     fun setPins(l: List<Place>) { if (l != pins) { pins = l; drawPins() } }
     private fun drawPins() { src("pins")?.setGeoJson(FeatureCollection.fromFeatures(pins.map { Feature.fromGeometry(Point.fromLngLat(it.lon, it.lat)) })) }
     fun setMarks(l: List<Bookmark>) { if (l != marks) { marks = l; drawMarks() } }

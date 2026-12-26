@@ -89,9 +89,9 @@ class Catalogue(private val items: List<Item>) {
         }
     } }
     ask?.let { a -> AlertDialog({ ask = null }, title = { Text(a.name) }, dismissButton = { TextButton({ ask = null }) { Text(stringResource(R.string.cancel)) } },
-        confirmButton = { Button({ onUpdate(listOf(a)); ask = null }, enabled = size > 0) { Text(stringResource(R.string.download)) } },
+        confirmButton = { Button({ onUpdate(listOf(a)); ask = null }, enabled = size > 0 && !tooBig(c, size)) { Text(stringResource(R.string.download)) } },
         text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { if (size == 0L) LinearProgressIndicator(Modifier.fillMaxWidth()) else if (size < 0) Text(stringResource(R.string.traffic_no_net)) else {
-            Text(stringResource(R.string.download_size, Formatter.formatShortFileSize(c, size), Formatter.formatShortFileSize(c, size * 4)))
+            Text((if (tooBig(c, size)) stringResource(R.string.too_big, Formatter.formatShortFileSize(c, size)) else stringResource(R.string.download_size, Formatter.formatShortFileSize(c, size), Formatter.formatShortFileSize(c, size * 4))))
             if (Catalogue.metered(c)) Text(stringResource(R.string.on_mobile)); if (size > 1_300_000_000L) Text(stringResource(R.string.big_region)) } } }) }
     remove?.let { r -> AlertDialog({ remove = null }, title = { Text(r.name) }, dismissButton = { TextButton({ remove = null }) { Text(stringResource(R.string.cancel)) } }, confirmButton = { Button({ remove = null; scope.launch(Dispatchers.IO) { app.regions.delete(r) } }) { Text(stringResource(R.string.delete)) } }, text = { Text(stringResource(R.string.delete_map_text)) }) }
 }
@@ -103,4 +103,10 @@ class Catalogue(private val items: List<Item>) {
         if (waiting.size > 1) Text(stringResource(R.string.waiting, waiting.drop(1).joinToString { it.name }), style = MaterialTheme.typography.bodySmall)
         TextButton({ ImportService.cancel(c) }) { Text(stringResource(R.string.cancel)) } }
     else if (s?.phase == ImportStatus.Phase.FAILED && waiting.isNotEmpty()) Column(modifier) { Text(first + ": " + stringResource(R.string.failed, s.message)); Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Button(onRetry) { Text(stringResource(R.string.retry)) }; TextButton({ ImportService.cancel(c) }) { Text(stringResource(R.string.cancel)) } } }
+}
+
+/** Preparing a map takes memory of about twice the size of the raw data; Android stops an app that takes too much of the phone. */
+private fun tooBig(c: android.content.Context, size: Long): Boolean {
+    val m = android.app.ActivityManager.MemoryInfo(); c.getSystemService(android.app.ActivityManager::class.java).getMemoryInfo(m)
+    return size * 2.2 > m.totalMem * 0.45
 }
