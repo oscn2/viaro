@@ -31,6 +31,7 @@ class Pack {
 public:
   explicit Pack(std::string const& path);  // throws Error when damaged
   bool tile(int z, uint32_t x, uint32_t y, std::string& out) const;  // uncompressed MVT
+  bool has(int z, uint32_t x, uint32_t y) const;
   void verify() const;  // reads every section once and compares its checksum; throws Error. Call it once per new file
   std::string_view section(std::string const& name) const;           // empty if missing
   size_t tileCount() const { return m_count; }

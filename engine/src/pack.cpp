@@ -64,6 +64,11 @@ Pack::Pack(std::string const& path) : m_f(path) {
 TileEntry Pack::entry(size_t i) const { TileEntry e; std::memcpy(&e, m_dir.data() + i * sizeof e, sizeof e); return e; }
 void Pack::verify() const { for (auto const& [n, s] : m_s) if (crcOf(m_f.view(s.offset, s.size)) != s.crc) throw Error("damaged region file: " + n); }
 std::string_view Pack::section(std::string const& n) const { auto i = m_s.find(n); return i == m_s.end() ? std::string_view{} : m_f.view(i->second.offset, i->second.size); }
+bool Pack::has(int z, uint32_t x, uint32_t y) const {
+  uint64_t const key = tileKey(z, x, y); size_t lo = 0, hi = m_count;
+  while (lo < hi) { size_t m = (lo + hi) / 2; if (entry(m).key < key) lo = m + 1; else hi = m; }
+  return lo < m_count && entry(lo).key == key;
+}
 bool Pack::tile(int z, uint32_t x, uint32_t y, std::string& out) const {
   uint64_t const key = tileKey(z, x, y); size_t lo = 0, hi = m_count;
   while (lo < hi) { size_t m = (lo + hi) / 2; if (entry(m).key < key) lo = m + 1; else hi = m; }

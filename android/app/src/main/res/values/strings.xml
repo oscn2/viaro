@@ -149,4 +149,25 @@
     <string name="x_slippery">Slippery road</string>
     <string name="x_fog">Fog</string>
     <string name="x_danger">Hazard</string>
+    <string name="maps">Maps</string>
+    <string name="maps_button">Maps: add, update, delete</string>
+    <string name="add_map">Add a map</string>
+    <string name="add_map_text">A simple map of the whole world is always there. For streets, search and navigation, load the region.</string>
+    <string name="find_region">Country or region</string>
+    <string name="whole">Load all of it</string>
+    <string name="download_size">%1$s are downloaded and then prepared on this phone. About %2$s of free space are needed for that.</string>
+    <string name="on_mobile">You are using mobile data right now.</string>
+    <string name="big_region">This is very large: preparing takes long and needs much memory. Smaller parts are the safer choice.</string>
+    <string name="delete_map_text">The map is removed from this phone. You can load it again at any time.</string>
+    <string name="waiting">Then: %s</string>
+    <string name="other_map">Other map</string>
+    <string name="no_border">Start and destination are in different maps. Routes across the edge of a map are not possible yet; a combined region such as “Alps” works.</string>
+    <string name="no_map_there">There is no map for this place yet. Settings → Maps loads it.</string>
+    <string name="k_nightlife">Nightlife, dance</string>
+    <string name="k_sport">Sports</string>
+    <string name="k_park">Park, garden</string>
+    <string name="k_health">Medical practice</string>
+    <string name="k_office">Office, service</string>
+    <string name="k_culture">Culture, club</string>
+    <string name="k_nature">Nature</string>
 </resources>

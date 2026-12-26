@@ -67,11 +67,14 @@ class Session(private val app: ViaroApp) {
     fun browse() { if (!driving) { drop(); _mode.value = Mode.Browse } }
     private fun drop() { work?.cancel(); (_mode.value as? Mode.Preview)?.trip?.close() }
 
+    @Volatile private var why = R.string.no_route
     private suspend fun calculate(from: Fix, targets: List<Place>): Trip? = withContext(engine) {
-        val r = app.regions.current.value?.takeIf { it.routable } ?: return@withContext null
         val p = DoubleArray(2 + targets.size * 2); p[0] = from.lat; p[1] = from.lon; targets.forEachIndexed { i, t -> p[2 + i * 2] = t.lat; p[3 + i * 2] = t.lon }
-        try { val h = Engine.route(r.handle, p, if (from.speed > 2) from.bearing else -1.0, app.settings.avoid); try { Trip(h, targets) } catch (e: Exception) { Engine.closeTrip(h); throw e } }
-        catch (e: Exception) { Log.w("viaro", "route: ${e.message}"); null }
+        // The largest region that has all places; if it finds nothing, the next one.
+        val l = app.regions.candidates(*p); why = if (l.isNotEmpty()) R.string.no_route else if ((p.indices step 2).all { app.regions.at(p[it], p[it + 1]) != null }) R.string.no_border else R.string.no_map_there
+        for (r in l) try { val h = Engine.route(r.handle, p, if (from.speed > 2) from.bearing else -1.0, app.settings.avoid); return@withContext try { Trip(h, targets) } catch (e: Exception) { Engine.closeTrip(h); throw e } }
+        catch (e: Exception) { Log.w("viaro", "route in ${r.source.id}: ${e.message}") }
+        null
     }
 
     /** Calculates and shows a route; it starts by itself after a countdown. */
@@ -80,7 +83,7 @@ class Session(private val app: ViaroApp) {
         drop(); _mode.value = Mode.Calculating(targets)
         work = scope.launch {
             var waited = 0
-            while (app.regions.current.value == null && waited++ < 40) delay(250)  // just started: the map is still being opened
+            while (!app.regions.looked.value && waited++ < 40) delay(250)  // just started: the map is still being opened
             waited = 0
             while (app.locator.fix.value == null && waited++ < 40) { if (waited == 4) message.value = if (app.locator.allowed && app.locator.switchedOn) R.string.waiting_gps else R.string.no_position; delay(500) }
             val f = app.locator.fix.value
@@ -88,7 +91,7 @@ class Session(private val app: ViaroApp) {
             kotlinx.coroutines.withTimeoutOrNull(3500) { app.traffic.refresh() }  // a slow network must not hold up the route
             val t = calculate(f, targets)
             if (!isActive) { t?.close(); return@launch }
-            if (t == null) { _mode.value = Mode.Show(targets.last()); message.value = R.string.no_route; return@launch }
+            if (t == null) { _mode.value = Mode.Show(targets.last()); message.value = why; return@launch }
             message.value = null; app.settings.visited(targets.last()); _mode.value = Mode.Preview(t, if (atOnce) null else COUNTDOWN); look(false)
             for (s in (if (atOnce) 0 else COUNTDOWN) downTo 1) { _mode.value = Mode.Preview(t, s); delay(1000) }
             if (atOnce) _mode.value = Mode.Preview(t, null)
@@ -125,7 +128,7 @@ class Session(private val app: ViaroApp) {
         lastFix = f.time.coerceAtLeast(lastFix)
         if (driving) step { Engine.tripUpdate(it.handle, f.lat, f.lon, f.speed, f.bearing, f.accuracy, f.time) }
         else if (f.speed > 3) scope.launch {
-            val r = app.regions.current.value ?: return@launch
+            val r = app.regions.at(f.lat, f.lon) ?: run { _road.value = null; return@launch }; app.regions.prepare(r)
             val o = withContext(engine) { try { Engine.roadAt(r.handle, f.lat, f.lon, f.bearing)?.let { org.json.JSONObject(String(it)) } } catch (_: Exception) { null } }
             _road.value = o?.let { Road(it.getString("name"), it.getString("ref"), it.getInt("limit")) }; if (!driving) speed(f.speed, _road.value?.limit ?: 0)
         } else if (f.speed in 0.0..1.0) _road.value = null

@@ -7,7 +7,9 @@ object Engine {
     init { System.loadLibrary("viaro_jni") }
     @Throws(IOException::class) external fun open(path: String): Long
     external fun close(handle: Long)
-    @Throws(IOException::class) external fun tile(handle: Long, z: Int, x: Int, y: Int): ByteArray?
+    /** The tile of all [regions] together; with [world] the one of the world map, without what the regions show themselves. */
+    @Throws(IOException::class) external fun tile(world: Long, regions: LongArray, z: Int, x: Int, y: Int): ByteArray?
+    external fun covers(handle: Long, lat: Double, lon: Double): Boolean
     /** Reads the whole file once and compares checksums. Needed once per new region file, before anything else uses it. */
     @Throws(IOException::class) external fun verify(handle: Long)
     /** Prepares routing so the first route is quick. */

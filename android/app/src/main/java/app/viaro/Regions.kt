@@ -7,40 +7,78 @@ import kotlinx.coroutines.flow.StateFlow
 import java.io.File
 import kotlin.concurrent.thread
 
-data class RegionSource(val id: String, val nameRes: Int, val url: String)
+data class RegionSource(val id: String, val name: String, val url: String) {
+    /** Geofabrik's names may contain a slash ("us/california"). */
+    val file get() = id.replace('/', '~')
+}
 
-/** Where files are and which region is open. [current] changes only after a complete file is in place. */
-class Regions(context: Context) {
+/** Where files are and which regions are open. A region changes only after a complete file is in place. */
+class Regions(private val context: Context) {
     /** [routable] is false for files of the first test version, which only hold the map. */
-    data class Open(val handle: Long, val stamp: Long, val routable: Boolean)
+    data class Open(val source: RegionSource, val handle: Long, val stamp: Long, val size: Long, val routable: Boolean, val rules: Int)
 
     private val prefs = context.getSharedPreferences("regions", Context.MODE_PRIVATE)
     val dir = File(context.filesDir, "regions").apply { mkdirs() }
-    private val _current = MutableStateFlow<Open?>(null)
-    val current: StateFlow<Open?> = _current
-    @Volatile var problem: String? = null; private set
+    private val _all = MutableStateFlow<List<Open>>(emptyList())
+    /** Largest first: a larger region knows more ways around. */
+    val all: StateFlow<List<Open>> = _all
+    @Volatile var world = 0L; private set
+    /** True once the files were looked at. */
+    val looked = MutableStateFlow(false)
+    @Volatile private var warmed = 0L
 
-    fun file(id: String) = File(dir, "$id.viaro")
+    fun file(s: RegionSource) = File(dir, "${s.file}.viaro")
+    fun describe(s: RegionSource) { File(dir, "${s.file}.info").writeText("${s.id}\n${s.name}\n${s.url}\n$RULES") }
+    private fun rules(s: RegionSource) = try { File(dir, "${s.file}.info").readLines()[3].toInt() } catch (_: Exception) { 0 }
+    private fun source(f: File): RegionSource = try { File(dir, f.nameWithoutExtension + ".info").readLines().let { RegionSource(it[0], it[1], it[2]) } } catch (_: Exception) { switzerland(context).takeIf { it.file == f.nameWithoutExtension } ?: RegionSource(f.nameWithoutExtension.replace('~', '/'), f.nameWithoutExtension, "") }
 
-    /** Opens the region, or its newer version. Cheap when nothing changed. Not for the main thread. */
-    @Synchronized fun refresh(id: String) {
-        val f = file(id); val old = _current.value
-        if (!f.exists()) return
-        val stamp = f.lastModified()
-        if (old?.stamp == stamp) return
-        try {
-            val h = Engine.open(f.path)
-            try { if (prefs.getLong(id, 0) != stamp) { Engine.verify(h); prefs.edit().putLong(id, stamp).apply() } } catch (e: Exception) { Engine.close(h); throw e }
-            _current.value = Open(h, stamp, Engine.hasRoads(h)); problem = null
-            thread(name = "warm") { try { Engine.warm(h) } catch (e: Exception) { Log.e("viaro", "warm", e) } }
-            old?.let { Engine.close(it.handle) }
-        } catch (e: Exception) {
-            Log.e("viaro", "region $id cannot be opened", e); problem = e.message
-            File(dir, "$id.damaged").let { d -> d.delete(); f.renameTo(d) }  // offer a new download, do not fail again
+    /** The best region for all these points (lat, lon, ...), or null. */
+    fun at(vararg p: Double): Open? = candidates(*p).firstOrNull()
+    fun candidates(vararg p: Double): List<Open> = _all.value.filter { r -> r.routable && (p.indices step 2).all { Engine.covers(r.handle, p[it], p[it + 1]) } }
+
+    /** Makes the first route there quick. */
+    fun prepare(r: Open) { if (warmed == r.handle) return; warmed = r.handle; thread(name = "warm") { try { Engine.warm(r.handle) } catch (e: Exception) { Log.e("viaro", "warm", e) } } }
+
+    /** Opens new regions and newer versions, closes deleted ones. Cheap when nothing changed. Not for the main thread. */
+    @Synchronized fun refresh() {
+        if (world == 0L) world()
+        val files = dir.listFiles { f -> f.name.endsWith(".viaro") }.orEmpty().associateWith { it.lastModified() }; val old = _all.value; val now = ArrayList<Open>()
+        for ((f, stamp) in files) {
+            val s = source(f); val before = old.firstOrNull { it.source.file == s.file }
+            if (before?.stamp == stamp) { now.add(before); continue }
+            try {
+                val h = Engine.open(f.path)
+                try { if (prefs.getLong(s.file, 0) != stamp) { Engine.verify(h); prefs.edit().putLong(s.file, stamp).apply() } } catch (e: Exception) { Engine.close(h); throw e }
+                now.add(Open(s, h, stamp, f.length(), Engine.hasRoads(h), rules(s)))
+            } catch (e: Exception) {
+                Log.e("viaro", "region ${s.id} cannot be opened", e)
+                File(dir, "${s.file}.damaged").let { d -> d.delete(); f.renameTo(d) }  // offer a new download, do not fail again
+            }
         }
+        now.sortWith(compareBy({ -it.size }, { it.source.id }))
+        if (now != old) { _all.value = now; if (now.size == 1) prepare(now[0]); old.filter { o -> now.none { it.handle == o.handle } }.forEach { Engine.close(it.handle) } }
+        looked.value = true
     }
+    fun delete(s: RegionSource) { file(s).delete(); File(dir, "${s.file}.info").delete(); refresh() }
+
+    /** The built-in world map has to be a real file to be read in place. */
+    private fun world() = try {
+        val f = File(context.filesDir, "world.viaro"); val size = context.assets.openFd("world.viaro").use { it.length }
+        if (f.length() != size || prefs.getInt("world", 0) != BuildConfig.VERSION_CODE) { val t = File(context.filesDir, "world.new"); context.assets.open("world.viaro").use { i -> t.outputStream().use { i.copyTo(it) } }; t.renameTo(f); prefs.edit().putInt("world", BuildConfig.VERSION_CODE).apply() }
+        world = Engine.open(f.path)
+    } catch (e: Exception) { Log.e("viaro", "world map", e) }
 
     companion object {
-        val SWITZERLAND = RegionSource("switzerland", R.string.switzerland, "https://download.geofabrik.de/europe/switzerland-latest.osm.pbf")
+        /** Raised when newer versions take more out of the raw data: older regions are then renewed like those that are two weeks old. */
+        const val RULES = 1
+        fun switzerland(c: Context) = RegionSource("switzerland", c.getString(R.string.switzerland), "https://download.geofabrik.de/europe/switzerland-latest.osm.pbf")
     }
+}
+
+/** What is still to be downloaded and prepared: one small file each, shared with the import process. */
+class ImportQueue(c: Context) {
+    private val dir = File(c.filesDir, "queue").apply { mkdirs() }
+    fun all(): List<Pair<File, RegionSource>> = dir.listFiles().orEmpty().filter { !it.name.endsWith(".new") }.sortedBy { it.name }.mapNotNull { f -> try { f.readLines().let { f to RegionSource(it[0], it[1], it[2]) } } catch (_: Exception) { null } }
+    fun add(s: RegionSource) { if (all().any { it.second.id == s.id }) return; val f = File(dir, "%015d-%s".format(java.util.Locale.ROOT, System.currentTimeMillis(), s.file)); val t = File(f.path + ".new"); t.writeText("${s.id}\n${s.name}\n${s.url}"); t.renameTo(f) }
+    fun clear() { dir.listFiles().orEmpty().forEach { it.delete() } }
 }

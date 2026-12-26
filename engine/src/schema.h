@@ -3,10 +3,10 @@
 #include "pbf.h"
 namespace viaro {
 
-enum class Layer : uint8_t { Landcover, Landuse, Water, Waterway, Boundary, Aeroway, Road, Rail, Building, Peak, Poi, HouseNumber, Place, Count };
+enum class Layer : uint8_t { Landcover, Landuse, Water, Waterway, Boundary, Aeroway, Road, Rail, Building, Peak, Poi, HouseNumber, Place, Land, Ocean, Count };
 extern char const* const kLayerNames[size_t(Layer::Count)];
 
-enum class Key : uint8_t { Class, Name, Ref, Tunnel, Bridge, Oneway, Ramp, Height, MinHeight, Level, Rank, Ele, Number, Pop, Count };
+enum class Key : uint8_t { Class, Name, Ref, Tunnel, Bridge, Oneway, Ramp, Height, MinHeight, Level, Rank, Ele, Number, Pop, NameDe, Count };
 extern char const* const kKeyNames[size_t(Key::Count)];
 
 struct Prop { Key key; bool isInt; int64_t num; std::string str; int minZoom; };  // left out below minZoom

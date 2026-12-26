@@ -26,7 +26,8 @@ class MapSource(private val assets: AssetManager, private val regions: Regions) 
         if (url.host != HOST) throw IOException("offline map: ${url.host} refused")
         val p = url.pathSegments
         val data: ByteArray? = when (p.firstOrNull()) {
-            "tile" -> regions.current.value?.let { r -> tile(r.handle, p) }
+            "tile" -> regions.all.value.let { l -> if (l.isEmpty()) null else Engine.tile(0, handles(l), p[2].toInt(), p[3].toInt(), p[4].toInt()) }
+            "world" -> if (regions.world == 0L) null else Engine.tile(regions.world, handles(regions.all.value), p[2].toInt(), p[3].toInt(), p[4].toInt())
             "font" -> try { assets.open("fonts/${p[1]}/${p[2]}").use { it.readBytes() } } catch (_: IOException) { ByteArray(0) }
             else -> null
         }
@@ -35,7 +36,7 @@ class MapSource(private val assets: AssetManager, private val regions: Regions) 
             .body((data ?: ByteArray(0)).toResponseBody(binary)).build()
     }
 
-    private fun tile(handle: Long, p: List<String>): ByteArray? = Engine.tile(handle, p[2].toInt(), p[3].toInt(), p[4].toInt())
+    private fun handles(l: List<Regions.Open>) = LongArray(l.size) { l[it].handle }
 
     companion object { const val HOST = "map.viaro.invalid" }
 }

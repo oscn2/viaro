@@ -26,7 +26,7 @@ class ViaroApp : Application() {
         else MapLibre.getInstance(this, null, WellKnownTileServer.MapLibre)
         MapLibre.setConnected(true)  // tiles are local: never wait for a network
         HttpRequestUtil.setOkHttpClient(MapSource(assets, regions).client())
-        thread(name = "startup") { health.collectSystemReports(); if (!health.safeMode) regions.refresh(Regions.SWITZERLAND.id) }
+        thread(name = "startup") { health.collectSystemReports(); if (!health.safeMode) regions.refresh() }
     }
 
     private fun getProcessNameCompat(): String =

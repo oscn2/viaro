@@ -49,7 +49,7 @@ import java.util.Date
         if (q.isBlank()) { found = emptyList(); asked = ""; return@LaunchedEffect }
         delay(90); val text = q  // typing on cancels this
         val all = withContext(Dispatchers.Default) { app.bookmarks.search(text).map { it.place.copy(cls = if (it.home) "home" else "bookmark", metres = metresBetween(near.first, near.second, it.place.lat, it.place.lon)) } +
-            (app.regions.current.value?.let { r -> try { Place.answers(Engine.find(r.handle, text.toByteArray(), near.first, near.second, 20)) } catch (_: Exception) { emptyList() } } ?: emptyList()) }
+app.regions.all.value.flatMap { r -> try { Place.answers(Engine.find(r.handle, text.toByteArray(), near.first, near.second, 20)) } catch (_: Exception) { emptyList() } }.let { l -> if (app.regions.all.value.size < 2) l else l.sortedWith(compareBy({ -it.score }, { if (it.score >= 100) it.metres else 0.0 })).distinctBy { Triple(it.name, it.cls, "%.4f %.4f".format(java.util.Locale.ROOT, it.lat, it.lon)) } } }
         // Places picked before come first, the last one at the top.
         val old = app.settings.recent.filter { r -> all.none { it.near(r) < 40 } && Bookmarks.fits(text, r.name + " " + r.city) }.map { it.copy(metres = metresBetween(near.first, near.second, it.lat, it.lon)) }
         found = (old + all).sortedBy { app.settings.age(it) }
@@ -105,8 +105,8 @@ import java.util.Date
     FilterChip(s.noFerry, { s.noFerry = !s.noFerry; changed() }, { Text(stringResource(R.string.no_ferry)) }); FilterChip(s.noUnpaved, { s.noUnpaved = !s.noUnpaved; changed() }, { Text(stringResource(R.string.no_unpaved)) })
 }
 
-@Composable fun SettingsScreen(app: ViaroApp, status: ImportStatus?, onClose: () -> Unit, onUpdate: () -> Unit) {
-    val s = app.settings; val region by app.regions.current.collectAsStateWithLifecycle(); val marks by app.bookmarks.all.collectAsStateWithLifecycle(); val scope = rememberCoroutineScope(); var said by remember { mutableStateOf("") }; val c = LocalContext.current; val mine = stringResource(R.string.my_places)
+@Composable fun SettingsScreen(app: ViaroApp, status: ImportStatus?, onClose: () -> Unit, onMaps: () -> Unit) {
+    val s = app.settings; val maps by app.regions.all.collectAsStateWithLifecycle(); val marks by app.bookmarks.all.collectAsStateWithLifecycle(); val scope = rememberCoroutineScope(); var said by remember { mutableStateOf("") }; val c = LocalContext.current; val mine = stringResource(R.string.my_places)
     val res = androidx.compose.ui.platform.LocalResources.current
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { l -> scope.launch { said = withContext(Dispatchers.IO) { try { res.getString(R.string.imported, l.sumOf { app.bookmarks.import(it, mine) }) } catch (e: Exception) { res.getString(R.string.failed, e.message ?: "") } } } }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.google-earth.kml+xml")) { u -> if (u != null) scope.launch { said = withContext(Dispatchers.IO) { try { app.bookmarks.export(u); res.getString(R.string.exported) } catch (e: Exception) { res.getString(R.string.failed, e.message ?: "") } } } }
@@ -115,8 +115,9 @@ import java.util.Date
         @Composable fun head(r: Int) { HorizontalDivider(); Text(stringResource(r), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary) }
         @Composable fun switch(r: Int, v: Boolean, set: (Boolean) -> Unit) = Row(Modifier.fillMaxWidth().clickable { set(!v) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) { Text(stringResource(r), Modifier.weight(1f)); Switch(v, set) }
         head(R.string.map_data)
-        Text(stringResource(Regions.SWITZERLAND.nameRes) + (region?.let { " · " + DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(it.stamp)) } ?: ""))
-        if (status?.running == true) { Text(stringResource(if (status.phase == ImportStatus.Phase.DOWNLOAD) R.string.downloading else R.string.preparing) + "  ${status.percent} %"); LinearProgressIndicator({ status.percent / 100f }, Modifier.fillMaxWidth()) } else OutlinedButton(onUpdate) { Text(stringResource(R.string.update_now)) }
+        Text(maps.joinToString { it.source.name })
+        ImportProgress(status, emptyList()) {}
+        OutlinedButton(onMaps) { Text(stringResource(R.string.maps_button)) }
         switch(R.string.auto_update, s.autoUpdate) { s.autoUpdate = it }
         if (s.autoUpdate) switch(R.string.update_mobile, s.updateMobile) { s.updateMobile = it }
         head(R.string.traffic); TrafficSettings(app)

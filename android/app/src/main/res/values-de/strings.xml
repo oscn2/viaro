@@ -146,4 +146,25 @@
     <string name="x_slippery">Glatte Strasse</string>
     <string name="x_fog">Nebel</string>
     <string name="x_danger">Gefahr</string>
+    <string name="maps">Karten</string>
+    <string name="maps_button">Karten: laden, aktualisieren, löschen</string>
+    <string name="add_map">Karte hinzufügen</string>
+    <string name="add_map_text">Eine einfache Karte der ganzen Welt ist immer dabei. Für Strassen, Suche und Navigation die Region laden.</string>
+    <string name="find_region">Land oder Region</string>
+    <string name="whole">Alles laden</string>
+    <string name="download_size">%1$s werden heruntergeladen und dann auf diesem Telefon aufbereitet. Dafür braucht es etwa %2$s freien Speicher.</string>
+    <string name="on_mobile">Sie sind gerade mit mobilen Daten verbunden.</string>
+    <string name="big_region">Das ist sehr gross: Die Aufbereitung dauert lange und braucht viel Arbeitsspeicher. Kleinere Teile sind die sicherere Wahl.</string>
+    <string name="delete_map_text">Die Karte wird von diesem Telefon entfernt. Sie kann jederzeit wieder geladen werden.</string>
+    <string name="waiting">Danach: %s</string>
+    <string name="other_map">Andere Karte</string>
+    <string name="no_border">Start und Ziel liegen in verschiedenen Karten. Routen über den Kartenrand gehen noch nicht; eine gemeinsame Region wie «Alps» geht.</string>
+    <string name="no_map_there">Für diesen Ort gibt es noch keine Karte. Einstellungen → Karten lädt sie.</string>
+    <string name="k_nightlife">Nachtleben, Tanz</string>
+    <string name="k_sport">Sport</string>
+    <string name="k_park">Park, Garten</string>
+    <string name="k_health">Praxis</string>
+    <string name="k_office">Büro, Dienstleistung</string>
+    <string name="k_culture">Kultur, Verein</string>
+    <string name="k_nature">Natur</string>
 </resources>

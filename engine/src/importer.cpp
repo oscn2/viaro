@@ -1,4 +1,5 @@
 #include "importer.h"
+#include "coast.h"
 #include "geom.h"
 #include "pack.h"
 #include "roads.h"
@@ -78,11 +79,11 @@ public:
       // Cut into columns first: a big lake is not walked once for every tile.
       int const eb = extentBits(z), n = 1 << eb, buf = n >> 6;
       Line t;
-      for (int32_t tx = std::max(0, (all.x0 - buf) >> eb); tx <= (all.x1 + buf) >> eb; ++tx) {
+      for (int32_t tx = std::max(0, (all.x0 - buf) >> eb); tx <= std::min((1 << z) - 1, (all.x1 + buf) >> eb); ++tx) {
         std::vector<Polygon> col; Box cb{(tx << eb) - buf, INT32_MIN / 2, (tx << eb) + n + buf, INT32_MAX / 2}; int32_t y0 = INT32_MAX, y1 = INT32_MIN;
         cut(sp, cb, col, t); for (auto& c : col) { Box b = bounds(c.outer); y0 = std::min(y0, b.y0); y1 = std::max(y1, b.y1); }
         if (col.empty()) continue;
-        for (int32_t ty = std::max(0, (y0 - buf) >> eb); ty <= (y1 + buf) >> eb; ++ty) {
+        for (int32_t ty = std::max(0, (y0 - buf) >> eb); ty <= std::min((1 << z) - 1, (y1 + buf) >> eb); ++ty) {
           std::vector<Polygon> cell; cut(col, {cb.x0, (ty << eb) - buf, cb.x1, (ty << eb) + n + buf}, cell, t);
           if (cell.empty()) continue;
           begin(z, uint32_t(tx), uint32_t(ty));
@@ -92,13 +93,16 @@ public:
       }
     }
   }
+  void cell(Feature const& f, uint64_t id, int z, uint32_t tx, uint32_t ty, std::vector<Line>& rings) {
+    begin(z, tx, ty); for (auto& r : rings) { orient(r, true); path(r, true); } emit(f, z, tx, ty, 3, id);
+  }
   void flushAll() { for (size_t i = 0; i < kBuckets; ++i) flush(i); }
 
-private:
   static void scale(Line const& w, int z, Line& g) {
     int const sh = kWorldBits - z - extentBits(z), half = sh ? 1 << (sh - 1) : 0; g.clear();
     for (Pt p : w) { Pt q{(p.x + half) >> sh, (p.y + half) >> sh}; if (g.empty() || !(g.back() == q)) g.push_back(q); }
   }
+private:
   static void simplifyRing(Line const& r, double tol, Line& out) {
     // Split at the point farthest from the start, otherwise a ring collapses to its closing point.
     size_t far = 0; double best = -1;
@@ -117,8 +121,8 @@ private:
   static void orient(Line& r, bool outer) { if ((ringArea2(r) > 0) != outer) std::reverse(r.begin(), r.end()); }
   template <class Fn> static void eachTile(Box const& b, int z, Fn&& fn) {
     int const eb = extentBits(z), n = 1 << eb, buf = n >> 6;
-    for (int32_t tx = std::max(0, (b.x0 - buf) >> eb); tx <= (b.x1 + buf) >> eb; ++tx)
-      for (int32_t ty = std::max(0, (b.y0 - buf) >> eb); ty <= (b.y1 + buf) >> eb; ++ty)
+    for (int32_t tx = std::max(0, (b.x0 - buf) >> eb); tx <= std::min((1 << z) - 1, (b.x1 + buf) >> eb); ++tx)
+      for (int32_t ty = std::max(0, (b.y0 - buf) >> eb); ty <= std::min((1 << z) - 1, (b.y1 + buf) >> eb); ++ty)
         fn(uint32_t(tx), uint32_t(ty), Box{(tx << eb) - buf, (ty << eb) - buf, (tx << eb) + n + buf, (ty << eb) + n + buf});
   }
   void begin(int z, uint32_t tx, uint32_t ty) { m_geom.clear(); m_cur = {int32_t(tx) << extentBits(z), int32_t(ty) << extentBits(z)}; }
@@ -196,7 +200,7 @@ struct Saved { int64_t id; uint64_t offset; uint32_t count; };
 
 struct WayVisitor : pbf::Visitor {
   TileSink sink; NodeStore::Cursor nodes; std::vector<int64_t> const& wanted; std::unordered_map<int64_t, int> const& borders;
-  AppendFile& saveFile; std::vector<Saved> saved; std::vector<Feature> fs; Line line; uint64_t count = 0;
+  AppendFile& saveFile; std::vector<Saved> saved; std::vector<Feature> fs; Line line; uint64_t count = 0; std::vector<Line> coast;
   RoadBuilder& roads; SearchBuilder& search; unsigned worker;
   WayVisitor(Buckets& b, NodeStore const& n, std::vector<int64_t> const& w, std::unordered_map<int64_t, int> const& bo, AppendFile& s, RoadBuilder& r, SearchBuilder& se, unsigned wi)
     : sink(b), nodes(n), wanted(w), borders(bo), saveFile(s), roads(r), search(se), worker(wi) {}
@@ -211,6 +215,7 @@ struct WayVisitor : pbf::Visitor {
     if (member) saved.push_back({w.id, saveFile.append({reinterpret_cast<char const*>(line.data()), line.size() * sizeof(Pt)}), uint32_t(line.size())});
     if (border != borders.end()) sink.line(boundaryFeature(border->second), id, line);
     if (!use) return;
+    if (w.tags.get("natural") == "coastline") coast.push_back(line);
     bool const closed = w.refs.front() == w.refs.back() && line.size() >= 4;
     search.line(w.tags, line, worker);
     fs.clear(); lineFeatures(w.tags, closed, fs); for (auto const& f : fs) sink.line(f, id, line);
@@ -251,6 +256,48 @@ std::string buildTile(int z, std::vector<std::pair<RecordHead, std::string_view>
     pbBytes(tile, 3, layer);
   }
   return tile;
+}
+
+uint64_t drawCoast(std::vector<Line> const& coast, Buckets& buckets, unsigned th) {
+  constexpr int kFrom = 8; std::atomic<uint64_t> n{0};
+  parallelFor(15 - kFrom, std::min(th, 4u), [&](size_t i, unsigned) {
+    int const z = 14 - int(i), eb = extentBits(z); TileSink sink(buckets); std::vector<Line> scaled(coast.size()); for (size_t k = 0; k < coast.size(); ++k) TileSink::scale(coast[k], z, scaled[k]);
+    std::erase_if(scaled, [](Line const& l) { return l.size() < 2; });
+    for (auto& t : coastTiles(scaled, eb, 1 << eb >> 6, z == 14 ? 1.0 : 4.0, 3)) {
+      int32_t const n = 1 << eb, b = n >> 6, x0 = (int32_t(t.x) << eb) - b, y0 = (int32_t(t.y) << eb) - b; std::vector<Line> full{{{x0, y0}, {x0 + n + 2 * b, y0}, {x0 + n + 2 * b, y0 + n + 2 * b}, {x0, y0 + n + 2 * b}, {x0, y0}}};
+      Feature land(Layer::Land, z), sea(Layer::Ocean, z), island(Layer::Land, z); auto const c = t.shore ? "shore" : "open"; land.add(Key::Class, c); sea.add(Key::Class, c); island.add(Key::Class, "shore_island"); island.rank = 1;
+      if (t.shore || !t.sea) sink.cell(land, 1, z, t.x, t.y, full);
+      if (!t.shore && t.sea) sink.cell(sea, 2, z, t.x, t.y, full);
+      if (!t.water.empty()) sink.cell(sea, 2, z, t.x, t.y, t.water);
+      if (!t.islands.empty()) sink.cell(island, 3, z, t.x, t.y, t.islands);
+    }
+    sink.flushAll(); n += sink.records;
+  });
+  return n;
+}
+
+// Each bucket is sorted in memory and written as finished tiles.
+template <class Report> void writeTiles(Buckets& buckets, PackWriter& pack, unsigned th, ImportStats& st, Report&& report) {
+  {
+    std::atomic<uint64_t> tiles{0}, big{0}; std::atomic<size_t> done{0};
+    parallelFor(kBuckets, th, [&](size_t i, unsigned) {
+      {
+        MappedFile f(buckets.paths[i], true); Reader r(f.data(), f.size()); std::vector<std::pair<RecordHead, std::string_view>> recs;
+        while (r.more()) { auto h = r.raw<RecordHead>(); recs.push_back({h, r.bytes(h.size)}); }
+        std::sort(recs.begin(), recs.end(), [](auto const& a, auto const& b) {
+          auto t = [](RecordHead const& h) { return std::tuple(h.key, h.layer, h.rank, h.id); };
+          auto x = t(a.first), y = t(b.first); return x != y ? x < y : a.second < b.second;  // same input -> same file content
+        });
+        for (auto b = recs.cbegin(); b != recs.cend();) {
+          auto e = b; while (e != recs.cend() && e->first.key == b->first.key) ++e;
+          auto t = buildTile(int(b->first.key >> 56), b, e); uint64_t prev = big; while (t.size() > prev && !big.compare_exchange_weak(prev, t.size())) {}
+          pack.addTile(b->first.key, deflate(t)); ++tiles; b = e;
+        }
+      }
+      ::unlink(buckets.paths[i].c_str()); report(76 + 23.0 * double(++done) / kBuckets, "tiles");
+    });
+    pack.finish(); st.tiles = tiles; st.biggestTile = big;
+  }
 }
 
 struct TempFiles {
@@ -294,12 +341,12 @@ ImportStats importRegion(ImportOptions const& o) {
     std::sort(wanted.begin(), wanted.end()); wanted.erase(std::unique(wanted.begin(), wanted.end()), wanted.end());
     report(32, "areas");
   }
-  std::vector<Saved> saved;
+  std::vector<Saved> saved; std::vector<Line> coast;
   {
     auto [w0, w1] = in.range(pbf::Kind::Ways); AppendFile wf(wayPath); std::vector<std::unique_ptr<WayVisitor>> v; done = 0;
     for (unsigned i = 0; i < th; ++i) v.push_back(std::make_unique<WayVisitor>(buckets, nodes, wanted, borders, wf, roads, search, i));
     parallelFor(w1 - w0, th, [&, w0 = w0, w1 = w1](size_t i, unsigned w) { in.decode(w0 + i, *v[w]); report(32 + 33.0 * double(++done) / double(w1 - w0), "ways"); });
-    for (auto& x : v) { x->sink.flushAll(); st.ways += x->count; st.records += x->sink.records; saved.insert(saved.end(), x->saved.begin(), x->saved.end()); }
+    for (auto& x : v) { x->sink.flushAll(); st.ways += x->count; st.records += x->sink.records; saved.insert(saved.end(), x->saved.begin(), x->saved.end()); for (auto& l : x->coast) coast.push_back(std::move(l)); }
     st.tempBytes += wf.size();
   }
   {
@@ -325,35 +372,36 @@ ImportStats importRegion(ImportOptions const& o) {
     });
     for (auto& s : sinks) { s->flushAll(); st.records += s->records; }
   }
+  if (!coast.empty()) { st.records += drawCoast(coast, buckets, th); report(70, "coast"); }
   ::unlink(wayPath.c_str());
   PackWriter pack(partPath);
   report(70, "roads"); roads.build(nodes, pack, th); report(74, "search"); search.build(pack); searchPtr.reset(); report(76, "tiles");
   ::unlink(nodePath.c_str());
   for (auto& f : buckets.files) st.tempBytes += f->size();
   buckets.files.clear();
-  {
-    std::atomic<uint64_t> tiles{0}, big{0}; done = 0;
-    parallelFor(kBuckets, th, [&](size_t i, unsigned) {
-      {
-        MappedFile f(buckets.paths[i], true); Reader r(f.data(), f.size()); std::vector<std::pair<RecordHead, std::string_view>> recs;
-        while (r.more()) { auto h = r.raw<RecordHead>(); recs.push_back({h, r.bytes(h.size)}); }
-        std::sort(recs.begin(), recs.end(), [](auto const& a, auto const& b) {
-          auto t = [](RecordHead const& h) { return std::tuple(h.key, h.layer, h.rank, h.id); };
-          auto x = t(a.first), y = t(b.first); return x != y ? x < y : a.second < b.second;  // same input -> same file content
-        });
-        for (auto b = recs.cbegin(); b != recs.cend();) {
-          auto e = b; while (e != recs.cend() && e->first.key == b->first.key) ++e;
-          auto t = buildTile(int(b->first.key >> 56), b, e); uint64_t prev = big; while (t.size() > prev && !big.compare_exchange_weak(prev, t.size())) {}
-          pack.addTile(b->first.key, deflate(t)); ++tiles; b = e;
-        }
-      }
-      ::unlink(buckets.paths[i].c_str()); report(76 + 23.0 * double(++done) / kBuckets, "tiles");
-    });
-    pack.finish(); st.tiles = tiles; st.biggestTile = big;
-  }
+  writeTiles(buckets, pack, th, st, report);
   { Pack check(partPath); }  // never publish a file that cannot be opened
   if (std::rename(partPath.c_str(), o.output.c_str()) != 0) throw Error("cannot move the finished region file");
   st.bytes = MappedFile(o.output).size(); report(100, "done");
   return st;
+}
+
+ImportStats importWorld(ImportOptions const& o) {
+  unsigned const th = o.threads ? o.threads : std::max(1u, std::thread::hardware_concurrency()); ImportStats st; TempFiles tmp; std::string const partPath = o.output + ".part"; Buckets buckets(o.tempDir); tmp.paths = buckets.paths; tmp.paths.push_back(partPath);
+  { // kind|class|min zoom|name|German name|rank|lon lat lon lat;ring;ring
+    MappedFile f(o.input); std::string_view all(reinterpret_cast<char const*>(f.data()), f.size()); TileSink sink(buckets); uint64_t id = 0;
+    while (!all.empty()) {
+      auto nl = all.find('\n'); auto line = all.substr(0, nl); all.remove_prefix(nl == all.npos ? all.size() : nl + 1); std::string_view c[7]; for (int i = 0; i < 7; ++i) { auto b = i < 6 ? line.find('|') : line.npos; c[i] = line.substr(0, b); line.remove_prefix(b == line.npos ? line.size() : b + 1); }
+      std::vector<Line> parts(1); std::string const g(c[6]); char const* p = g.c_str(); while (*p) { if (*p == ';') { parts.emplace_back(); ++p; continue; } char* e; double lo = std::strtod(p, &e); if (e == p) throw Error("world file"); double la = std::strtod(e, &e); Pt q = project(la, lo); if (parts.back().empty() || !(parts.back().back() == q)) parts.back().push_back(q); p = e; while (*p == ' ') ++p; }
+      Layer const l = c[0] == "ocean" ? Layer::Ocean : c[0] == "water" ? Layer::Water : c[0] == "landcover" ? Layer::Landcover : c[0] == "landuse" ? Layer::Landuse : c[0] == "waterway" ? Layer::Waterway : c[0] == "boundary" ? Layer::Boundary : c[0] == "road" ? Layer::Road : Layer::Place;
+      Feature x(l, std::atoi(std::string(c[2]).c_str())); x.maxZoom = 7; int64_t const rank = std::atoll(std::string(c[5]).c_str()); ++id; x.add(Key::Class, c[1]);
+      if (l == Layer::Place) { x.rank = -rank; x.add(Key::Name, c[3]).add(Key::NameDe, c[4]).add(Key::Pop, rank); for (auto& q : parts) for (Pt u : q) sink.point(x, id, u); }
+      else if (l == Layer::Waterway || l == Layer::Boundary || l == Layer::Road) { if (l == Layer::Boundary) x.add(Key::Level, rank); for (auto& q : parts) if (q.size() > 1) sink.line(x, id, q); }
+      else { if (l == Layer::Water) x.add(Key::Name, c[3]); std::vector<Line> out, in; for (size_t i = 0; i < parts.size(); ++i) (i ? in : out).push_back(std::move(parts[i])); sink.area(x, id, buildPolygons(std::move(out), std::move(in))); }
+    }
+    sink.flushAll(); st.records = sink.records;
+  }
+  for (auto& f : buckets.files) f->size(); buckets.files.clear(); PackWriter pack(partPath); writeTiles(buckets, pack, th, st, [](double, char const*) {});
+  { Pack check(partPath); } if (std::rename(partPath.c_str(), o.output.c_str()) != 0) throw Error("cannot move the world file"); st.bytes = MappedFile(o.output).size(); return st;
 }
 }  // namespace viaro

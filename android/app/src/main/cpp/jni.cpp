@@ -2,6 +2,8 @@
 // a number, so a late call for a closed region returns null and never touches freed memory.
 #include "api.h"
 #include "importer.h"
+#include "tiles.h"
+#include <algorithm>
 #include <ctime>
 #include <jni.h>
 #include <memory>
@@ -28,14 +30,18 @@ JNIEXPORT jlong JNICALL Java_app_viaro_Engine_open(JNIEnv* e, jobject, jstring p
   return guarded<jlong>(e, 0, [&] { auto p = std::make_shared<Region const>(str(e, path)); std::unique_lock l(gLock); gPacks[gNext] = std::move(p); return gNext++; });
 }
 JNIEXPORT void JNICALL Java_app_viaro_Engine_close(JNIEnv*, jobject, jlong h) { std::unique_lock l(gLock); gPacks.erase(h); }
-JNIEXPORT jbyteArray JNICALL Java_app_viaro_Engine_tile(JNIEnv* e, jobject, jlong h, jint z, jint x, jint y) {
+// The tile of all these regions together. With a world map: its tile, without what the regions show better themselves.
+JNIEXPORT jbyteArray JNICALL Java_app_viaro_Engine_tile(JNIEnv* e, jobject, jlong world, jlongArray hs, jint z, jint x, jint y) {
   return guarded<jbyteArray>(e, nullptr, [&]() -> jbyteArray {
-    auto p = get(h); std::string t;
-    if (!p || z < 0 || x < 0 || y < 0 || !p->pack.tile(z, uint32_t(x), uint32_t(y), t)) return nullptr;
-    jbyteArray a = e->NewByteArray(jsize(t.size())); if (a) e->SetByteArrayRegion(a, 0, jsize(t.size()), reinterpret_cast<jbyte const*>(t.data()));
-    return a;
+    if (z < 0 || x < 0 || y < 0 || z > 20) return nullptr;
+    std::vector<jlong> ids(size_t(hs ? e->GetArrayLength(hs) : 0)); if (!ids.empty()) e->GetLongArrayRegion(hs, 0, jsize(ids.size()), ids.data());
+    std::vector<std::shared_ptr<Region const>> rs; for (jlong h : ids) if (auto p = get(h)) rs.push_back(std::move(p)); std::string t;
+    if (world) { auto w = get(world); if (!w || !w->pack.tile(z, uint32_t(x), uint32_t(y), t)) return nullptr; return bytes(e, z < 5 || rs.empty() ? t : withoutCovered(t, z, uint32_t(x), uint32_t(y), [&](Pt p) { return std::any_of(rs.begin(), rs.end(), [&](auto const& r) { return r->covers(p); }); })); }
+    std::vector<std::string> all; for (auto const& r : rs) if (r->pack.tile(z, uint32_t(x), uint32_t(y), t)) all.push_back(std::move(t));
+    return bytes(e, mergeTiles(all));
   });
 }
+JNIEXPORT jboolean JNICALL Java_app_viaro_Engine_covers(JNIEnv*, jobject, jlong h, jdouble la, jdouble lo) { auto p = get(h); return p && p->covers(la, lo); }
 JNIEXPORT void JNICALL Java_app_viaro_Engine_verify(JNIEnv* e, jobject, jlong h) { guarded<int>(e, 0, [&] { if (auto p = get(h)) p->pack.verify(); return 0; }); }
 JNIEXPORT void JNICALL Java_app_viaro_Engine_warm(JNIEnv* e, jobject, jlong h) { guarded<int>(e, 0, [&] { if (auto p = get(h); p && !p->roads.empty()) { std::lock_guard l(p->routing); p->ready(); } return 0; }); }
 JNIEXPORT jboolean JNICALL Java_app_viaro_Engine_hasRoads(JNIEnv*, jobject, jlong h) { auto p = get(h); return p && !p->roads.empty() && !p->search.empty(); }

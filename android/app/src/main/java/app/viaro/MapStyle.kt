@@ -9,29 +9,29 @@ import android.graphics.Path
 /** Fills the palette into assets/style.json (made by tools/make_style.py). */
 object MapStyle {
     private val day = mapOf(
-        "land" to "#F4F2EC", "residential" to "#E9E6E0", "commercial" to "#F0E4E0", "industrial" to "#E6E3EA", "park" to "#CDE8BE", "pitch" to "#B9DFC0",
-        "school" to "#F1ECD6", "hospital" to "#F6E1E1", "parking" to "#E4E6EC", "wood" to "#BFDDB0", "grass" to "#DDEBCB", "farm" to "#E6E9CC", "ice" to "#E6F3F8",
-        "rock" to "#DDDAD6", "sand" to "#F3E9C6", "wetland" to "#CBE3DA", "scrub" to "#D0E3BD", "water" to "#9CCBEA", "water_text" to "#2F6E99", "aeroway" to "#D3D3DE",
-        "motorway" to "#F28C3A", "motorway_case" to "#C4611A", "trunk" to "#F6AE55", "trunk_case" to "#CC7F2A", "primary" to "#FBD071", "primary_case" to "#D3A03F",
-        "secondary" to "#FDEBA4", "secondary_case" to "#CDB667", "minor" to "#FFFFFF", "minor_case" to "#CBC6BC", "track" to "#D9C9A3", "pedestrian" to "#EFEAF4", "path" to "#B08D5B",
-        "rail" to "#8A8A92", "boundary" to "#9A6FA5", "building" to "#DCD5CA", "building_line" to "#C6BDAF", "text" to "#2B2B2B", "text_soft" to "#5E5E5E", "halo" to "#FFFFFF",
-        "number" to "#7A746A", "ref_text" to "#FFFFFF", "ref_halo" to "#A97E22", "peak" to "#6B4B2A",
-        "poi_drive" to "#1F62B5", "poi_transit" to "#3C4FA3", "poi_health" to "#C0342F", "poi_food" to "#B8601A", "poi_shop" to "#7B3FA0", "poi_other" to "#4B6B4B")
+        "land" to "#F8F5EE", "residential" to "#F3EFE6", "commercial" to "#F6EEE2", "industrial" to "#EFEDEC", "park" to "#CBE9B9", "pitch" to "#B9E2B4",
+        "school" to "#F3EBDB", "hospital" to "#F8E4E2", "parking" to "#ECEBEA", "wood" to "#D2E8C3", "grass" to "#DDEFCF", "farm" to "#F1F0DC", "ice" to "#EEF7FB",
+        "rock" to "#E8E4DE", "sand" to "#F8EFD2", "wetland" to "#D3EADF", "scrub" to "#DBEBCB", "water" to "#A6D7F2", "water_text" to "#4A8DB8", "aeroway" to "#DEDEE6",
+        "motorway" to "#FBD27B", "motorway_case" to "#E5AC48", "trunk" to "#FDE3A3", "trunk_case" to "#E0BD6C", "primary" to "#FFF3D1", "primary_case" to "#DCC795",
+        "secondary" to "#FFFFFF", "secondary_case" to "#D5CFC2", "minor" to "#FFFFFF", "minor_case" to "#E0DBD0", "track" to "#E3DAC4", "pedestrian" to "#F3EDF3", "path" to "#C2AE8C",
+        "rail" to "#B4B3B8", "boundary" to "#A99BB5", "building" to "#EBE6DB", "building_line" to "#DBD4C6", "text" to "#3A3A3C", "text_soft" to "#77777C", "halo" to "#FFFFFF",
+        "number" to "#A39D92", "ref_text" to "#FFFFFF", "ref_halo" to "#8E8A7E", "peak" to "#8A6B4A",
+        "poi_drive" to "#2C67D4", "poi_transit" to "#4A5BC9", "poi_health" to "#CC423D", "poi_food" to "#C46F1A", "poi_shop" to "#A87408", "poi_other" to "#6B7079")
     private val night = mapOf(
-        "land" to "#1B1F26", "residential" to "#21262E", "commercial" to "#262731", "industrial" to "#24262F", "park" to "#1E3027", "pitch" to "#20362C",
-        "school" to "#292A2C", "hospital" to "#30262B", "parking" to "#262B35", "wood" to "#1B2B24", "grass" to "#1F2A26", "farm" to "#23291F", "ice" to "#2C3A44",
-        "rock" to "#282A2E", "sand" to "#312E25", "wetland" to "#1D2F30", "scrub" to "#202D25", "water" to "#12314A", "water_text" to "#6FA6CE", "aeroway" to "#343945",
-        "motorway" to "#C8702A", "motorway_case" to "#5E3414", "trunk" to "#A9702F", "trunk_case" to "#4F3617", "primary" to "#8B7038", "primary_case" to "#3F351E",
-        "secondary" to "#6B6040", "secondary_case" to "#35311F", "minor" to "#444B58", "minor_case" to "#14171C", "track" to "#4A4436", "pedestrian" to "#3B3D4A", "path" to "#6F6049",
-        "rail" to "#646A76", "boundary" to "#8A6A96", "building" to "#303641", "building_line" to "#3C4350", "text" to "#E6E6E6", "text_soft" to "#A9AEB8", "halo" to "#14171C",
-        "number" to "#8A909C", "ref_text" to "#FFFFFF", "ref_halo" to "#54451F", "peak" to "#C2A17C",
+        "land" to "#22252C", "residential" to "#262930", "commercial" to "#2A2B31", "industrial" to "#282A31", "park" to "#23382C", "pitch" to "#274032",
+        "school" to "#2D2C2E", "hospital" to "#35292D", "parking" to "#2B2E36", "wood" to "#212F28", "grass" to "#24302A", "farm" to "#282B28", "ice" to "#303D47",
+        "rock" to "#2B2D31", "sand" to "#33302A", "wetland" to "#213335", "scrub" to "#242F29", "water" to "#17344B", "water_text" to "#6C9CC0", "aeroway" to "#363A45",
+        "motorway" to "#8F733C", "motorway_case" to "#4A3C22", "trunk" to "#75633F", "trunk_case" to "#3E3626", "primary" to "#5F5847", "primary_case" to "#33312B",
+        "secondary" to "#4E525C", "secondary_case" to "#1B1D23", "minor" to "#414550", "minor_case" to "#1B1D23", "track" to "#45433D", "pedestrian" to "#3A3C47", "path" to "#6B6252",
+        "rail" to "#5C606B", "boundary" to "#7C708A", "building" to "#30343D", "building_line" to "#3B404A", "text" to "#EBEBF0", "text_soft" to "#9C9FA8", "halo" to "#1B1D23",
+        "number" to "#7F838D", "ref_text" to "#FFFFFF", "ref_halo" to "#5E5A50", "peak" to "#BDA283",
         "poi_drive" to "#7FB2F2", "poi_transit" to "#9AA8F0", "poi_health" to "#F0908B", "poi_food" to "#EBA766", "poi_shop" to "#C79BE6", "poi_other" to "#A4C2A4")
     private val token = Regex("@([a-z_]+)")
 
     fun json(c: Context, dark: Boolean, stamp: Long): String {
         val colours = if (dark) night else day
         return c.assets.open("style.json").bufferedReader().use { it.readText() }
-            .replace(token) { if (it.groupValues[1] == "stamp") stamp.toString() else colours.getValue(it.groupValues[1]) }
+            .replace(token) { if (it.groupValues[1] == "stamp") stamp.toString() else if (it.groupValues[1] == "wname") (if (java.util.Locale.getDefault().language == "de") "name_de" else "name") else colours.getValue(it.groupValues[1]) }
     }
 
     /** A one-colour shape; the style tints it. */

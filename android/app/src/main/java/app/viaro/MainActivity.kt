@@ -47,7 +47,7 @@ class MainActivity : ComponentActivity() {
     private val askLocation = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { app.locator.need("screen", true); if (app.locator.allowed) app.session.follow.value = true else app.session.message.value = R.string.no_position }
     private var centred = false
     private val imported = kotlinx.coroutines.flow.MutableStateFlow<List<DoubleArray>>(emptyList())
-    private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ImportService.start(this) }
+    private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ImportService.start(this, wanted); wanted = emptyList() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         if (savedInstanceState == null && !app.health.safeMode) app.health.startBegins()
@@ -79,13 +79,14 @@ class MainActivity : ComponentActivity() {
     }
     override fun onStop() { super.onStop(); app.locator.need("screen", false); app.health.startWorked() }  // leaving normally is not a failed start
 
-    private fun download() {
-        if (Build.VERSION.SDK_INT >= 33) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS) else ImportService.start(this)
+    private var wanted: List<RegionSource> = emptyList()
+    private fun download(l: List<RegionSource>) {
+        if (Build.VERSION.SDK_INT >= 33) { wanted = l; askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS) } else ImportService.start(this, l)
     }
 
     @Composable private fun Screen() {
         val session = app.session
-        val region by app.regions.current.collectAsStateWithLifecycle(); val mode by session.mode.collectAsStateWithLifecycle(); val nav by session.nav.collectAsStateWithLifecycle(); val fix by app.locator.fix.collectAsStateWithLifecycle()
+        val maps by app.regions.all.collectAsStateWithLifecycle(); val looked by app.regions.looked.collectAsStateWithLifecycle(); val mode by session.mode.collectAsStateWithLifecycle(); val nav by session.nav.collectAsStateWithLifecycle(); val fix by app.locator.fix.collectAsStateWithLifecycle()
         val road by session.road.collectAsStateWithLifecycle(); val message by session.message.collectAsStateWithLifecycle(); val following by session.follow.collectAsStateWithLifecycle(); val busy by session.rerouting.collectAsStateWithLifecycle(); val marks by app.bookmarks.all.collectAsStateWithLifecycle()
         var status by remember { mutableStateOf<ImportStatus?>(null) }
         var checked by remember { mutableStateOf(false) }; var interrupted by remember { mutableStateOf(false) }
@@ -96,7 +97,7 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(Unit) {
             lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 while (true) {
-                    status = withContext(Dispatchers.IO) { if (!app.health.safeMode) app.regions.refresh(Regions.SWITZERLAND.id); ImportStatus.read(this@MainActivity) }
+                    status = withContext(Dispatchers.IO) { if (!app.health.safeMode) app.regions.refresh(); ImportStatus.read(this@MainActivity) }
                     // "running" also depends on the clock, so it has to be asked again each time even if the file did not change
                     interrupted = status?.let { !it.running && it.phase <= ImportStatus.Phase.PROCESS } == true
                     checked = true; delay(if (status?.running == true) 600 else 2000)
@@ -104,8 +105,9 @@ class MainActivity : ComponentActivity() {
             }
         }
         // An import that was cut off (killed, power lost) goes on by itself.
-        LaunchedEffect(interrupted) { if (interrupted && !app.health.safeMode) ImportService.start(this@MainActivity) }
-        LaunchedEffect(region?.stamp, checked) { val r = region; if (r != null && checked && app.settings.autoUpdate && !app.health.safeMode && status?.running != true && status?.phase != ImportStatus.Phase.STOPPED) { delay(60_000); if (!session.driving && System.currentTimeMillis() - r.stamp > 14 * 86_400_000L && (app.settings.updateMobile || freeNetwork())) ImportService.start(this@MainActivity) } }
+        LaunchedEffect(interrupted) { if (interrupted && !app.health.safeMode) ImportService.start(this@MainActivity, emptyList()) }
+        LaunchedEffect(maps, checked) { if (maps.isNotEmpty() && checked && app.settings.autoUpdate && !app.health.safeMode && status?.running != true && status?.phase != ImportStatus.Phase.STOPPED) { delay(60_000); val old = maps.filter { (it.rules < Regions.RULES || System.currentTimeMillis() - it.stamp > 14 * 86_400_000L) && it.source.url.isNotEmpty() }
+            if (!session.driving && old.isNotEmpty() && (app.settings.updateMobile || freeNetwork())) ImportService.start(this@MainActivity, old.map { it.source }) } }
         LaunchedEffect(drawn) { if (drawn) { delay(4000); app.health.startWorked() } }
         LaunchedEffect(drawn, fix != null) { if (drawn && fix != null && !centred) { centred = true; if (mode is Mode.Browse) session.follow.value = true } }
 
@@ -134,11 +136,11 @@ class MainActivity : ComponentActivity() {
         val den = LocalDensity.current; val side = with(den) { if (wide) 390.dp.toPx().toDouble() else 0.0 }
         SideEffect { driver.padding = if (wide) doubleArrayOf(if (topH + bottomH > 0) side else 0.0, 0.0, 0.0, 0.0) else doubleArrayOf(0.0, topH.toDouble(), 0.0, bottomH.toDouble()) }
         Box(Modifier.fillMaxSize().pointerInput(Unit) { awaitPointerEventScope { while (true) { val e = awaitPointerEvent(PointerEventPass.Initial); driver.touched(); if (e.type == PointerEventType.Press) session.stopCountdown(); if (locked()) unlock(); } } }) {
-            MapScreen(region, driver, Modifier.fillMaxSize(), onTap = { p ->
+            MapScreen(if (app.health.safeMode) 0L else if (!looked) null else maps.fold(1L) { a, m -> a * 31 + m.stamp }, driver, Modifier.fillMaxSize(), onTap = { p ->
                 session.stopCountdown()
                 val m = session.mode.value; if (m is Mode.Browse || m is Mode.Show) scope.launch { val z = driver.map?.cameraPosition?.zoom ?: 15.0; val reach = 24 * 40_075_000 * Math.cos(Math.toRadians(p.latitude)) / 512 / Math.pow(2.0, z)
                     val mark = marks.firstOrNull { metresBetween(it.place.lat, it.place.lon, p.latitude, p.longitude) < reach * 1.6 }?.place
-                    val f = mark ?: withContext(Dispatchers.Default) { try { region?.let { r -> Engine.describe(r.handle, p.latitude, p.longitude, reach)?.let { Place.of(org.json.JSONObject(String(it))) } } } catch (_: Exception) { null } }
+                    val f = mark ?: withContext(Dispatchers.Default) { try { app.regions.at(p.latitude, p.longitude)?.let { r -> Engine.describe(r.handle, p.latitude, p.longitude, reach)?.let { Place.of(org.json.JSONObject(String(it))) } } } catch (_: Exception) { null } }
                     if (f != null) session.show(f.copy(metres = -1.0)) else session.browse() }
             }, onHold = { p -> if (!session.driving) session.show(Place(getString(R.string.dropped_pin), p.latitude, p.longitude, "%.5f, %.5f".format(java.util.Locale.ROOT, p.latitude, p.longitude))) }, onDrawn = { drawn = true })
             driver.puck?.let { k -> val s = 46.dp; val h = with(den) { s.toPx() / 2 }
@@ -149,7 +151,7 @@ class MainActivity : ComponentActivity() {
             Box(Modifier.align(Alignment.TopStart).then(area).onSizeChanged { topH = it.height + 40 }) {
                 val m = mode
                 if (m is Mode.Driving) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { TurnPanel(m.trip, nav, busy, Modifier.fillMaxWidth()); if (!busy) TroubleBar(troubles, nav?.at ?: 0.0) }
-                else if (region?.routable == true && !app.health.safeMode) Surface({ page = "search" }, Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(27.dp), shadowElevation = 5.dp) { Row(verticalAlignment = Alignment.CenterVertically) {
+                else if (!app.health.safeMode) Surface({ page = "search" }, Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(27.dp), shadowElevation = 5.dp) { Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton({ page = "settings" }) { Icon(Icons.menu, stringResource(R.string.settings)) }; Text(stringResource(R.string.search_hint), Modifier.weight(1f), fontSize = 17.sp); Icon(Icons.search, null, Modifier.padding(end = 16.dp)) } }
             }
             // Bottom: what belongs to the current step
@@ -171,11 +173,12 @@ class MainActivity : ComponentActivity() {
                     is Mode.Preview -> PreviewPanel(app, m, Modifier.fillMaxWidth())
                     is Mode.Calculating -> Panel { Text(stringResource(R.string.calculating)); LinearProgressIndicator(Modifier.fillMaxWidth()) }
                     is Mode.Show -> PlacePanel(app, m.place, Modifier.fillMaxWidth())
-                    Mode.Browse -> if (checked && (region?.routable != true || status?.running == true)) DataPanel(status, region?.routable == true, region != null)
+                    Mode.Browse -> if (checked && looked && (maps.none { it.routable } || status?.running == true || status?.phase == ImportStatus.Phase.FAILED)) DataPanel(status, maps.any { it.routable }, maps.isNotEmpty()) { page = "maps" }
                 }
             }
             if (page == "search") SearchScreen(app, { driver.map?.cameraPosition?.target?.let { it.latitude to it.longitude } ?: (46.9 to 8.2) }, { page = "" }) { p -> page = ""; app.settings.visited(p); session.show(p) }
-            if (page == "settings") SettingsScreen(app, status, { page = "" }) { download() }
+            if (page == "settings") SettingsScreen(app, status, { page = "" }) { page = "maps" }
+            if (page == "maps") MapsScreen(app, status, { page = "settings" }) { download(it) }
         }
     }
 
@@ -189,16 +192,13 @@ class MainActivity : ComponentActivity() {
     @Composable private fun Panel(content: @Composable ColumnScope.() -> Unit) =
         ElevatedCard { Column(Modifier.padding(16.dp), Arrangement.spacedBy(10.dp), content = content) }
 
-    @Composable private fun DataPanel(s: ImportStatus?, update: Boolean, old: Boolean) = Panel {
-        val name = stringResource(Regions.SWITZERLAND.nameRes)
-        if (s?.running == true) {
-            Text(stringResource(if (s.phase == ImportStatus.Phase.DOWNLOAD) R.string.downloading else R.string.preparing) + "  ${s.percent} %")
-            LinearProgressIndicator({ s.percent / 100f }, Modifier.fillMaxWidth())
-            TextButton({ ImportService.cancel(this@MainActivity) }) { Text(stringResource(R.string.cancel)) }
-        } else if (!update) {
-            Text(stringResource(R.string.no_map_title, name), style = MaterialTheme.typography.titleMedium)
-            Text(if (s?.phase == ImportStatus.Phase.FAILED) stringResource(R.string.failed, s.message) else stringResource(if (old) R.string.old_map_text else R.string.no_map_text))
-            Button({ download() }) { Text(stringResource(if (s?.phase == ImportStatus.Phase.FAILED) R.string.retry else R.string.download)) }
+    @Composable private fun DataPanel(s: ImportStatus?, any: Boolean, old: Boolean, onMaps: () -> Unit) {
+        val swiss = Regions.switzerland(this); var waiting by remember { mutableStateOf<List<RegionSource>>(emptyList()) }; LaunchedEffect(s) { waiting = withContext(Dispatchers.IO) { ImportQueue(this@MainActivity).all().map { it.second } } }
+        if (s?.running == true || waiting.isNotEmpty()) Panel { ImportProgress(s, waiting) { download(emptyList()) } }
+        else if (!any) Panel {
+            Text(stringResource(R.string.no_map_title, swiss.name), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(if (old) R.string.old_map_text else R.string.no_map_text))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Button({ download(listOf(swiss)) }) { Text(stringResource(R.string.download)) }; OutlinedButton(onMaps) { Text(stringResource(R.string.other_map)) } }
         }
     }
 

@@ -8,4 +8,6 @@ struct ImportOptions {
 };
 struct ImportStats { uint64_t nodes = 0, ways = 0, relations = 0, records = 0, tiles = 0, bytes = 0, tempBytes = 0, biggestTile = 0; };
 ImportStats importRegion(ImportOptions const& o);
+// The built-in world map from a text file made by tools/make_world.py; only map tiles, zoom 0 to 7.
+ImportStats importWorld(ImportOptions const& o);
 }  // namespace viaro

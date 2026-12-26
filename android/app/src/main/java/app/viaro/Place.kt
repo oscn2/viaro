@@ -9,7 +9,7 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /** Something one can drive to. [cls] picks the icon and colour; [metres] is only filled for search results. */
-data class Place(val name: String, val lat: Double, val lon: Double, val city: String = "", val cls: String = "", val extra: List<String> = emptyList(), val metres: Double = -1.0, val ahead: Double = -1.0) {
+data class Place(val name: String, val lat: Double, val lon: Double, val city: String = "", val cls: String = "", val extra: List<String> = emptyList(), val metres: Double = -1.0, val ahead: Double = -1.0, val score: Double = 0.0) {
     fun near(o: Place) = metresBetween(lat, lon, o.lat, o.lon)
     val hours get() = extra.getOrElse(0) { "" }
     val phone get() = extra.getOrElse(1) { "" }
@@ -19,7 +19,7 @@ data class Place(val name: String, val lat: Double, val lon: Double, val city: S
         /** From the engine's answer. */
         fun of(o: JSONObject): Place {
             val nr = o.optString("nr"); val name = o.optString("name")
-            return Place(if (nr.isEmpty()) name else "$name $nr", o.getDouble("lat"), o.getDouble("lon"), o.optString("city"), o.optString("cls"), o.optString("extra").split('\u001f').filterIndexed { i, _ -> i < 5 }, o.optDouble("m", -1.0), o.optDouble("at", -1.0))
+            return Place(if (nr.isEmpty()) name else "$name $nr", o.getDouble("lat"), o.getDouble("lon"), o.optString("city"), o.optString("cls"), o.optString("extra").split('\u001f').filterIndexed { i, _ -> i < 5 }, o.optDouble("m", -1.0), o.optDouble("at", -1.0), o.optDouble("score", 0.0))
         }
         fun answers(b: ByteArray?): List<Place> { if (b == null) return emptyList(); val a = JSONArray(String(b)); return List(a.length()) { of(a.getJSONObject(it)) } }
         fun json(l: List<Place>) = JSONArray().apply { l.forEach { put(JSONObject().put("name", it.name).put("lat", it.lat).put("lon", it.lon).put("city", it.city).put("cls", it.cls)) } }.toString()

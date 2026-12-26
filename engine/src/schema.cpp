@@ -4,8 +4,8 @@
 #include <initializer_list>
 namespace viaro {
 using SV = std::string_view;
-char const* const kLayerNames[] = {"landcover", "landuse", "water", "waterway", "boundary", "aeroway", "road", "rail", "building", "peak", "poi", "housenumber", "place"};
-char const* const kKeyNames[] = {"class", "name", "ref", "tunnel", "bridge", "oneway", "ramp", "h", "mh", "level", "rank", "ele", "nr", "pop"};
+char const* const kLayerNames[] = {"landcover", "landuse", "water", "waterway", "boundary", "aeroway", "road", "rail", "building", "peak", "poi", "housenumber", "place", "land", "ocean"};
+char const* const kKeyNames[] = {"class", "name", "ref", "tunnel", "bridge", "oneway", "ramp", "h", "mh", "level", "rank", "ele", "nr", "pop", "name_de"};
 
 static bool in(SV v, std::initializer_list<SV> l) { return std::find(l.begin(), l.end(), v) != l.end(); }
 static bool yes(SV v) { return !v.empty() && v != "no"; }
@@ -47,6 +47,27 @@ static constexpr PoiRule kPois[] = {
     {"leisure", "playground", "playground", 14, 28}, {"historic", "castle", "castle", 12, 6}, {"mountain_pass", "yes", "pass", 11, 3},
     {"highway", "traffic_signals", "signals", 14, 60}, {"shop", "", "shop", 14, 25}};
 
+// Everything else that has a name can be found too, except what only helps on foot at that spot or is technical.
+static SV anyPlace(pbf::Tags const& t, int& rank) {
+  if (t.get("name").empty() || !t.get("highway").empty() || !t.get("boundary").empty() || !t.get("route").empty() || !t.get("waterway").empty() || !t.get("place").empty() || !t.get("public_transport").empty() || !t.get("power").empty()) return {};
+  SV const a = t.get("amenity"), l = t.get("leisure"), h = t.get("historic"), u = t.get("landuse"), o = t.get("tourism"), m = t.get("man_made"), n = t.get("natural");
+  if (in(a, {"parking_space", "parking_entrance", "bench", "waste_basket", "waste_disposal", "vending_machine", "telephone", "clock", "hunting_stand", "grit_bin", "letter_box", "post_box", "loading_dock", "bicycle_parking", "motorcycle_parking"})) return {};
+  if (in(h, {"boundary_stone", "milestone", "wayside_cross", "stone"}) || (o == "information" && !in(t.get("information"), {"office", "visitor_centre"})) || in(m, {"street_cabinet", "charge_point", "manhole", "survey_point", "surveillance", "utility_pole", "cairn"}) || in(n, {"tree", "tree_row", "stone", "rock"})) return {};
+  rank = 30;
+  if (in(a, {"nightclub", "casino", "stripclub", "gambling", "hookah_lounge", "swingerclub"}) || in(l, {"dance", "adult_gaming_centre", "amusement_arcade", "escape_game", "hackerspace"})) { rank = 19; return "nightlife"; }
+  if (in(a, {"dentist", "clinic", "veterinary", "nursing_home"}) || yes(t.get("healthcare"))) { rank = 23; return "health"; }
+  if (in(a, {"kindergarten", "childcare", "college", "music_school", "driving_school", "language_school", "prep_school", "research_institute"})) { rank = 24; return "school"; }
+  if (in(l, {"park", "garden", "nature_reserve", "dog_park", "picnic_table"}) || in(u, {"recreation_ground", "cemetery", "allotments", "village_green"}) || in(o, {"picnic_site"})) return "park";
+  if (!l.empty() || !t.get("sport").empty() || t.get("club") == "sport") { rank = 24; return "sport"; }
+  if (in(a, {"arts_centre", "community_centre", "social_facility", "social_centre", "conference_centre", "events_venue", "exhibition_centre", "music_venue", "studio", "public_bookcase", "fountain", "monastery"}) || in(o, {"gallery", "artwork", "theme_park", "aquarium"}) || !h.empty() || !t.get("club").empty()) { rank = h.empty() && o != "artwork" ? 25 : 36; return "culture"; }
+  if (in(o, {"apartment", "chalet", "motel", "wilderness_hut", "caravan_site"})) { rank = 26; return o == "wilderness_hut" ? "hut" : o == "caravan_site" ? "camping" : "hotel"; }
+  if (yes(t.get("office")) || yes(t.get("craft")) || in(a, {"courthouse", "embassy", "prison", "customs", "coworking_space", "car_rental", "bicycle_rental", "car_sharing", "vehicle_inspection", "marketplace", "food_court", "ice_cream", "biergarten", "money_transfer", "bureau_de_change"})) { rank = a.empty() ? 32 : 22; return a == "food_court" || a == "biergarten" ? "restaurant" : a == "ice_cream" ? "cafe" : "office"; }
+  if (in(u, {"forest", "vineyard", "winter_sports", "orchard"})) { rank = 36; return "nature"; }
+  if (!n.empty()) { if (n == "water") return {}; rank = 34; return "nature"; }
+  if (!a.empty() || !o.empty() || !m.empty() || !t.get("aerialway").empty() || !t.get("aeroway").empty() || !t.get("military").empty() || !t.get("emergency").empty() || !t.get("building").empty() || in(u, {"industrial", "commercial", "retail", "religious", "military", "farmyard", "education"}) || !t.get("website").empty() || !t.get("contact:website").empty() || !t.get("phone").empty() || !t.get("opening_hours").empty()) { rank = a.empty() ? 38 : 32; return "place"; }
+  return {};
+}
+
 static void poi(pbf::Tags const& t, std::vector<Feature>& out) {
   if (yes(t.get("disused")) || yes(t.get("abandoned"))) return;
   for (auto const& r : kPois) {
@@ -60,11 +81,12 @@ static void poi(pbf::Tags const& t, std::vector<Feature>& out) {
     if (r.cls == "pass") f.add(Key::Ele, t.get("ele"));
     out.push_back(std::move(f)); return;
   }
+  int rank = 0; if (SV c = anyPlace(t, rank); !c.empty()) { Feature f(Layer::Poi, 14); f.rank = rank; f.add(Key::Class, c).add(Key::Name, t.get("name")).add(Key::Rank, rank); out.push_back(std::move(f)); }
 }
 std::string_view poiClass(pbf::Tags const& t, int* rank) {
   if (yes(t.get("disused")) || yes(t.get("abandoned"))) return {};
   for (auto const& r : kPois) { SV v = t.get(r.key); if (v.empty() || v == "no" || (!r.value.empty() && v != r.value)) continue; if (rank) *rank = r.rank; return r.cls; }
-  return {};
+  int k = 0; SV c = anyPlace(t, k); if (rank && !c.empty()) *rank = k; return c;
 }
 static void houseNumber(pbf::Tags const& t, std::vector<Feature>& out) {
   if (SV n = t.get("addr:housenumber"); !n.empty()) { Feature f(Layer::HouseNumber, 14); f.add(Key::Number, n); out.push_back(std::move(f)); }
@@ -180,13 +202,13 @@ bool isArea(pbf::Tags const& t) {
   SV a = t.get("area"); if (a == "yes") return true; if (a == "no") return false;
   if (yes(t.get("building"))) return true;
   if (!t.get("highway").empty() || !t.get("barrier").empty()) return false;
-  for (SV k : {"natural", "landuse", "leisure", "amenity", "tourism", "shop", "aeroway", "historic"}) if (!t.get(k).empty()) return true;
+  for (SV k : {"natural", "landuse", "leisure", "amenity", "tourism", "shop", "aeroway", "historic", "office", "craft", "healthcare", "club", "sport", "man_made", "military"}) if (!t.get(k).empty()) return true;
   return t.get("waterway") == "riverbank";
 }
 bool interesting(pbf::Tags const& t) {
   for (auto const& i : t.items)
     if (in(i.key, {"building", "highway", "landuse", "natural", "leisure", "amenity", "waterway", "railway", "aeroway", "tourism", "shop", "route",
-                   "aerialway", "historic", "addr:housenumber", "place", "mountain_pass"})) return true;
+                   "aerialway", "historic", "addr:housenumber", "place", "mountain_pass", "office", "craft", "healthcare", "club", "sport", "man_made", "emergency", "military"})) return true;
   return false;
 }
 Feature boundaryFeature(int level) { Feature f(Layer::Boundary, level <= 2 ? 5 : 7); f.add(Key::Level, level); return f; }

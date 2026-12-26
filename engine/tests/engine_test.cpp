@@ -6,7 +6,10 @@
 #include "../src/pack.h"
 #include "../src/schema.h"
 #include "../src/search.h"
-#include "traffic.h"
+#include "../src/coast.h"
+#include "../src/tiles.h"
+#include "../src/traffic.h"
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
@@ -96,6 +99,18 @@ int main(int c, char** v) {
     for (size_t k = 1; k < good.size(); ++k) throws([&] { parseSituations(std::string_view(good).substr(0, k)); });
     for (int k = 0; k < 3000; ++k) { std::string d = good; for (int q = 0; q < 6; ++q) d[rnd() % d.size()] = "<>/&;\"'= a!-]["[rnd() % 14]; std::string const heap(d); throws([&] { parseSituations(heap); }); }
     Incident i; i.start = 1000; i.end = 5000; CHECK(i.active(2000) && !i.active(6000) && !i.active(50)); i.periods = {{1000, 1500}, {4000, 0}}; CHECK(!i.active(2000) && i.active(4500)); }
+  // shoreline: water on the right of the line
+  { Line up{{100, 5000}, {100, -1000}}, island{{2000, 2000}, {2000, 2600}, {2600, 2600}, {2600, 2000}, {2000, 2000}};  // northwards at x = 100: water in the east
+    auto v = coastTiles({up, island}, 12, 64, 1, 2); auto at = [&](uint32_t x, uint32_t y) { for (auto& t : v) if (t.x == x && t.y == y) return &t; return (CoastTile*)nullptr; };
+    auto t = at(0, 0); CHECK(t && t->shore && t->water.size() == 1 && t->islands.size() == 1); if (t) { CHECK(inside({3000, 3000}, t->water[0]) && !inside({50, 3000}, t->water[0])); CHECK(inside({2300, 2300}, t->islands[0])); }
+    CHECK(at(1, 0) == nullptr);  // the line ends in the tile below: nothing is guessed near an open end
+    Line ring = island; std::reverse(ring.begin(), ring.end()); auto lagoon = coastTiles({ring}, 12, 64, 1, 1); CHECK(lagoon.size() == 3 && lagoon[0].shore && lagoon[0].water.size() == 1 && !lagoon[1].sea);
+    auto sea = coastTiles({island}, 12, 64, 1, 2); CHECK(!sea.empty() && sea[0].islands.size() == 1); for (size_t k = 1; k < sea.size(); ++k) CHECK(sea[k].sea);
+    for (int k = 0; k < 400; ++k) { std::vector<Line> l(1 + rnd() % 6); for (auto& w : l) { Pt p{int32_t(rnd() % 20000), int32_t(rnd() % 20000)}; for (int q = 0; q < 12; ++q) { w.push_back(p); p.x += int32_t(rnd() % 3000) - 1500; p.y += int32_t(rnd() % 3000) - 1500; } if (rnd() % 2) w.push_back(w[0]); } coastTiles(l, 12, 64, 4, 3); } }
+  // tiles put together: the same way in both regions once, damage noticed or harmless
+  { Pack p(out); std::string a, b; size_t mid = p.tileCount() / 2; for (size_t k = 0; k < 40; ++k) { auto e = p.entry(mid + k).key; p.tile(int(e >> 56), uint32_t(e >> 28) & 0xfffffff, uint32_t(e) & 0xfffffff, a); auto twice = mergeTiles({a, a}); CHECK(twice.size() <= a.size() + 64 && mergeTiles({twice, a}) == twice);
+      CHECK(withoutCovered(a, 14, 0, 0, [](Pt) { return true; }).empty()); CHECK(withoutCovered(a, 14, 0, 0, [](Pt) { return false; }).size() == a.size()); 
+      for (int q = 0; q < 20; ++q) { b = a; for (int w = 0; w < 5; ++w) b[rnd() % b.size()] ^= char(1 + rnd() % 255); throws([&] { mergeTiles({b, a}); }); throws([&] { withoutCovered(b, 14, 1, 1, [](Pt) { return true; }); }); } } }
   // damaged downloads
   std::string const src = slurp(pbf); noticed = 0;
   for (int i = 0; i < 25; ++i) {

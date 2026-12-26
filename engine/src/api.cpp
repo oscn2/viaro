@@ -9,8 +9,8 @@ using SV = std::string_view;
 namespace {
 void quote(std::string& o, SV s) { o += '"'; for (char c : s) { if (c == '"' || c == '\\') { o += '\\'; o += c; } else if (uint8_t(c) < 0x20) o += c == 0x1f ? "\\u001f" : " "; else o += c; } o += '"'; }
 void hitJson(std::string& o, Hit const& h) {
-  double la, lo; unproject(h.p, la, lo); char b[120]; o += "{\"name\":"; quote(o, h.name); o += ",\"nr\":"; quote(o, h.number); o += ",\"city\":"; quote(o, h.city); o += ",\"cls\":"; quote(o, h.cls); o += ",\"extra\":"; quote(o, h.extra);
-  std::snprintf(b, sizeof b, ",\"lat\":%.6f,\"lon\":%.6f,\"m\":%.0f", la, lo, h.metres); o += b;
+  double la, lo; unproject(h.p, la, lo); char b[160]; o += "{\"name\":"; quote(o, h.name); o += ",\"nr\":"; quote(o, h.number); o += ",\"city\":"; quote(o, h.city); o += ",\"cls\":"; quote(o, h.cls); o += ",\"extra\":"; quote(o, h.extra);
+  std::snprintf(b, sizeof b, ",\"lat\":%.6f,\"lon\":%.6f,\"m\":%.0f,\"score\":%.3f", la, lo, h.metres, h.score); o += b;
 }
 std::string hitsJson(std::vector<Hit> const& v) { std::string o = "["; for (auto const& h : v) { if (o.size() > 1) o += ','; hitJson(o, h); o += '}'; } return o + "]"; }
 template <class F> void eachClass(SV s, F&& f) { while (!s.empty()) { size_t e = std::min(s.find(','), s.size()); f(s.substr(0, e)); s.remove_prefix(std::min(s.size(), e + 1)); } }

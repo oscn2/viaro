@@ -52,7 +52,7 @@ class ImportService : Service() {
         else startForeground(1, notification(0, true))
         if (intent?.action == ACTION_CANCEL) {
             cancelled = true; Engine.cancelImport()
-            if (!busy.get()) finish()
+            if (!busy.get()) { ImportQueue(this).clear(); ImportStatus.write(this, ImportStatus(ImportStatus.Phase.STOPPED, 0, "", System.currentTimeMillis())); finish() }
             return START_NOT_STICKY
         }
         if (busy.compareAndSet(false, true)) { cancelled = false; thread(name = "import") { work() } }
@@ -65,11 +65,22 @@ class ImportService : Service() {
         Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)  // inherited by the engine's workers
         val lock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "viaro:import")
         lock.acquire(TimeUnit.HOURS.toMillis(5))
-        val src = Regions.SWITZERLAND; val regions = (application as ViaroApp).regions
+        val regions = (application as ViaroApp).regions; val queue = ImportQueue(this); var failed = false
+        try {
+            while (!cancelled && !failed) {
+                val (job, src) = queue.all().firstOrNull() ?: break
+                now = src.name
+                try { prepare(src, regions); job.delete() } catch (_: InterruptedException) { break } catch (e: Throwable) { Log.e("viaro", "import failed", e); failed = true; status(ImportStatus.Phase.FAILED, 0, e.message ?: e.javaClass.simpleName) }
+            }
+            if (cancelled) { queue.clear(); status(ImportStatus.Phase.STOPPED, 0) } else if (!failed) { File(filesDir, "raw").deleteRecursively(); status(ImportStatus.Phase.DONE, 100) }
+        } finally { lock.release(); busy.set(false); if (!cancelled && !failed && queue.all().isNotEmpty() && busy.compareAndSet(false, true)) thread(name = "import") { work() } else finish() }
+    }
+
+    private fun prepare(src: RegionSource, regions: Regions) {
         val raw = File(filesDir, "raw").apply { mkdirs() }; val temp = File(filesDir, "import-temp")
         try {
             temp.deleteRecursively(); temp.mkdirs()
-            val pbf = File(raw, "${src.id}.osm.pbf")
+            val pbf = File(raw, "${src.file}.osm.pbf")
             if (!pbf.exists()) download(src.url, pbf)
             if (cancelled) throw InterruptedException()
             status(ImportStatus.Phase.PROCESS, 0)
@@ -77,15 +88,14 @@ class ImportService : Service() {
             if (temp.usableSpace < need) throw IOException(getString(R.string.no_space, need / 1_000_000_000.0))
             val done = AtomicBoolean(false)
             val ticker = thread(name = "progress") { while (!done.get()) { status(ImportStatus.Phase.PROCESS, Engine.importPercent()); try { Thread.sleep(500) } catch (_: InterruptedException) {} } }
+            regions.describe(src)
             val ok = try {
-                Engine.importRegion(pbf.path, regions.file(src.id).path, temp.path, (Runtime.getRuntime().availableProcessors() - 2).coerceIn(2, 6))
+                Engine.importRegion(pbf.path, regions.file(src).path, temp.path, (Runtime.getRuntime().availableProcessors() - 2).coerceIn(2, 6))
             } catch (e: IOException) { pbf.delete(); throw e }  // damaged download: fetch it again next time
             finally { done.set(true); ticker.interrupt(); ticker.join() }
             if (!ok) throw InterruptedException()
-            pbf.delete(); status(ImportStatus.Phase.DONE, 100)
-        } catch (_: InterruptedException) { status(ImportStatus.Phase.STOPPED, 0) }
-        catch (e: Throwable) { Log.e("viaro", "import failed", e); status(ImportStatus.Phase.FAILED, 0, e.message ?: e.javaClass.simpleName) }
-        finally { temp.deleteRecursively(); lock.release(); busy.set(false); finish() }
+            pbf.delete()
+        } finally { temp.deleteRecursively() }
     }
 
     private fun download(url: String, target: File) {
@@ -138,7 +148,8 @@ class ImportService : Service() {
     private class NoSpace(m: String) : IOException(m)
 
     private var lastShown = -1
-    private fun status(phase: ImportStatus.Phase, percent: Int, message: String = "") {
+    @Volatile private var now = ""
+    private fun status(phase: ImportStatus.Phase, percent: Int, message: String = now) {
         ImportStatus.write(this, ImportStatus(phase, percent, message, System.currentTimeMillis()))
         val key = phase.ordinal * 1000 + percent
         if (key != lastShown && phase <= ImportStatus.Phase.PROCESS) { lastShown = key; getSystemService(NotificationManager::class.java).notify(1, notification(percent, phase == ImportStatus.Phase.DOWNLOAD)) }
@@ -149,12 +160,13 @@ class ImportService : Service() {
         getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("import", getString(R.string.map_data), NotificationManager.IMPORTANCE_LOW))
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(this, "import").setSmallIcon(android.R.drawable.stat_sys_download).setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
-            .setContentTitle(getString(if (downloading) R.string.downloading else R.string.preparing)).setProgress(100, percent, false).build()
+            .setContentTitle(getString(if (downloading) R.string.downloading else R.string.preparing)).setContentText(now).setProgress(100, percent, false).build()
     }
 
     companion object {
         const val ACTION_CANCEL = "app.viaro.CANCEL"
-        fun start(c: Context) { c.startForegroundService(Intent(c, ImportService::class.java)) }
+        /** An empty list goes on with what is waiting (after an interruption, or an update from a version without a queue). */
+        fun start(c: Context, l: List<RegionSource>) { val q = ImportQueue(c); l.forEach { q.add(it) }; if (q.all().isEmpty()) q.add(Regions.switzerland(c)); c.startForegroundService(Intent(c, ImportService::class.java)) }
         fun cancel(c: Context) { c.startForegroundService(Intent(c, ImportService::class.java).setAction(ACTION_CANCEL)) }
     }
 }

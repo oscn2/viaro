@@ -7,6 +7,8 @@
 namespace viaro {
 class Region {
 public:
+  bool covers(double lat, double lon) const { Pt p = project(lat, lon); return covers(p); }
+  bool covers(Pt p) const { return pack.has(10, uint32_t(p.x) >> (kWorldBits - 10), uint32_t(p.y) >> (kWorldBits - 10)); }
   explicit Region(std::string const& path) : pack(path), roads(pack), overlay(pack, roads), search(pack) {}
   Pack const pack; Roads const roads; Overlay const overlay; Search const search;
   std::string find(std::string_view q, double lat, double lon, size_t limit) const;

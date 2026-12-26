@@ -39,7 +39,7 @@ private class CameraMemory(c: Context) {
 }
 
 @Composable
-fun MapScreen(region: Regions.Open?, driver: MapDriver, modifier: Modifier = Modifier, onTap: (LatLng) -> Unit, onHold: (LatLng) -> Unit, onDrawn: () -> Unit) {
+fun MapScreen(stamp: Long?, driver: MapDriver, modifier: Modifier = Modifier, onTap: (LatLng) -> Unit, onHold: (LatLng) -> Unit, onDrawn: () -> Unit) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val dark = isSystemInDarkTheme()
@@ -72,11 +72,11 @@ fun MapScreen(region: Regions.Open?, driver: MapDriver, modifier: Modifier = Mod
     }
     val top = WindowInsets.safeDrawing.getTop(LocalDensity.current); val right = WindowInsets.safeDrawing.getRight(LocalDensity.current, LocalLayoutDirection.current)
     LaunchedEffect(map, top, right) { map?.uiSettings?.setCompassMargins(0, top + 260, right + 24, 0) }
-    LaunchedEffect(map, region?.stamp, dark) {
-        val m = map ?: return@LaunchedEffect
+    LaunchedEffect(map, stamp, dark) {
+        val m = map ?: return@LaunchedEffect; if (stamp == null) return@LaunchedEffect  // not looked yet which maps there are
         try {
-            val style = Style.Builder().fromJson(MapStyle.json(context, dark, region?.stamp ?: 0))
-                .withImage("dot", MapStyle.symbol(context, false), true).withImage("triangle", MapStyle.symbol(context, true), true)
+            val style = Style.Builder().fromJson(MapStyle.json(context, dark, stamp))
+                .withImage("dot", MapStyle.symbol(context, false), true).withImage("triangle", MapStyle.symbol(context, true), true).withBitmapImages(*PoiIcons.all(context, dark).map { android.util.Pair(it.key, it.value) }.toTypedArray())
             m.setStyle(style) { driver.styled(it, dark); onDrawn() }
         }
         catch (e: Exception) { Log.e("viaro", "style", e) }

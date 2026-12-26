@@ -22,6 +22,7 @@ int main(int c, char** v) try {
                 s.nodes, s.ways, s.relations, s.records, s.tiles, s.biggestTile >> 10, double(s.bytes) / 1e6, double(s.tempBytes) / 1e6, sec(), double(u.ru_utime.tv_sec + u.ru_stime.tv_sec), u.ru_maxrss >> 10);
     return 0;
   }
+  if (cmd == "world" && c == 5) { auto s = importWorld({v[2], v[3], v[4], 0, {}}); std::printf("%lu records, %lu tiles, %.1f MB\n", s.records, s.tiles, double(s.bytes) / 1e6); return 0; }
   if (cmd == "tile" && c == 6) { std::string t; if (!Pack(v[2]).tile(std::atoi(v[3]), uint32_t(std::atoi(v[4])), uint32_t(std::atoi(v[5])), t)) return 2; std::fwrite(t.data(), 1, t.size(), stdout); return 0; }
   if (cmd == "check" && c == 3) {
     Pack p(v[2]); std::string t; uint64_t n[16]{}, b[16]{}, m[16]{};

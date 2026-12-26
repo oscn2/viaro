@@ -3,6 +3,7 @@
 #include "roads.h"
 #include "schema.h"
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cmath>
 #include <unordered_map>
@@ -12,7 +13,16 @@ using SV = std::string_view;
 // Classes in the order their documents are stored; the name is what the app shows an icon for.
 static constexpr SV kClass[] = {"", "station", "tram", "airport", "services", "rest_area", "bus", "ferry", "fuel", "charging", "parking", "hospital", "pharmacy", "doctor", "police", "fire_station", "post", "bank", "atm", "toilets",
                                 "restaurant", "fast_food", "cafe", "bar", "school", "library", "theatre", "cinema", "worship", "townhall", "car_wash", "hotel", "museum", "attraction", "viewpoint", "camping", "hut", "zoo", "supermarket", "shop", "bakery",
-                                "car_repair", "swimming", "stadium", "playground", "castle", "pass", "city", "town", "village", "suburb", "hamlet", "street", "peak", "lake"};
+                                "car_repair", "swimming", "stadium", "playground", "castle", "pass", "city", "town", "village", "suburb", "hamlet", "street", "peak", "lake",
+                                "nightlife", "sport", "park", "health", "office", "culture", "nature", "place"};  // only ever add at the end: older files have fewer
+// What people also type for such a place; counts less than its name.
+static SV kindWords(SV c) {
+  static constexpr std::pair<SV, SV> k[] = {{"station", "bahnhof station gare stazione hb"}, {"airport", "flughafen airport aeroport"}, {"hospital", "spital hospital krankenhaus hopital"}, {"pharmacy", "apotheke pharmacy pharmacie"}, {"restaurant", "restaurant"}, {"cafe", "cafe"}, {"bar", "bar pub"},
+    {"nightlife", "club disco nightclub bar"}, {"hotel", "hotel"}, {"museum", "museum musee"}, {"theatre", "theater theatre"}, {"cinema", "kino cinema"}, {"school", "schule school ecole"}, {"worship", "kirche church eglise"}, {"stadium", "stadion stadium"}, {"camping", "camping"}, {"castle", "schloss burg castle chateau"},
+    {"health", "praxis arzt"}, {"park", "park"}, {"fuel", "tankstelle"}, {"supermarket", "supermarkt"}, {"bakery", "baeckerei bakery"}, {"swimming", "schwimmbad badi"}, {"car_repair", "garage"}, {"parking", "parkhaus parking"}};
+  for (auto const& [a, b] : k) if (a == c) return b;
+  return {};
+}
 static uint8_t classId(SV c) { for (size_t i = 0; i < std::size(kClass); ++i) if (kClass[i] == c) return uint8_t(i); return 0; }
 
 struct Category { SV words; SV cls; };
@@ -142,7 +152,7 @@ void SearchBuilder::build(PackWriter& out) {
     auto& it = items[i]; ++classStart[size_t(it.d.cls) + 1]; it.d.words = uint8_t(std::min<size_t>(255, splitWords(foldText(m->get(it.d.name))).size()));
     // Posting: document * 2, +1 when the word is only the town or postcode.
     auto add = [&](std::string const& s, uint32_t far) { for (auto& w : splitWords(foldText(s))) { auto& v = inv[w.substr(0, 40)]; if (v.empty() || (v.back() >> 1) != i) v.push_back(i * 2 + far); } };
-    add(it.words, 0); add(std::string(m->get(it.d.city)), 1); if (it.d.type == uint8_t(DocType::Street) && it.d.extra) add(std::string(m->get(it.d.extra)), 1); docs.push_back(it.d); it.words = {};
+    add(it.words, 0); add(std::string(m->get(it.d.city)), 1); if (it.d.name) if (SV k = kindWords(kClass[it.d.cls]); !k.empty()) add(std::string(k), 1); if (it.d.type == uint8_t(DocType::Street) && it.d.extra) add(std::string(m->get(it.d.extra)), 1); docs.push_back(it.d); it.words = {};
   }
   items = {}; for (size_t i = 1; i < classStart.size(); ++i) classStart[i] += classStart[i - 1];
   std::vector<std::string> words; for (auto& [k, _] : inv) words.push_back(k); std::sort(words.begin(), words.end());
@@ -157,11 +167,11 @@ template <class T> static std::span<T const> spanOf(SV d) { if (d.size() % sizeo
 Search::Search(Pack const& p) {
   m_docs = spanOf<Doc>(p.section("sdocs")); if (m_docs.empty()) return;
   m_class = spanOf<uint32_t>(p.section("sclass")); m_words = spanOf<uint32_t>(p.section("swords")); m_posts = spanOf<uint32_t>(p.section("spostat")); m_post = p.section("sposts"); m_addr = p.section("saddr"); m_str = p.section("sstr");
-  if (m_class.size() != std::size(kClass) + 1 || m_class.back() != m_docs.size() || m_words.size() != m_posts.size()) throw Error("damaged search data");
+  if (m_class.size() < 56 || m_class.size() > std::size(kClass) + 1 || m_class.back() != m_docs.size() || m_words.size() != m_posts.size()) throw Error("damaged search data");
 }
 SV Search::str(uint32_t o) const { if (!o) return {}; if (o >= m_str.size()) throw Error("damaged search data"); Reader r(m_str.substr(o)); return r.lenBytes(); }
 SV Search::word(size_t i) const { return str(m_words[i]); }
-std::span<Doc const> Search::ofClass(SV c) const { size_t i = classId(c); if (!i || m_docs.empty()) return {}; return m_docs.subspan(m_class[i], m_class[i + 1] - m_class[i]); }
+std::span<Doc const> Search::ofClass(SV c) const { size_t i = classId(c); if (!i || m_docs.empty() || i + 1 >= m_class.size()) return {}; return m_docs.subspan(m_class[i], m_class[i + 1] - m_class[i]); }
 static double metresBetween(Pt a, Pt b) { return std::hypot(double(a.x) - b.x, double(a.y) - b.y) * metresPerUnit(a.y / 2 + b.y / 2); }
 
 Hit Search::hit(Doc const& d, Pt near) const {
@@ -230,12 +240,15 @@ found:
     }
   };
   std::vector<std::pair<double, uint32_t>> best; uint8_t const full = uint8_t((1u << n) - 1); auto exactNumber = [&](uint32_t d) { return cells[d].any & (1u << nr); };
+  std::array<uint8_t, std::size(kClass)> kinds{};  // which words name the type of place, like "Bahnhof" in "Bahnhof Bern"
+  for (size_t c = 0; c < std::size(kClass); ++c) for (auto const& w : splitWords(std::string(kindWords(kClass[c])))) for (size_t i = 0; i < n; ++i) if (q[i] == w) kinds[c] |= uint8_t(1u << i);
   auto collect = [&] {
     best.clear();
     for (uint32_t d : touched) {
       auto const& z = cells[d]; auto const& x = m_docs[d]; uint8_t need = full; if (nr >= 0 && x.type == uint8_t(DocType::Street) && x.info) need &= uint8_t(~(1u << nr));
       if ((z.any & need) != need || !z.name) continue;
       int const words = std::popcount(z.name); double s = z.s / double(n) + (words >= x.words ? .45 : .25 * words / std::max<int>(1, x.words));
+      if (uint8_t k = x.type == uint8_t(DocType::Poi) && x.cls < kinds.size() ? uint8_t(kinds[x.cls] & ~z.name) : uint8_t(0)) s += .45 * std::popcount(k) / double(n) + .25;
       double const km = metresBetween({x.x, x.y}, near) / 1000;
       switch (DocType(x.type)) {
         case DocType::Place: s += .075 * std::log10(1.0 + x.info) + (x.cls == classId("hamlet") ? -.1 : .12) - .16 * std::log10(1 + km / 3); break;
