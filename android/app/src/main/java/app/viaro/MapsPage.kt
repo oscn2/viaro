@@ -40,7 +40,22 @@ class Catalogue(private val items: List<Item>) {
     fun children(id: String) = items.filter { it.parent == id }.sortedBy { it.source.name }
     fun item(id: String) = items.firstOrNull { it.source.id == id }
     fun find(q: String) = items.filter { Bookmarks.fits(q, it.source.name + " " + it.source.id.replace('-', ' ')) }.sortedWith(compareBy({ it.source.name.length }, { it.source.name })).take(60)
+    /** What a region is loaded in when it is too large. Empty: no parts, or the list has changed. */
+    fun parts(id: String): List<Item> { val ids = COMBINED[id]?.split(' ') ?: return children(id).filter { it.source.id !in COMBINED }; val l = ids.mapNotNull { item(it) }; return if (l.size == ids.size) l else emptyList() }
     companion object {
+        /** Regions that are put together from others; Geofabrik's list does not say from which. */
+        private val COMBINED = mapOf(
+            "dach" to "germany austria switzerland liechtenstein",
+            "alps" to "austria switzerland liechtenstein slovenia nord-est nord-ovest bayern rhone-alpes provence-alpes-cote-d-azur franche-comte monaco",
+            "britain-and-ireland" to "england scotland wales ireland-and-northern-ireland isle-of-man guernsey-jersey",
+            "great-britain" to "england scotland wales",
+            "sea" to "thailand vietnam laos cambodia myanmar malaysia-singapore-brunei indonesia philippines",
+            "us-pacific" to "us/alaska us/hawaii",
+            "us-west" to "us/arizona us/california us/colorado us/idaho us/montana us/nevada us/new-mexico us/oregon us/utah us/washington us/wyoming",
+            "us-midwest" to "us/illinois us/indiana us/iowa us/kansas us/michigan us/minnesota us/missouri us/nebraska us/north-dakota us/ohio us/south-dakota us/wisconsin",
+            "us-northeast" to "us/connecticut us/maine us/massachusetts us/new-hampshire us/new-jersey us/new-york us/pennsylvania us/rhode-island us/vermont",
+            "us-south" to "us/alabama us/arkansas us/delaware us/district-of-columbia us/florida us/georgia us/kentucky us/louisiana us/maryland us/mississippi us/north-carolina us/oklahoma us/south-carolina us/tennessee us/texas us/virginia us/west-virginia",
+        )
         val http by lazy { OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build() }
         fun load(c: Context): Catalogue {
             val f = File(c.filesDir, "regions.json")
@@ -110,11 +125,11 @@ private fun planFor(c: Context, a: RegionSource, have: Set<String>): Plan? = try
         val all = Catalogue.load(c); val out = ArrayList<Pair<RegionSource, Long>>(); var next = listOf(a); var fits = true
         while (next.isNotEmpty()) {
             val pool = java.util.concurrent.Executors.newFixedThreadPool(6); val below = ArrayList<RegionSource>()
-            try { for (x in next) { val parts = all.children(x.id); if (parts.isEmpty()) { fits = false; continue }
+            try { for (x in next) { val parts = all.parts(x.id); if (parts.isEmpty()) { fits = false; continue }
                 parts.filter { it.source.id !in have }.map { i -> i to pool.submit(java.util.concurrent.Callable { Catalogue.size(i.source.url) }) }.forEach { (i, f) -> val n = f.get(); if (n <= 0) throw java.io.IOException("no size"); if (tooBig(c, n)) below.add(i.source) else out.add(i.source to n) } } } finally { pool.shutdownNow() }
             next = below
         }
-        if (!fits || out.isEmpty()) { if (big) Plan(emptyList(), whole, whole) else one } else Plan(out.sortedBy { it.first.name }.map { it.first }, out.sumOf { it.second }, out.maxOf { it.second }, if (big) 0 else missing)
+        if (fits && out.isEmpty()) Plan(emptyList(), 0, 0) else if (!fits) { if (big) Plan(emptyList(), whole, whole) else one } else Plan(out.sortedBy { it.first.name }.map { it.first }, out.sumOf { it.second }, out.maxOf { it.second }, if (big) 0 else missing)
     }
 } catch (e: Exception) { android.util.Log.w("viaro", "size: ${e.message}"); null }
 
@@ -129,8 +144,8 @@ private fun planFor(c: Context, a: RegionSource, have: Set<String>): Plan? = try
         confirmButton = { Button({ p?.let { onLoad(it.list) } }, enabled = p != null && p.list.isNotEmpty() && enough) { Text(stringResource(R.string.download)) } },
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (choices.size > 1) Column { choices.forEach { x -> Row(Modifier.fillMaxWidth().clickable { a = x }, verticalAlignment = Alignment.CenterVertically) { RadioButton(a.id == x.id, { a = x }); Text(x.name, fontSize = 17.sp) } } }
-            if (!asked) LinearProgressIndicator(Modifier.fillMaxWidth()) else if (p == null) Text(stringResource(R.string.no_answer)) else if (p.list.isEmpty()) Text(stringResource(R.string.too_big, size(p.bytes))) else {
-                if (p.list.size > 1) Text(stringResource(R.string.in_parts, p.list.size, size(p.bytes)))
+            if (!asked) LinearProgressIndicator(Modifier.fillMaxWidth()) else if (p == null) Text(stringResource(R.string.no_answer)) else if (p.list.isEmpty()) Text(if (p.bytes == 0L) stringResource(R.string.parts_there) else stringResource(R.string.too_big, size(p.bytes))) else {
+                if (p.list.size > 1 || p.list[0].id != a.id) { Text(stringResource(R.string.in_parts, p.list.size, size(p.bytes))); if (p.missing <= 0) Text(stringResource(R.string.why_parts)) }
                 else Text(stringResource(R.string.download_size, size(p.bytes), size(p.space)))
                 if (!enough) Text(stringResource(R.string.space_short, size(p.space), size(p.space - free)), color = MaterialTheme.colorScheme.error) else if (p.missing > 0) Text(stringResource(R.string.space_whole, size(p.missing)))
                 if (!enough || p.missing > 0) { if (mine.isNotEmpty()) { Text(stringResource(R.string.space_delete)); mine.forEach { DeleteRow(app, it) } } }

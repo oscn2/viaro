@@ -155,7 +155,7 @@
     <string name="add_map_text">A simple map of the whole world is always there. For streets, search and navigation, load the region.</string>
     <string name="find_region">Country or region</string>
     <string name="whole">Load all of it</string>
-    <string name="too_big">This region (%1$s) is too large to be prepared in the memory of this phone. Please choose a smaller part of it.</string>
+    <string name="too_big">This region (%1$s) cannot be prepared on this phone: that needs more working memory (RAM) than it has. Storage is not the problem. Please choose a smaller region.</string>
     <string name="download_size">%1$s are downloaded and then prepared on this phone. About %2$s of free space are needed for that.</string>
     <string name="on_mobile">You are using mobile data right now.</string>
     <string name="big_region">This is very large: preparing takes long and needs much memory. Smaller parts are the safer choice.</string>
@@ -180,10 +180,12 @@
     <string name="no_answer">No answer from the map server. Please check the connection.</string>
     <string name="no_region_here">There is no detailed map for this place.</string>
     <string name="already_loading">The map for this place is already being loaded.</string>
-    <string name="in_parts">This region is too large for this phone in one go. It is loaded in %1$d parts one after the other, %2$s in total. Routes from one part into another are not possible yet.</string>
+    <string name="in_parts">This region is loaded one part after the other. Parts still to load: %1$d (%2$s in total). Routes from one part into another are not possible yet.</string>
     <string name="space_short">Not enough space: about %1$s are needed, %2$s are missing.</string>
     <string name="space_delete">Delete maps you no longer need:</string>
     <string name="space_used">Maps: %1$s · free: %2$s</string>
     <string name="no_memory">Android stopped the preparation several times, probably because memory ran out. Please close other apps or choose a smaller region.</string>
     <string name="space_whole">With %1$s more free space it could be loaded in one piece.</string>
+    <string name="why_parts">The reason is the working memory (RAM) needed to prepare a map, not the storage.</string>
+    <string name="parts_there">All parts of this region are loaded already.</string>
 </resources>

@@ -152,7 +152,7 @@
     <string name="add_map_text">Eine einfache Karte der ganzen Welt ist immer dabei. Für Strassen, Suche und Navigation die Region laden.</string>
     <string name="find_region">Land oder Region</string>
     <string name="whole">Alles laden</string>
-    <string name="too_big">Diese Region (%1$s) ist zu gross, um sie im Speicher dieses Telefons aufzubereiten. Bitte einen kleineren Teil davon wählen.</string>
+    <string name="too_big">Diese Region (%1$s) lässt sich auf diesem Telefon nicht aufbereiten: Dafür braucht es mehr Arbeitsspeicher (RAM), als es hat. Am Speicherplatz liegt es nicht. Bitte eine kleinere Region wählen.</string>
     <string name="download_size">%1$s werden heruntergeladen und dann auf diesem Telefon aufbereitet. Dafür braucht es etwa %2$s freien Speicher.</string>
     <string name="on_mobile">Sie sind gerade mit mobilen Daten verbunden.</string>
     <string name="big_region">Das ist sehr gross: Die Aufbereitung dauert lange und braucht viel Arbeitsspeicher. Kleinere Teile sind die sicherere Wahl.</string>
@@ -177,10 +177,12 @@
     <string name="no_answer">Keine Antwort vom Kartenserver. Bitte die Verbindung prüfen.</string>
     <string name="no_region_here">Für diesen Ort gibt es keine genaue Karte.</string>
     <string name="already_loading">Die Karte für diesen Ort wird bereits geladen.</string>
-    <string name="in_parts">Diese Region ist für dieses Telefon auf einmal zu gross. Sie wird in %1$d Teilen nacheinander geladen, zusammen %2$s. Routen von einem Teil in einen anderen gehen noch nicht.</string>
+    <string name="in_parts">Diese Region wird Teil für Teil nacheinander geladen. Noch zu ladende Teile: %1$d (zusammen %2$s). Routen von einem Teil in einen anderen gehen noch nicht.</string>
     <string name="space_short">Zu wenig Platz: Es braucht etwa %1$s, es fehlen %2$s.</string>
     <string name="space_delete">Nicht mehr benötigte Karten löschen:</string>
     <string name="space_used">Karten: %1$s · frei: %2$s</string>
     <string name="no_memory">Android hat die Aufbereitung mehrmals abgebrochen, vermutlich weil der Arbeitsspeicher nicht reichte. Bitte andere Apps schliessen oder eine kleinere Region wählen.</string>
     <string name="space_whole">Mit %1$s mehr freiem Speicher ginge es in einem Stück.</string>
+    <string name="why_parts">Der Grund ist der Arbeitsspeicher (RAM), den das Aufbereiten einer Karte braucht, nicht der Speicherplatz.</string>
+    <string name="parts_there">Alle Teile dieser Region sind schon geladen.</string>
 </resources>
