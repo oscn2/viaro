@@ -1,4 +1,5 @@
 #include "../src/importer.h"
+#include "../src/api.h"
 #include "../src/guide.h"
 #include "../src/pack.h"
 #include "../src/router.h"
@@ -42,6 +43,11 @@ int main(int c, char** v) try {
     std::printf("%.1f km %.0f min, %zu turns, %zu lane hints\n", g.metres() / 1000, g.seconds() / 60, g.turns.size(), g.hints.size());
     if (c > 5) { Navigator n(g); int off = 0; std::srand(3); for (double t = 0, at = 0; at < g.metres(); ++t) { auto const& z = g.stretch(at); double sp = edgeSpeed(RoadAttr{z.cls, {z.limit, z.limit}, {}, 0, z.flags, 0, 0, {}, {}, {}, {}, 0}, 0, 0) / 3.6; at += sp; double br; Pt u = g.pointAt(at, &br); u.x += std::rand() % 120 - 60; u.y += std::rand() % 120 - 60; double la, lo; unproject(u, la, lo); auto st = z.flags & Tunnel ? n.tick(t) : n.update({la, lo, sp, br, 8, t}); off += st.offRoute; if (std::abs(st.at - at) > (st.estimated ? 400 : 60)) std::printf("  !! position %.0f instead of %.0f%s\n", st.at, at, st.estimated ? " (tunnel)" : "");
         for (auto const& k : st.say) std::printf("%6.0fs %7.0f m  in %4d m: %s%s%s\n", t, at, k.metres, kTurnNames[size_t(g.turns[size_t(k.turn)].turn)], k.then >= 0 ? " then " : "", k.then >= 0 ? kTurnNames[size_t(g.turns[size_t(k.then)].turn)] : ""); } std::printf("off route %d times\n", off); }
+    return 0;
+  }
+  if (cmd == "track" && c >= 5) {  // track file lat,lon lat,lon : "seconds lat lon speed bearing tunnel" once per second, for simulated drives
+    Region r(v[2]); double a, b, x, y; std::sscanf(v[3], "%lf,%lf", &a, &b); std::sscanf(v[4], "%lf,%lf", &x, &y); auto q = r.ready().route(project(a, b), project(x, y), -1, {}); if (q.parts.empty()) return 1; Guide g(r.roads, q, {});
+    for (double t = 0; t < g.seconds(); ++t) { size_t i = size_t(std::lower_bound(g.time.begin(), g.time.end(), t) - g.time.begin()); i = std::clamp<size_t>(i, 1, g.time.size() - 1); double l = g.time[i] - g.time[i - 1], d = g.dist[i - 1] + (g.dist[i] - g.dist[i - 1]) * (l > 0 ? std::clamp((t - g.time[i - 1]) / l, 0., 1.) : 0), sp = l > 0 ? (g.dist[i] - g.dist[i - 1]) / l : 0, br, la, lo; unproject(g.pointAt(d, &br), la, lo); std::printf("%.0f %.6f %.6f %.1f %.0f %d\n", t, la, lo, std::min(sp, 40.), br, (g.stretch(d).flags & Tunnel) != 0); }
     return 0;
   }
   if (cmd == "search" && c >= 5) {  // search file lat,lon query...

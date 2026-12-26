@@ -1,0 +1,91 @@
+package app.viaro
+
+import android.content.Context
+import android.net.Uri
+import android.util.AtomicFile
+import android.util.Log
+import android.util.Xml
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import org.json.JSONArray
+import org.json.JSONObject
+import org.xmlpull.v1.XmlPullParser
+import java.io.BufferedInputStream
+import java.io.File
+import java.io.InputStream
+import java.util.zip.ZipInputStream
+
+data class Bookmark(val place: Place, val list: String, val home: Boolean = false)
+
+/** Saved places in one small file, replaced as a whole so it is never half written. */
+class Bookmarks(private val c: Context) {
+    private val file = AtomicFile(File(c.filesDir, "bookmarks.json"))
+    private val _all = MutableStateFlow<List<Bookmark>>(load())
+    val all: StateFlow<List<Bookmark>> = _all
+
+    private fun load(): List<Bookmark> = try {
+        val a = JSONArray(String(file.readFully())); List(a.length()) { val o = a.getJSONObject(it); Bookmark(Place.of(o), o.optString("list"), o.optBoolean("home")) }
+    } catch (_: java.io.FileNotFoundException) { emptyList() }
+    catch (e: Exception) { Log.e("viaro", "bookmarks", e); try { file.baseFile.copyTo(File(c.filesDir, "bookmarks.damaged"), true) } catch (_: Exception) {}; emptyList() }
+
+    @Synchronized private fun store(l: List<Bookmark>) {
+        val a = JSONArray(); l.forEach { a.put(JSONObject().put("name", it.place.name).put("lat", it.place.lat).put("lon", it.place.lon).put("city", it.place.city).put("cls", it.place.cls).put("list", it.list).put("home", it.home)) }
+        val o = file.startWrite(); try { o.write(a.toString().toByteArray()); file.finishWrite(o); _all.value = l } catch (e: Exception) { file.failWrite(o); Log.e("viaro", "bookmarks", e) }
+    }
+    fun find(p: Place) = _all.value.firstOrNull { it.place.near(p) < 15 }
+    fun add(p: Place, list: String) { if (find(p) == null) store(_all.value + Bookmark(p, list)) }
+    fun remove(p: Place) = store(_all.value.filter { it.place.near(p) >= 15 })
+    fun rename(p: Place, name: String) = store(_all.value.map { if (it.place.near(p) < 15) it.copy(place = it.place.copy(name = name)) else it })
+    fun setHome(p: Place) = store(_all.value.filter { it.place.near(p) >= 15 }.map { it.copy(home = false) } + (find(p) ?: Bookmark(p, "")).copy(home = true))
+    fun removeList(name: String) = store(_all.value.filter { it.list != name })
+    val home get() = _all.value.firstOrNull { it.home }
+
+    /** Bookmarks whose name fits, home first. Same rules as the big search: any order, no accents, prefixes. */
+    fun search(q: String): List<Bookmark> {
+        val w = plain(q).split(' ').filter { it.isNotEmpty() }; if (w.isEmpty()) return emptyList()
+        return _all.value.filter { b -> val n = plain(b.place.name + " " + b.place.city).split(' ') + if (b.home) HOME else emptyList(); w.all { x -> n.any { it.startsWith(x) } } }.sortedByDescending { it.home }.take(6)
+    }
+    private fun plain(s: String) = java.text.Normalizer.normalize(s.lowercase(), java.text.Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "").replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+
+    /** KML, KMZ or GPX. Returns how many places were new. */
+    fun import(uri: Uri, fallback: String): Int {
+        val found = ArrayList<Bookmark>()
+        c.contentResolver.openInputStream(uri)?.use { raw ->
+            val s = BufferedInputStream(raw); s.mark(8); val zip = s.read() == 'P'.code && s.read() == 'K'.code; s.reset()
+            if (!zip) parse(s, fallback, found)
+            else ZipInputStream(s).let { z -> while (true) { val e = z.nextEntry ?: break; if (e.name.endsWith(".kml", true)) parse(z.readLimited(64 shl 20).inputStream(), fallback, found) } }
+        } ?: throw java.io.IOException("cannot open the file")
+        val old = _all.value; val fresh = found.filter { n -> old.none { it.place.near(n.place) < 5 && it.place.name == n.place.name } }
+        if (fresh.isNotEmpty()) store(old + fresh); return fresh.size
+    }
+    private fun InputStream.readLimited(max: Int): ByteArray { val o = java.io.ByteArrayOutputStream(); val b = ByteArray(65536); while (true) { val n = read(b); if (n < 0) break; o.write(b, 0, n); if (o.size() > max) throw java.io.IOException("file too big") }; return o.toByteArray() }
+
+    private fun parse(s: InputStream, fallback: String, out: MutableList<Bookmark>) {
+        val x = Xml.newPullParser(); x.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, true); x.setInput(s, null)
+        var list = fallback; var name = ""; var inPlace = false; var lat = Double.NaN; var lon = Double.NaN; var tag = ""; var inPoint = false
+        while (true) {
+            when (x.next()) {
+                XmlPullParser.END_DOCUMENT -> return
+                XmlPullParser.START_TAG -> { tag = x.name
+                    if (tag == "Placemark" || tag == "wpt") { inPlace = true; name = ""; lat = Double.NaN; lon = Double.NaN
+                        if (tag == "wpt") { lat = x.getAttributeValue(null, "lat")?.toDoubleOrNull() ?: Double.NaN; lon = x.getAttributeValue(null, "lon")?.toDoubleOrNull() ?: Double.NaN } }
+                    if (tag == "Point") inPoint = true }
+                XmlPullParser.TEXT -> { val t = x.text.trim(); if (t.isNotEmpty()) when {
+                    tag == "name" && inPlace -> name = t
+                    tag == "name" -> list = t
+                    tag == "coordinates" && inPoint -> t.split(',').let { lon = it[0].trim().toDoubleOrNull() ?: Double.NaN; lat = it.getOrNull(1)?.trim()?.toDoubleOrNull() ?: Double.NaN }
+                } }
+                XmlPullParser.END_TAG -> { if (x.name == "Point") inPoint = false
+                    if (x.name == "Placemark" || x.name == "wpt") { inPlace = false; if (lat.isFinite() && lon.isFinite() && lat in -85.0..85.0 && lon in -180.0..180.0) out += Bookmark(Place(name.ifEmpty { "%.5f, %.5f".format(java.util.Locale.ROOT, lat, lon) }, lat, lon, cls = "bookmark"), list) }
+                    tag = "" }
+            }
+        }
+    }
+    fun export(uri: Uri) {
+        fun e(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        val b = StringBuilder("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<kml xmlns=\"http://www.opengis.net/kml/2.2\"><Document><name>Viaro</name>\n")
+        _all.value.groupBy { it.list }.forEach { (l, v) -> b.append("<Folder><name>${e(l)}</name>\n"); v.forEach { b.append("<Placemark><name>${e(it.place.name)}</name><Point><coordinates>${it.place.lon},${it.place.lat}</coordinates></Point></Placemark>\n") }; b.append("</Folder>\n") }
+        (c.contentResolver.openOutputStream(uri, "wt") ?: throw java.io.IOException("cannot write the file")).use { it.write(b.append("</Document></kml>\n").toString().toByteArray()) }
+    }
+    companion object { private val HOME = listOf("home", "zuhause", "daheim", "casa", "maison") }
+}

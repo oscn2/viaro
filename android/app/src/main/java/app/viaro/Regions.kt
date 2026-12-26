@@ -5,13 +5,16 @@ import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.io.File
+import kotlin.concurrent.thread
 
 data class RegionSource(val id: String, val nameRes: Int, val url: String)
 
 /** Where files are and which region is open. [current] changes only after a complete file is in place. */
 class Regions(context: Context) {
-    data class Open(val handle: Long, val stamp: Long)
+    /** [routable] is false for files of the first test version, which only hold the map. */
+    data class Open(val handle: Long, val stamp: Long, val routable: Boolean)
 
+    private val prefs = context.getSharedPreferences("regions", Context.MODE_PRIVATE)
     val dir = File(context.filesDir, "regions").apply { mkdirs() }
     private val _current = MutableStateFlow<Open?>(null)
     val current: StateFlow<Open?> = _current
@@ -26,7 +29,10 @@ class Regions(context: Context) {
         val stamp = f.lastModified()
         if (old?.stamp == stamp) return
         try {
-            _current.value = Open(Engine.open(f.path), stamp); problem = null
+            val h = Engine.open(f.path)
+            try { if (prefs.getLong(id, 0) != stamp) { Engine.verify(h); prefs.edit().putLong(id, stamp).apply() } } catch (e: Exception) { Engine.close(h); throw e }
+            _current.value = Open(h, stamp, Engine.hasRoads(h)); problem = null
+            thread(name = "warm") { try { Engine.warm(h) } catch (e: Exception) { Log.e("viaro", "warm", e) } }
             old?.let { Engine.close(it.handle) }
         } catch (e: Exception) {
             Log.e("viaro", "region $id cannot be opened", e); problem = e.message

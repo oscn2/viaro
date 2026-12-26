@@ -7,7 +7,21 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -25,10 +39,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
-import org.maplibre.android.maps.MapLibreMap
 
 class MainActivity : ComponentActivity() {
     private val app get() = application as ViaroApp
+    private val askLocation = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { app.locator.need("screen", true); if (app.locator.allowed) app.session.follow.value = true else app.session.message.value = R.string.no_position }
+    private var centred = false
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ImportService.start(this) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -36,23 +51,39 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            val scheme = if (isSystemInDarkTheme()) darkColorScheme(primary = Color(0xFFFFB068)) else lightColorScheme(primary = Color(0xFFB85A00))
+            val scheme = if (isSystemInDarkTheme()) darkColorScheme(primary = Color(0xFFFFB068), onPrimary = Color(0xFF3B1D00), primaryContainer = Color(0xFF6B3A00), onPrimaryContainer = Color(0xFFFFDCC0), secondaryContainer = Color(0xFF333B47), onSecondaryContainer = Color(0xFFE6EAF0),
+                surface = Color(0xFF1A1F27), surfaceContainerLow = Color(0xFF20262F), surfaceContainer = Color(0xFF20262F), surfaceContainerHigh = Color(0xFF282F3A), surfaceContainerHighest = Color(0xFF303846)) else lightColorScheme(primary = Color(0xFFB85A00), primaryContainer = Color(0xFFFFE2C8), onPrimaryContainer = Color(0xFF5A2B00), secondaryContainer = Color(0xFFE6EAF0), onSecondaryContainer = Color(0xFF1C2430),
+                surface = Color(0xFFFFFFFF), surfaceContainerLow = Color(0xFFFDFCFA), surfaceContainer = Color(0xFFF6F4F0), surfaceContainerHigh = Color(0xFFF1EEE9), surfaceContainerHighest = Color(0xFFEAE6E0))
             MaterialTheme(scheme) { Screen() }
         }
+        centred = savedInstanceState != null
+        if (savedInstanceState == null) { openLink(intent); if (!app.locator.allowed && !app.health.safeMode) askLocation.launch(LOCATION); if (app.locator.allowed) app.session.resume() }
     }
-    override fun onStop() { super.onStop(); app.health.startWorked() }  // leaving normally is not a failed start
+    override fun onStart() { super.onStart(); app.locator.need("screen", true) }
+    override fun onNewIntent(intent: android.content.Intent) { super.onNewIntent(intent); openLink(intent) }
+
+    /** geo:47.1,8.5?q=47.1,8.5(Name) and google.navigation:q=47.1,8.5 from other apps. */
+    private fun openLink(i: android.content.Intent?) {
+        val u = i?.data?.toString() ?: return; val t = android.net.Uri.decode(u); val name = Regex("\\(([^)]*)\\)").find(t)?.groupValues?.get(1) ?: getString(R.string.dropped_pin)
+        val at = Regex("(-?\\d+(?:\\.\\d+)?),\\s*(-?\\d+(?:\\.\\d+)?)").findAll(t).map { it.groupValues[1].toDouble() to it.groupValues[2].toDouble() }.filter { (a, b) -> (a != 0.0 || b != 0.0) && a in -85.0..85.0 && b in -180.0..180.0 }.lastOrNull() ?: return
+        app.session.show(Place(name, at.first, at.second))
+    }
+    override fun onStop() { super.onStop(); app.locator.need("screen", false); app.health.startWorked() }  // leaving normally is not a failed start
 
     private fun download() {
         if (Build.VERSION.SDK_INT >= 33) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS) else ImportService.start(this)
     }
 
     @Composable private fun Screen() {
-        val region by app.regions.current.collectAsStateWithLifecycle()
+        val session = app.session
+        val region by app.regions.current.collectAsStateWithLifecycle(); val mode by session.mode.collectAsStateWithLifecycle(); val nav by session.nav.collectAsStateWithLifecycle(); val fix by app.locator.fix.collectAsStateWithLifecycle()
+        val road by session.road.collectAsStateWithLifecycle(); val message by session.message.collectAsStateWithLifecycle(); val following by session.follow.collectAsStateWithLifecycle(); val busy by session.rerouting.collectAsStateWithLifecycle(); val marks by app.bookmarks.all.collectAsStateWithLifecycle()
         var status by remember { mutableStateOf<ImportStatus?>(null) }
         var checked by remember { mutableStateOf(false) }
-        var map by remember { mutableStateOf<MapLibreMap?>(null) }
         var drawn by remember { mutableStateOf(false) }
-        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        var page by rememberSaveable { mutableStateOf("") }  // "", search, settings, along
+        val driver = remember { MapDriver(this, session) { app.locator.fix.value } }
+        val lifecycle = LocalLifecycleOwner.current.lifecycle; val scope = rememberCoroutineScope()
         LaunchedEffect(Unit) {
             lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 while (true) {
@@ -64,25 +95,88 @@ class MainActivity : ComponentActivity() {
         // An import that was cut off (killed, power lost) goes on by itself.
         val interrupted = status?.let { !it.running && it.phase <= ImportStatus.Phase.PROCESS } == true
         LaunchedEffect(interrupted) { if (interrupted && !app.health.safeMode) ImportService.start(this@MainActivity) }
+        LaunchedEffect(region?.stamp, checked) { val r = region; if (r != null && checked && app.settings.autoUpdate && !app.health.safeMode && status?.running != true && status?.phase != ImportStatus.Phase.STOPPED) { delay(60_000); if (!session.driving && System.currentTimeMillis() - r.stamp > 14 * 86_400_000L && freeNetwork()) ImportService.start(this@MainActivity) } }
         LaunchedEffect(drawn) { if (drawn) { delay(4000); app.health.startWorked() } }
+        LaunchedEffect(drawn, fix != null) { if (drawn && fix != null && !centred) { centred = true; if (mode is Mode.Browse) session.follow.value = true } }
 
-        Box(Modifier.fillMaxSize()) {
-            MapScreen(region, Modifier.fillMaxSize(), onReady = { map = it }, onDrawn = { drawn = true })
-            Column(Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(12.dp).padding(bottom = 20.dp).widthIn(max = 420.dp)) {
-                if (app.health.safeMode) Panel { Text(stringResource(R.string.safe_mode)); Button({ app.health.startWorked(); restart() }) { Text(stringResource(R.string.safe_mode_leave)) } }
-                else if (checked && (region == null || status?.running == true)) DataPanel(status, region != null)
+        val trip = (mode as? Mode.Driving)?.trip ?: (mode as? Mode.Preview)?.trip
+        LaunchedEffect(trip) { driver.setTrip(trip); if (mode is Mode.Preview && trip != null) { delay(60); driver.showAll(withContext(Dispatchers.Default) { trip.piece(0.0, trip.metres) }) } }
+        LaunchedEffect(nav, trip) { if (mode is Mode.Driving) driver.setState(nav) }
+        LaunchedEffect(marks) { driver.setMarks(marks) }
+        LaunchedEffect(mode) {
+            driver.setPins(when (val m = mode) { is Mode.Show -> listOf(m.place); is Mode.Calculating -> m.targets; is Mode.Preview -> m.trip.targets; is Mode.Driving -> m.trip.targets; else -> emptyList() })
+            (mode as? Mode.Show)?.place?.let { delay(60); driver.goTo(it.lat, it.lon, (driver.map?.cameraPosition?.zoom ?: 15.0).coerceIn(14.5, 17.5)) }
+        }
+        val driving = mode is Mode.Driving
+        LaunchedEffect(driving) {
+            if (Build.VERSION.SDK_INT >= 27) setShowWhenLocked(driving)
+            if (driving) { page = ""; window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) } else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        // Nobody touched anything for 15 s while driving: close menus and follow again.
+        LaunchedEffect(driving) { while (true) { delay(1000); if ((driving || (app.locator.fix.value?.speed ?: 0.0) > 4 && mode is Mode.Browse) && android.os.SystemClock.elapsedRealtime() - driver.lastTouch > 15_000) { if (page == "along" || driving) page = ""; if (page.isEmpty()) session.follow.value = true } } }
+        LaunchedEffect(message) { if (message != null) { delay(6000); session.message.value = null } }
+        BackHandler(page.isNotEmpty() || (mode !is Mode.Browse && !driving)) { if (page.isNotEmpty()) page = "" else session.browse() }
+
+        var topH by remember { mutableIntStateOf(0) }; var bottomH by remember { mutableIntStateOf(0) }; val wide = LocalConfiguration.current.screenWidthDp > LocalConfiguration.current.screenHeightDp
+        val den = LocalDensity.current; val side = with(den) { if (wide) 390.dp.toPx().toDouble() else 0.0 }
+        SideEffect { driver.padding = if (wide) doubleArrayOf(if (topH + bottomH > 0) side else 0.0, 0.0, 0.0, 0.0) else doubleArrayOf(0.0, topH.toDouble(), 0.0, bottomH.toDouble()) }
+        Box(Modifier.fillMaxSize().pointerInput(Unit) { awaitPointerEventScope { while (true) { awaitPointerEvent(PointerEventPass.Initial); driver.touched(); if (locked()) unlock(); } } }) {
+            MapScreen(region, driver, Modifier.fillMaxSize(), onTap = { p ->
+                session.stopCountdown()
+                val m = session.mode.value; if (m is Mode.Browse || m is Mode.Show) scope.launch { val z = driver.map?.cameraPosition?.zoom ?: 15.0; val reach = 24 * 40_075_000 * Math.cos(Math.toRadians(p.latitude)) / 512 / Math.pow(2.0, z)
+                    val mark = marks.firstOrNull { metresBetween(it.place.lat, it.place.lon, p.latitude, p.longitude) < reach * 1.6 }?.place
+                    val f = mark ?: withContext(Dispatchers.Default) { try { region?.let { r -> Engine.describe(r.handle, p.latitude, p.longitude, reach)?.let { Place.of(org.json.JSONObject(String(it))) } } } catch (_: Exception) { null } }
+                    if (f != null) session.show(f.copy(metres = -1.0)) else session.browse() }
+            }, onHold = { p -> if (!session.driving) session.show(Place(getString(R.string.dropped_pin), p.latitude, p.longitude, "%.5f, %.5f".format(java.util.Locale.ROOT, p.latitude, p.longitude))) }, onDrawn = { drawn = true })
+            driver.puck?.let { k -> val s = 46.dp; val h = with(den) { s.toPx() / 2 }
+                Image(arrow, null, Modifier.offset { IntOffset((k.x - h).toInt(), (k.y - h).toInt()) }.size(s).graphicsLayer { rotationX = k.tilt * .8f; rotationZ = k.turn; cameraDistance = 20f }) }
+
+            val area = Modifier.safeDrawingPadding().padding(10.dp).then(if (wide) Modifier.width(370.dp) else Modifier.fillMaxWidth())
+            // Top: search or the next turn
+            Box(Modifier.align(Alignment.TopStart).then(area).onSizeChanged { topH = it.height + 40 }) {
+                val m = mode
+                if (m is Mode.Driving) TurnPanel(m.trip, nav, busy, Modifier.fillMaxWidth())
+                else if (region?.routable == true && !app.health.safeMode) Surface({ page = "search" }, Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(27.dp), shadowElevation = 5.dp) { Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton({ page = "settings" }) { Icon(Icons.menu, stringResource(R.string.settings)) }; Text(stringResource(R.string.search_hint), Modifier.weight(1f), fontSize = 17.sp); Icon(Icons.search, null, Modifier.padding(end = 16.dp)) } }
             }
-            FilledTonalButton({ map?.let { m ->
-                val c = m.cameraPosition; val flat = c.tilt < 20
-                m.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(c).tilt(if (flat) 55.0 else 0.0).build()), 500)
-            } }, Modifier.align(Alignment.CenterEnd).safeDrawingPadding().padding(8.dp)) { Text("3D") }
+            // Bottom: what belongs to the current step
+            Column(Modifier.align(Alignment.BottomStart).then(area).onSizeChanged { bottomH = it.height + 20 }, Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+                    if (driving || (fix?.speed ?: 0.0) > 3) SpeedBadge(fix?.speed ?: 0.0, road?.limit ?: 0)
+                    Spacer(Modifier.weight(1f))
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (!driving) FilledTonalButton({ driver.map?.let { x -> val c = x.cameraPosition; session.follow.value = false; x.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(c).tilt(if (c.tilt < 20) 55.0 else 0.0).build()), 500) } }) { Text("3D") }
+                        if (!following) FloatingActionButton({ if (app.locator.allowed) { if (!app.locator.switchedOn) session.message.value = R.string.no_position; session.follow.value = true } else askLocation.launch(LOCATION) }) { Icon(Icons.here, stringResource(R.string.my_position)) }
+                    }
+                }
+                message?.let { ElevatedCard { Text(stringResource(it), Modifier.padding(14.dp)) } }
+                val m = mode
+                if (app.health.safeMode) Panel { Text(stringResource(R.string.safe_mode)); Button({ app.health.startWorked(); restart() }) { Text(stringResource(R.string.safe_mode_leave)) } }
+                else if (page == "along" && m is Mode.Driving) AlongPanel(session, Modifier.fillMaxWidth(), { driver.touched() }) { page = "" }
+                else when (m) {
+                    is Mode.Driving -> TripBar(m.trip, nav, session, app.settings, Modifier.fillMaxWidth()) { page = "along" }
+                    is Mode.Preview -> PreviewPanel(app, m, Modifier.fillMaxWidth())
+                    is Mode.Calculating -> Panel { Text(stringResource(R.string.calculating)); LinearProgressIndicator(Modifier.fillMaxWidth()) }
+                    is Mode.Show -> PlacePanel(app, m.place, Modifier.fillMaxWidth())
+                    Mode.Browse -> if (checked && (region?.routable != true || status?.running == true)) DataPanel(status, region?.routable == true, region != null)
+                }
+            }
+            if (page == "search") SearchScreen(app, { driver.map?.cameraPosition?.target?.let { it.latitude to it.longitude } ?: (46.9 to 8.2) }, { page = "" }) { p -> page = ""; session.show(p) }
+            if (page == "settings") SettingsScreen(app, status, { page = "" }) { download() }
         }
     }
+
+    private val arrow by lazy { MapDriver.arrow(this, 46f).asImageBitmap() }
+    private fun locked() = session().driving && getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked
+    private fun session() = app.session
+    private var asking = 0L
+    private fun unlock() { val now = android.os.SystemClock.elapsedRealtime(); if (now - asking > 2000) { asking = now; getSystemService(android.app.KeyguardManager::class.java).requestDismissKeyguard(this, null) } }
+    private fun freeNetwork(): Boolean = getSystemService(android.net.ConnectivityManager::class.java).let { m -> m.getNetworkCapabilities(m.activeNetwork)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == true }
 
     @Composable private fun Panel(content: @Composable ColumnScope.() -> Unit) =
         ElevatedCard { Column(Modifier.padding(16.dp), Arrangement.spacedBy(10.dp), content = content) }
 
-    @Composable private fun DataPanel(s: ImportStatus?, update: Boolean) = Panel {
+    @Composable private fun DataPanel(s: ImportStatus?, update: Boolean, old: Boolean) = Panel {
         val name = stringResource(Regions.SWITZERLAND.nameRes)
         if (s?.running == true) {
             Text(stringResource(if (s.phase == ImportStatus.Phase.DOWNLOAD) R.string.downloading else R.string.preparing) + "  ${s.percent} %")
@@ -90,10 +184,12 @@ class MainActivity : ComponentActivity() {
             TextButton({ ImportService.cancel(this@MainActivity) }) { Text(stringResource(R.string.cancel)) }
         } else if (!update) {
             Text(stringResource(R.string.no_map_title, name), style = MaterialTheme.typography.titleMedium)
-            Text(if (s?.phase == ImportStatus.Phase.FAILED) stringResource(R.string.failed, s.message) else stringResource(R.string.no_map_text))
+            Text(if (s?.phase == ImportStatus.Phase.FAILED) stringResource(R.string.failed, s.message) else stringResource(if (old) R.string.old_map_text else R.string.no_map_text))
             Button({ download() }) { Text(stringResource(if (s?.phase == ImportStatus.Phase.FAILED) R.string.retry else R.string.download)) }
         }
     }
+
+    companion object { private val LOCATION = arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION) }
 
     private fun restart() {
         startActivity(android.content.Intent.makeRestartActivityTask(componentName)); Runtime.getRuntime().exit(0)

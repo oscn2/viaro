@@ -1,0 +1,50 @@
+package app.viaro
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+data class Sign(val to: List<String>, val ref: String, val motorway: Boolean)
+/** One instruction. [at] and [lane] are metres from the start; lane < at means the exit lane begins earlier. */
+data class Maneuver(val type: String, val at: Double, val lane: Double, val exit: Int, val angle: Int, val name: String, val ref: String, val nr: String, val junction: String, val lanes: IntArray, val sign: Sign?, val other: Sign?)
+data class Hint(val at: Double, val nr: String, val junction: String, val lanes: IntArray, val sign: Sign?, val other: Sign?)
+data class Say(val turn: Int, val metres: Int, val then: Int)
+data class NavState(val lat: Double, val lon: Double, val bearing: Double, val at: Double, val off: Boolean, val estimated: Boolean, val done: Boolean, val stops: Int, val next: Int, val toNext: Double, val inLane: Boolean,
+                    val hint: Int, val toHint: Double, val left: Double, val seconds: Double, val limit: Int, val cls: Int, val tunnel: Boolean, val name: String, val ref: String, val say: List<Say>) {
+    companion object {
+        fun of(b: ByteArray?): NavState? { val o = JSONObject(String(b ?: return null)); val s = o.getJSONArray("say")
+            return NavState(o.getDouble("lat"), o.getDouble("lon"), o.getDouble("brg"), o.getDouble("at"), o.getInt("off") == 1, o.getInt("est") == 1, o.getInt("done") == 1, o.getInt("stops"), o.getInt("next"), o.getDouble("to"), o.getInt("inlane") == 1,
+                o.getInt("hint"), o.getDouble("tohint"), o.getDouble("left"), o.getDouble("sec"), o.getInt("limit"), o.getInt("cls"), o.getInt("tunnel") == 1, o.getString("name"), o.getString("ref"),
+                List(s.length()) { i -> s.getJSONArray(i).let { Say(it.getInt(0), it.getInt(1), it.getInt(2)) } }) }
+    }
+}
+
+/** A calculated route. Owns its engine handle; [close] once when it is replaced. */
+class Trip(val handle: Long, val targets: List<Place>) {
+    val metres: Double; val seconds: Double; val turns: List<Maneuver>; val hints: List<Hint>
+    /** lat, lon, metres, ... */
+    val line: DoubleArray = Engine.tripLine(handle) ?: throw java.io.IOException("route is gone")
+    val points get() = line.size / 3
+    init {
+        val o = JSONObject(String(Engine.tripJson(handle)!!)); metres = o.getDouble("m"); seconds = o.getDouble("s")
+        fun lanes(x: JSONObject) = x.getJSONArray("lanes").let { a -> IntArray(a.length()) { a.getInt(it) } }
+        fun sign(x: JSONObject, k: String) = x.optJSONObject(k)?.let { s -> Sign(s.getString("to").split(';').map { it.trim() }.filter { it.isNotEmpty() }, s.getString("ref").replace(';', ' '), s.getInt("mw") == 1) }
+        fun <T> JSONArray.each(f: (JSONObject) -> T) = List(length()) { f(getJSONObject(it)) }
+        turns = o.getJSONArray("turns").each { Maneuver(it.getString("t"), it.getDouble("at"), it.getDouble("lane"), it.getInt("exit"), it.getInt("angle"), it.getString("name"), it.getString("ref"), it.getString("nr"), it.getString("junction"), lanes(it), sign(it, "sign"), sign(it, "other")) }
+        hints = o.getJSONArray("hints").each { Hint(it.getDouble("at"), it.getString("nr"), it.getString("junction"), lanes(it), sign(it, "sign"), sign(it, "other")) }
+    }
+    /** Index of the last point at or before [m]. */
+    fun indexAt(m: Double): Int { var a = 0; var b = points - 1; while (a < b) { val k = (a + b + 1) / 2; if (line[k * 3 + 2] <= m) a = k else b = k - 1 }; return a.coerceAtMost(points - 2).coerceAtLeast(0) }
+    /** Fills lat, lon, bearing into [out]. */
+    fun pointAt(m: Double, out: DoubleArray) {
+        val i = indexAt(m) * 3; val l = line; val d = l[i + 5] - l[i + 2]; val k = if (d > 0) ((m - l[i + 2]) / d).coerceIn(0.0, 1.0) else 0.0
+        out[0] = l[i] + (l[i + 3] - l[i]) * k; out[1] = l[i + 1] + (l[i + 4] - l[i + 1]) * k
+        out[2] = Math.toDegrees(kotlin.math.atan2((l[i + 4] - l[i + 1]) * kotlin.math.cos(Math.toRadians(l[i])), l[i + 3] - l[i]))
+    }
+    /** The piece between two distances as lat, lon pairs. */
+    fun piece(from: Double, to: Double): List<DoubleArray> {
+        val a = from.coerceIn(0.0, metres); val b = to.coerceIn(a, metres); val r = ArrayList<DoubleArray>(); val t = DoubleArray(3); pointAt(a, t); r += doubleArrayOf(t[0], t[1])
+        var i = indexAt(a) + 1; while (i < points && line[i * 3 + 2] < b) { if (line[i * 3 + 2] > a) r += doubleArrayOf(line[i * 3], line[i * 3 + 1]); i++ }
+        pointAt(b, t); r += doubleArrayOf(t[0], t[1]); return r
+    }
+    fun close() = Engine.closeTrip(handle)
+}

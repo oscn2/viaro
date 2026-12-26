@@ -10,6 +10,11 @@ import kotlin.concurrent.thread
 class ViaroApp : Application() {
     lateinit var health: Health; private set
     lateinit var regions: Regions; private set
+    val settings by lazy { Settings(this) }
+    val bookmarks by lazy { Bookmarks(this) }
+    val locator by lazy { Locator(this) }
+    val voice by lazy { Voice(this, settings) }
+    val session by lazy { Session(this) }
 
     override fun onCreate() {
         super.onCreate()

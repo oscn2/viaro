@@ -1,0 +1,154 @@
+package app.viaro
+
+import android.content.Context
+import android.os.SystemClock
+import android.util.Log
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** What the app is doing right now. */
+sealed interface Mode {
+    data object Browse : Mode
+    data class Show(val place: Place) : Mode
+    data class Calculating(val targets: List<Place>) : Mode
+    /** [countdown]: seconds until it starts by itself, null when the user stopped that. */
+    data class Preview(val trip: Trip, val countdown: Int?) : Mode
+    data class Driving(val trip: Trip) : Mode
+}
+data class Road(val name: String, val ref: String, val limit: Int)
+
+/**
+ * The running trip. Belongs to the app, not to a screen: turning the phone, locking it or opening another app
+ * changes nothing here. All state is touched on the main thread only; the engine works elsewhere.
+ */
+class Session(private val app: ViaroApp) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + CoroutineExceptionHandler { _, e -> Log.e("viaro", "session", e) })
+    private val engine = Dispatchers.Default.limitedParallelism(1)
+    private val prefs = app.getSharedPreferences("trip", Context.MODE_PRIVATE)
+    private val _mode = MutableStateFlow<Mode>(Mode.Browse); val mode: StateFlow<Mode> = _mode
+    private val _nav = MutableStateFlow<NavState?>(null); val nav: StateFlow<NavState?> = _nav
+    private val _road = MutableStateFlow<Road?>(null); val road: StateFlow<Road?> = _road
+    /** A string resource to show, or null. */
+    val message = MutableStateFlow<Int?>(null)
+    val rerouting = MutableStateFlow(false)
+    val driving get() = _mode.value is Mode.Driving
+    var follow = MutableStateFlow(false)
+    private var work: Job? = null; private var clock: Job? = null; private var lastFix = 0.0; private var lastReroute = -100.0; private var spokenReroute = -1000.0; private var fast = 0; private var beeped = false
+
+    init { scope.launch { app.locator.fix.collect { if (it != null) onFix(it) } } }
+
+    fun show(p: Place) { if (!driving) { drop(); _mode.value = Mode.Show(p) } }
+    fun browse() { if (!driving) { drop(); _mode.value = Mode.Browse } }
+    private fun drop() { work?.cancel(); (_mode.value as? Mode.Preview)?.trip?.close() }
+
+    private suspend fun calculate(from: Fix, targets: List<Place>): Trip? = withContext(engine) {
+        val r = app.regions.current.value?.takeIf { it.routable } ?: return@withContext null
+        val p = DoubleArray(2 + targets.size * 2); p[0] = from.lat; p[1] = from.lon; targets.forEachIndexed { i, t -> p[2 + i * 2] = t.lat; p[3 + i * 2] = t.lon }
+        try { val h = Engine.route(r.handle, p, if (from.speed > 2) from.bearing else -1.0, app.settings.avoid); try { Trip(h, targets) } catch (e: Exception) { Engine.closeTrip(h); throw e } }
+        catch (e: Exception) { Log.w("viaro", "route: ${e.message}"); null }
+    }
+
+    /** Calculates and shows a route; it starts by itself after a countdown. */
+    fun plan(targets: List<Place>) {
+        if (driving) { reroute(targets, true); return }
+        drop(); _mode.value = Mode.Calculating(targets)
+        work = scope.launch {
+            var waited = 0
+            while (app.locator.fix.value == null && waited++ < 40) { if (waited == 4) message.value = if (app.locator.allowed && app.locator.switchedOn) R.string.waiting_gps else R.string.no_position; delay(500) }
+            val f = app.locator.fix.value
+            if (f == null) { _mode.value = Mode.Show(targets.last()); message.value = R.string.no_position; return@launch }
+            val t = calculate(f, targets)
+            if (!isActive) { t?.close(); return@launch }
+            if (t == null) { _mode.value = Mode.Show(targets.last()); message.value = R.string.no_route; return@launch }
+            message.value = null; app.settings.visited(targets.last())
+            for (s in COUNTDOWN downTo 1) { _mode.value = Mode.Preview(t, s); delay(1000) }
+            start()
+        }
+    }
+    fun stopCountdown() { val m = _mode.value; if (m is Mode.Preview && m.countdown != null) { work?.cancel(); _mode.value = m.copy(countdown = null) } }
+
+    fun start() {
+        val m = _mode.value as? Mode.Preview ?: return
+        val old = work; begin(m.trip); old?.cancel()
+    }
+    private fun begin(t: Trip) {
+        _nav.value = null; rerouting.value = false; follow.value = true; _mode.value = Mode.Driving(t); remember(t.targets); lastFix = SystemClock.elapsedRealtimeNanos() / 1e9
+        app.locator.need("trip", true); NavService.start(app)
+        clock?.cancel(); clock = scope.launch { while (isActive) { delay(500); val now = SystemClock.elapsedRealtimeNanos() / 1e9; if (now - lastFix > 2.2) step { Engine.tripTick(it.handle, now) } } }
+        app.locator.fix.value?.let { onFix(it) }
+    }
+    fun end() {
+        val m = _mode.value as? Mode.Driving ?: return
+        clock?.cancel(); work?.cancel(); _mode.value = Mode.Browse; _nav.value = null; rerouting.value = false; remember(emptyList())
+        app.locator.need("trip", false); NavService.stop(app); val t = m.trip; scope.launch(engine) { t.close() }
+    }
+    private fun remember(l: List<Place>) { prefs.edit().putString("targets", Place.json(l)).putLong("at", System.currentTimeMillis()).apply() }
+    /** After Android removed the app during a trip: go on where it was. */
+    fun resume(): Boolean {
+        if (driving || _mode.value is Mode.Calculating) return true
+        val l = try { Place.list(prefs.getString("targets", "[]")!!) } catch (_: Exception) { emptyList() }
+        if (l.isEmpty() || System.currentTimeMillis() - prefs.getLong("at", 0) > 6 * 3600_000L) return false
+        app.locator.need("trip", true); plan(l); return true
+    }
+
+    private fun onFix(f: Fix) {
+        lastFix = f.time.coerceAtLeast(lastFix)
+        if (driving) step { Engine.tripUpdate(it.handle, f.lat, f.lon, f.speed, f.bearing, f.accuracy, f.time) }
+        else if (f.speed > 3) scope.launch {
+            val r = app.regions.current.value ?: return@launch
+            val o = withContext(engine) { try { Engine.roadAt(r.handle, f.lat, f.lon, f.bearing)?.let { org.json.JSONObject(String(it)) } } catch (_: Exception) { null } }
+            _road.value = o?.let { Road(it.getString("name"), it.getString("ref"), it.getInt("limit")) }; if (!driving) speed(f.speed, _road.value?.limit ?: 0)
+        } else if (f.speed in 0.0..1.0) _road.value = null
+    }
+
+    private fun step(call: (Trip) -> ByteArray?) {
+        val t = (_mode.value as? Mode.Driving)?.trip ?: return
+        scope.launch {
+            val s = withContext(engine) { try { NavState.of(call(t)) } catch (e: Exception) { Log.w("viaro", "trip: ${e.message}"); null } } ?: return@launch
+            if ((_mode.value as? Mode.Driving)?.trip !== t) return@launch  // replaced meanwhile
+            _nav.value = s; _road.value = Road(s.name, s.ref, s.limit)
+            if (!rerouting.value) s.say.forEach { app.voice.turn(t, it) }
+            if (!s.estimated) speed(app.locator.fix.value?.speed ?: 0.0, s.limit)
+            if (s.stops < t.targets.size && s.stops > 0) remember(t.targets.takeLast(s.stops))
+            if (s.done && !arriving) { arriving = true; scope.launch { delay(9000); arriving = false; if ((_mode.value as? Mode.Driving)?.trip === t) end() } }
+            else if (s.off && !s.done) reroute(t.targets.takeLast(s.stops.coerceAtLeast(1)), false)
+        }
+    }
+    private var arriving = false
+
+    private fun reroute(targets: List<Place>, wanted: Boolean) {
+        val now = SystemClock.elapsedRealtimeNanos() / 1e9; val f = app.locator.fix.value ?: return
+        if (rerouting.value || (!wanted && now - lastReroute < 5)) return
+        lastReroute = now; rerouting.value = true
+        if (!wanted && now - spokenReroute > 60) { spokenReroute = now; app.voice.rerouting() }
+        scope.launch {
+            val t = calculate(f, targets); rerouting.value = false
+            val old = (_mode.value as? Mode.Driving)?.trip; if (old == null) { t?.close(); return@launch }
+            if (t == null) { if (wanted) message.value = R.string.no_route; return@launch }
+            _mode.value = Mode.Driving(t); _nav.value = null; remember(targets); withContext(engine) { old.close() }
+            app.locator.fix.value?.let { onFix(it) }
+        }
+    }
+    /** Adds a stop in front of the remaining ones, or removes the next one. */
+    fun addStop(p: Place) { val t = (_mode.value as? Mode.Driving)?.trip ?: return; reroute(listOf(p) + remaining(t), true) }
+    fun skipStop() { val t = (_mode.value as? Mode.Driving)?.trip ?: return; val r = remaining(t); if (r.size > 1) reroute(r.drop(1), true) }
+    fun remaining(t: Trip) = t.targets.takeLast((_nav.value?.stops ?: t.targets.size).coerceAtLeast(1))
+
+    private fun speed(v: Double, limit: Int) {
+        val k = v * 3.6; val known = limit in 5..200
+        if (known && k > limit + 3) { if (++fast >= 2 && !beeped) { beeped = true; if (app.settings.speedTone) app.voice.beep() } } else { fast = 0; if (!known || k < limit + 1) beeped = false }
+    }
+
+    suspend fun along(classes: String): List<Place> { val t = (_mode.value as? Mode.Driving)?.trip ?: return emptyList(); val at = _nav.value?.at ?: 0.0
+        return withContext(engine) { try { Place.answers(Engine.tripAlong(t.handle, classes.toByteArray(), at, 25)) } catch (_: Exception) { emptyList() } }.map { it.copy(ahead = it.ahead - at) } }
+    companion object { const val COUNTDOWN = 8 }
+}

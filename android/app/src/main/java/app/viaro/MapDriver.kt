@@ -1,0 +1,186 @@
+package app.viaro
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.os.SystemClock
+import android.view.Choreographer
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewConfiguration
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import org.maplibre.android.camera.CameraPosition
+import org.maplibre.android.camera.CameraUpdateFactory
+import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.geometry.LatLngBounds
+import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.Style
+import org.maplibre.android.style.expressions.Expression
+import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.LineLayer
+import org.maplibre.android.style.layers.Property
+import org.maplibre.android.style.layers.PropertyFactory.*
+import org.maplibre.android.style.layers.SymbolLayer
+import org.maplibre.android.style.sources.GeoJsonSource
+import org.maplibre.geojson.Feature
+import org.maplibre.geojson.FeatureCollection
+import org.maplibre.geojson.LineString
+import org.maplibre.geojson.Point
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.hypot
+
+/**
+ * Everything that moves on the map: own position, route, pins and the camera that follows.
+ * Positions come once per second; in between the display glides on, along the route when there is one.
+ * While following, the arrow is a fixed picture above the map, so it never trembles.
+ */
+class MapDriver(private val c: Context, private val session: Session, private val fix: () -> Fix?) : Choreographer.FrameCallback {
+    var map: MapLibreMap? = null; private set
+    private var view: View? = null; private var style: Style? = null; private var running = false
+    /** Where the arrow picture is drawn, in pixels; null while the arrow is part of the map. */
+    var puck by mutableStateOf<Puck?>(null); private set
+    data class Puck(val x: Float, val y: Float, val turn: Float, val tilt: Float)
+    /** Space covered by panels: left, top, right, bottom. */
+    var padding = doubleArrayOf(0.0, 0.0, 0.0, 0.0); set(v) { if (!v.contentEquals(field)) { field = v; dirty = true } }
+    var lastTouch = 0L; private set
+    private var trip: Trip? = null; private var pins: List<Place> = emptyList(); private var marks: List<Bookmark> = emptyList(); private var dark = false
+    private val den = c.resources.displayMetrics.density
+
+    // What is shown now.
+    private var lat = 0.0; private var lon = 0.0; private var brg = 0.0; private var at = -1.0; private var zoom = 16.0; private var tilt = 0.0; private var camBrg = 0.0; private var known = false; private var dirty = true
+    private var frame = 0L; private var puckDrawn = 0L; private var passedDrawn = -1e9; private var turnDrawn = -1; private var gliding = 0f; private var state: NavState? = null; private var stateAt = 0.0; private var v = 0.0
+    private val tmp = DoubleArray(3)
+
+    fun attach(m: MapLibreMap, mapView: View) {
+        map = m; view = mapView; var x = 0f; var y = 0f; val slop = ViewConfiguration.get(c).scaledTouchSlop
+        mapView.setOnTouchListener { _, e ->
+            touched()
+            when (e.actionMasked) { MotionEvent.ACTION_DOWN -> { x = e.x; y = e.y }
+                MotionEvent.ACTION_POINTER_DOWN -> session.follow.value = false
+                MotionEvent.ACTION_MOVE -> if (hypot(e.x - x, e.y - y) > slop) session.follow.value = false }
+            false
+        }
+    }
+    fun touched() { lastTouch = SystemClock.elapsedRealtime() }
+    fun run(yes: Boolean) { if (yes && !running) { running = true; frame = 0; dirty = true; Choreographer.getInstance().postFrameCallback(this) } else if (!yes) running = false }
+    fun detach() { run(false); map = null; view = null; style = null }
+
+    // ---- layers ----
+    fun styled(s: Style, night: Boolean) {
+        style = s; dark = night
+        s.addImage("puck", arrow(c, 34f)); s.addImage("pin", pin(c, 0xFFD32F2F.toInt())); s.addImage("mark", pin(c, 0xFFF57C00.toInt())); s.addImage("home", pin(c, 0xFF1565C0.toInt())); s.addImage("head", head(c))
+        for (id in listOf("route", "passed", "turn", "turnhead", "pins", "marks", "puck")) s.addSource(GeoJsonSource(id))
+        val below = "waterway_name"; val w = { extra: Float -> Expression.interpolate(Expression.exponential(1.4f), Expression.zoom(), Expression.stop(6, 3f + extra), Expression.stop(13, 6f + extra), Expression.stop(17, 14f + extra * 1.5f), Expression.stop(19, 26f + extra * 2)) }
+        fun line(id: String, src: String, colour: String, extra: Float) = s.addLayerBelow(LineLayer(id, src).withProperties(lineColor(colour), lineWidth(w(extra)), lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND)), below)
+        line("route_case", "route", if (night) "#0B2E66" else "#1B4E9B", 3f); line("route", "route", if (night) "#5C9DFF" else "#3B82F6", 0f); line("passed", "passed", if (night) "#5A6270" else "#A9B2C0", 1f)
+        s.addLayerBelow(LineLayer("turn_case", "turn").withProperties(lineColor("#23324A"), lineWidth(w(1f)), lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND)).apply { minZoom = 14f }, below)
+        s.addLayerBelow(LineLayer("turn", "turn").withProperties(lineColor("#FFFFFF"), lineWidth(w(-2f)), lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND)).apply { minZoom = 14f }, below)
+        s.addLayer(SymbolLayer("turnhead", "turnhead").withProperties(iconImage("head"), iconRotate(Expression.get("b")), iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP), iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_MAP), iconAllowOverlap(true), iconIgnorePlacement(true)).apply { minZoom = 14f })
+        s.addLayer(CircleLayer("marks_far", "marks").withProperties(circleColor("#F57C00"), circleRadius(5f), circleStrokeColor("#FFFFFF"), circleStrokeWidth(2f)).apply { maxZoom = 11f })
+        s.addLayer(SymbolLayer("marks", "marks").withProperties(iconImage(Expression.get("i")), iconAnchor(Property.ICON_ANCHOR_BOTTOM), iconAllowOverlap(true), textField(Expression.get("n")), textFont(arrayOf("Noto Sans Medium")), textSize(13f), textAnchor(Property.TEXT_ANCHOR_TOP), textOptional(true), textColor(if (night) "#FFB068" else "#8A4200"), textHaloColor(if (night) "#14171C" else "#FFFFFF"), textHaloWidth(1.5f)).apply { minZoom = 11f })
+        s.addLayer(SymbolLayer("pins", "pins").withProperties(iconImage("pin"), iconAnchor(Property.ICON_ANCHOR_BOTTOM), iconAllowOverlap(true), iconIgnorePlacement(true), iconSize(1.25f)))
+        s.addLayer(SymbolLayer("puck", "puck").withProperties(iconImage("puck"), iconRotate(Expression.get("b")), iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP), iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_MAP), iconAllowOverlap(true), iconIgnorePlacement(true)))
+        drawTrip(); drawPins(); drawMarks(); puckDrawn = 0; passedDrawn = -1e9; turnDrawn = -1; dirty = true
+    }
+    private fun src(id: String): GeoJsonSource? = try { style?.takeIf { it.isFullyLoaded }?.getSourceAs(id) } catch (_: IllegalStateException) { null }
+    private fun line(l: List<DoubleArray>) = LineString.fromLngLats(l.map { Point.fromLngLat(it[1], it[0]) })
+    private val nothing = FeatureCollection.fromFeatures(emptyList())
+
+    fun setTrip(t: Trip?) { if (t === trip) return; trip = t; state = null; at = -1.0; passedDrawn = -1e9; turnDrawn = -1; drawTrip() }
+    private fun drawTrip() { val t = trip; src("passed")?.setGeoJson(nothing); src("turn")?.setGeoJson(nothing); src("turnhead")?.setGeoJson(nothing); if (t == null) src("route")?.setGeoJson(nothing) else src("route")?.setGeoJson(line(t.piece(0.0, t.metres))) }
+    fun setPins(l: List<Place>) { if (l != pins) { pins = l; drawPins() } }
+    private fun drawPins() { src("pins")?.setGeoJson(FeatureCollection.fromFeatures(pins.map { Feature.fromGeometry(Point.fromLngLat(it.lon, it.lat)) })) }
+    fun setMarks(l: List<Bookmark>) { if (l != marks) { marks = l; drawMarks() } }
+    private fun drawMarks() { src("marks")?.setGeoJson(FeatureCollection.fromFeatures(marks.map { b -> Feature.fromGeometry(Point.fromLngLat(b.place.lon, b.place.lat)).apply { addStringProperty("n", b.place.name); addStringProperty("i", if (b.home) "home" else "mark") } })) }
+    /** A new answer of the engine about the trip. */
+    fun setState(s: NavState?) { state = s; stateAt = SystemClock.elapsedRealtimeNanos() / 1e9; if (s != null) drawTurn(s) }
+
+    private fun drawTurn(s: NavState) {
+        val t = trip ?: return
+        if (s.next != turnDrawn) { turnDrawn = s.next; val m = t.turns.getOrNull(s.next)
+            if (m == null || m.type == "arrive" || m.type == "merge") { src("turn")?.setGeoJson(nothing); src("turnhead")?.setGeoJson(nothing) }
+            else { val end = if (m.type == "roundabout") 45.0 + m.exit * 14 else 38.0; src("turn")?.setGeoJson(line(t.piece(m.at - 38, m.at + end))); t.pointAt(m.at + end, tmp)
+                src("turnhead")?.setGeoJson(Feature.fromGeometry(Point.fromLngLat(tmp[1], tmp[0])).apply { addNumberProperty("b", tmp[2]) }) } }
+        if (abs(s.at - passedDrawn) > 15) { passedDrawn = s.at; if (s.at > 20) src("passed")?.setGeoJson(line(t.piece(s.at - 4000, s.at - 2))) else src("passed")?.setGeoJson(nothing) }
+    }
+
+    // ---- moving ----
+    override fun doFrame(now: Long) {
+        if (!running) return
+        Choreographer.getInstance().postFrameCallback(this)
+        val dt = if (frame == 0L) 0.016 else ((now - frame) / 1e9).coerceIn(0.0, 0.25); frame = now
+        try { move(dt) } catch (e: IllegalStateException) { android.util.Log.w("viaro", "map: ${e.message}") }  // style just being replaced
+    }
+    private fun near(a: Double, b: Double, k: Double): Double { var d = (b - a) % 360; if (d > 180) d -= 360; if (d < -180) d += 360; return (a + d * k + 360) % 360 }
+
+    private fun move(dt: Double) {
+        val m = map ?: return; val f = fix() ?: return; val t = trip; val s = state; val now = SystemClock.elapsedRealtimeNanos() / 1e9
+        val oldLat = lat; val oldLon = lon; val oldBrg = brg; val driving = session.driving
+        if (driving && t != null && s != null && !s.off) {
+            val speed = if (s.estimated) v else f.speed.coerceAtLeast(0.0); v = if (speed > 0.5) speed else 0.0
+            val age = (now - stateAt).coerceIn(0.0, 1.6); val want = (s.at + v * age).coerceAtMost(t.metres)
+            if (at < 0 || abs(want - at) > 250) at = want
+            else { val step = v * dt + (want - at) * (1 - exp(-dt / .6)); at = if (step > 0) at + step else if (want < at - 40) at + step else at }  // never glide backwards for small corrections
+            t.pointAt(at, tmp); lat = tmp[0]; lon = tmp[1]; val ahead = DoubleArray(3); t.pointAt((at + 6).coerceAtMost(t.metres), ahead); brg = if (known) near(brg, ahead[2], 1 - exp(-dt / .25)) else ahead[2]
+        } else {
+            at = -1.0; val age = (now - f.time).coerceIn(0.0, 1.6); val sp = if (f.speed > 1.5 && f.bearing >= 0) f.speed else 0.0; val r = Math.toRadians(f.bearing); val mLat = 1 / 111_320.0; val mLon = mLat / cos(Math.toRadians(f.lat))
+            val wLat = f.lat + sp * age * cos(r) * mLat; val wLon = f.lon + sp * age * kotlin.math.sin(r) * mLon; val far = metresBetween(lat, lon, wLat, wLon) > 400
+            if (!known || far) { lat = wLat; lon = wLon; if (f.bearing >= 0) brg = f.bearing }
+            else { val k = 1 - exp(-dt / .5); lat += sp * dt * cos(r) * mLat + (wLat - lat) * k; lon += sp * dt * kotlin.math.sin(r) * mLon + (wLon - lon) * k; if (f.bearing >= 0 && f.speed > 1.5) brg = near(brg, f.bearing, 1 - exp(-dt / .35)) }
+        }
+        known = true
+        val moved = dirty || metresBetween(oldLat, oldLon, lat, lon) > .02 || abs(oldBrg - brg) > .05; val h = view?.height ?: 0; val wd = view?.width ?: 0
+        if (session.follow.value && h > 0) {
+            gliding = (gliding + (dt / .7).toFloat()).coerceAtMost(1f); val cam = m.cameraPosition
+            if (gliding <= dt / .7) { zoom = cam.zoom; tilt = cam.tilt; camBrg = cam.bearing }
+            val fast = driving || f.speed > 4; val toTurn = if (driving) s?.toNext ?: 1e9 else 1e9; val k = f.speed.coerceAtLeast(0.0) * 3.6
+            var z = when { !fast -> if (zoom < 14.5) 16.0 else zoom; k < 35 -> 17.0; k < 60 -> 17.0 - (k - 35) * .024; k < 100 -> 16.4 - (k - 60) * .022; else -> (15.5 - (k - 100) * .022).coerceAtLeast(14.7) }
+            if (fast && toTurn < 350 && k > 35) z = maxOf(z, 16.6)
+            val wantTilt = if (driving) 56.0 else if (fast) 45.0 else tilt; val wantBrg = if (fast) brg else camBrg
+            val ez = 1 - exp(-dt / 1.1); zoom += (z - zoom) * ez; tilt += (wantTilt - tilt) * ez; camBrg = near(camBrg, wantBrg, if (gliding < 1) .12 else 1 - exp(-dt / .3))
+            if (moved || abs(z - zoom) > .002 || abs(wantTilt - tilt) > .05 || gliding < 1) {
+                dirty = false; val g = gliding * gliding * (3 - 2 * gliding); val from = cam.target
+                val target = if (g >= 1 || from == null) LatLng(lat, lon) else LatLng(from.latitude + (lat - from.latitude) * g, from.longitude + (lon - from.longitude) * g)
+                // The arrow sits in the lower part of the free area, so more of the way ahead is visible.
+                val p = padding; val free = (h - p[1] - p[3]).coerceAtLeast(100.0); val top = if (fast) p[1] + free * .45 else p[1]
+                m.moveCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(target).zoom(zoom).tilt(tilt).bearing(camBrg).padding(p[0], top, p[2], p[3]).build()))
+                val n = Puck(((p[0] + wd - p[2]) / 2).toFloat(), ((top + h - p[3]) / 2).toFloat(), (((brg - camBrg) + 540) % 360 - 180).toFloat(), tilt.toFloat())
+                puck = if (g >= 1) n else null
+                if (g >= 1) { if (puckDrawn >= 0) { src("puck")?.setGeoJson(nothing); puckDrawn = -1 } } else drawPuck()
+            }
+        } else {
+            gliding = 0f; if (puck != null) { puck = null; puckDrawn = 0; dirty = true }
+            if ((moved || puckDrawn <= 0) && frame - puckDrawn > 90_000_000L) { dirty = false; drawPuck() }
+        }
+    }
+    private fun drawPuck() { src("puck")?.let { puckDrawn = frame; it.setGeoJson(Feature.fromGeometry(Point.fromLngLat(lon, lat)).apply { addNumberProperty("b", brg) }) } }
+
+    fun showAll(points: List<DoubleArray>) {
+        val m = map ?: return; if (points.isEmpty()) return; session.follow.value = false
+        val a = points.minOf { it[0] }; val b = points.maxOf { it[0] }; val x = points.minOf { it[1] }; val y = points.maxOf { it[1] }; val e = (30 * den).toInt(); val p = padding
+        if (b - a < 1e-3 && y - x < 1e-3) { goTo(a, x, 16.0); return }
+        try { val cam = m.getCameraForLatLngBounds(LatLngBounds.from(b, y, a, x), intArrayOf(p[0].toInt() + e, p[1].toInt() + e, p[2].toInt() + e, p[3].toInt() + e), 0.0, 0.0) ?: return
+            m.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(cam).padding(0.0, 0.0, 0.0, 0.0).build()), 700) } catch (e2: Exception) { android.util.Log.w("viaro", "bounds: ${e2.message}") }
+    }
+    fun goTo(la: Double, lo: Double, z: Double) { session.follow.value = false; map?.let { it.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(it.cameraPosition).target(LatLng(la, lo)).zoom(z).padding(padding[0], padding[1], padding[2], padding[3]).build()), 700) } }
+
+    companion object {
+        fun arrow(c: Context, dp: Float): Bitmap { val s = (dp * c.resources.displayMetrics.density).toInt(); val f = s / 100f
+            return Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888).also { b -> val k = Canvas(b); k.scale(f, f); val p = Paint(Paint.ANTI_ALIAS_FLAG)
+                p.color = 0x33000000; k.drawCircle(50f, 52f, 47f, p); p.color = 0xFFFFFFFF.toInt(); k.drawCircle(50f, 50f, 44f, p); p.color = 0xFFF57C00.toInt()
+                k.drawPath(Path().apply { moveTo(50f, 14f); lineTo(76f, 74f); lineTo(50f, 62f); lineTo(24f, 74f); close() }, p) } }
+        private fun head(c: Context): Bitmap { val s = (30 * c.resources.displayMetrics.density).toInt(); val f = s / 100f
+            return Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888).also { b -> val k = Canvas(b); k.scale(f, f); val p = Paint(Paint.ANTI_ALIAS_FLAG); val t = Path().apply { moveTo(50f, 10f); lineTo(90f, 70f); lineTo(10f, 70f); close() }
+                p.color = 0xFF23324A.toInt(); p.style = Paint.Style.STROKE; p.strokeWidth = 12f; p.strokeJoin = Paint.Join.ROUND; k.drawPath(t, p); p.style = Paint.Style.FILL; p.color = 0xFFFFFFFF.toInt(); k.drawPath(t, p) } }
+        private fun pin(c: Context, colour: Int): Bitmap { val d = c.resources.displayMetrics.density; val w = (26 * d).toInt(); val h = (34 * d).toInt(); val f = w / 26f
+            return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { b -> val k = Canvas(b); k.scale(f, f); val p = Paint(Paint.ANTI_ALIAS_FLAG)
+                val t = Path().apply { moveTo(13f, 33f); cubicTo(9f, 25f, 2f, 20f, 2f, 12.5f); cubicTo(2f, 6f, 7f, 1.5f, 13f, 1.5f); cubicTo(19f, 1.5f, 24f, 6f, 24f, 12.5f); cubicTo(24f, 20f, 17f, 25f, 13f, 33f); close() }
+                p.color = colour; k.drawPath(t, p); p.style = Paint.Style.STROKE; p.strokeWidth = 1.6f; p.color = 0xFFFFFFFF.toInt(); k.drawPath(t, p); p.style = Paint.Style.FILL; k.drawCircle(13f, 12.5f, 4.6f, p) } }
+    }
+}

@@ -1,3 +1,9 @@
+import java.util.Properties
+
+// Release key: local.properties may name a file outside this repository ("viaro.signing=/path/to/file"). Without it the debug key is used.
+val signingFile = Properties().apply { rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) } }.getProperty("viaro.signing")?.let { File(it) }?.takeIf { it.exists() }
+fun signingValue(name: String) = Regex("""ext\.$name\s*=\s*["'](.*)["']""").find(signingFile!!.readText())!!.groupValues[1]
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -10,15 +16,21 @@ android {
         applicationId = "app.viaro.next"  // becomes app.viaro when it replaces the old app
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "2.0-dev1"
+        versionCode = 2
+        versionName = "2.0-dev2"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         externalNativeBuild { cmake { arguments += listOf("-DANDROID_STL=c++_static"); targets += "viaro_jni" } }
     }
     externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1" } }
+    signingConfigs {
+        if (signingFile != null) create("viaro") {
+            storeFile = signingValue("spropStoreFile").let { f -> File(f).takeIf { it.isAbsolute && it.exists() } ?: File(signingFile.parentFile, File(f).name) }
+            storePassword = signingValue("spropStorePassword"); keyAlias = signingValue("spropKeyAlias"); keyPassword = signingValue("spropKeyPassword")
+        }
+    }
     buildTypes {
         debug { externalNativeBuild { cmake { arguments += "-DCMAKE_BUILD_TYPE=RelWithDebInfo" } } }
-        release { isMinifyEnabled = false; signingConfig = signingConfigs.getByName("debug") }
+        release { isMinifyEnabled = false; signingConfig = signingConfigs.findByName("viaro") ?: signingConfigs.getByName("debug") }
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     buildFeatures { compose = true; buildConfig = true }

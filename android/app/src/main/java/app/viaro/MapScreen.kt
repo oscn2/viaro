@@ -39,7 +39,7 @@ private class CameraMemory(c: Context) {
 }
 
 @Composable
-fun MapScreen(region: Regions.Open?, modifier: Modifier = Modifier, onReady: (MapLibreMap) -> Unit, onDrawn: () -> Unit) {
+fun MapScreen(region: Regions.Open?, driver: MapDriver, modifier: Modifier = Modifier, onTap: (LatLng) -> Unit, onHold: (LatLng) -> Unit, onDrawn: () -> Unit) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val dark = isSystemInDarkTheme()
@@ -48,7 +48,7 @@ fun MapScreen(region: Regions.Open?, modifier: Modifier = Modifier, onReady: (Ma
     val view = remember {
         MapView(context, MapLibreMapOptions.createFromAttributes(context).camera(memory.load()).logoEnabled(false).maxPitchPreference(60.0)).apply {
             onCreate(null as Bundle?)
-            getMapAsync { m -> map = m; onReady(m) }
+            getMapAsync { m -> map = m; driver.attach(m, this); m.addOnMapClickListener { onTap(it); true }; m.addOnMapLongClickListener { onHold(it); true } }
         }
     }
     DisposableEffect(lifecycle, view) {
@@ -56,28 +56,28 @@ fun MapScreen(region: Regions.Open?, modifier: Modifier = Modifier, onReady: (Ma
         val observer = LifecycleEventObserver { _, e ->
             when (e) {
                 Lifecycle.Event.ON_START -> view.onStart()
-                Lifecycle.Event.ON_RESUME -> view.onResume()
-                Lifecycle.Event.ON_PAUSE -> { map?.let { memory.save(it.cameraPosition) }; view.onPause() }
+                Lifecycle.Event.ON_RESUME -> { view.onResume(); driver.run(true) }
+                Lifecycle.Event.ON_PAUSE -> { map?.let { memory.save(it.cameraPosition) }; driver.run(false); view.onPause() }
                 Lifecycle.Event.ON_STOP -> view.onStop()
                 else -> {}
             }
         }
         lifecycle.addObserver(observer)
         onDispose {
-            lifecycle.removeObserver(observer)
+            lifecycle.removeObserver(observer); driver.detach()
             if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) view.onPause()
             if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) view.onStop()
             view.onDestroy()
         }
     }
     val top = WindowInsets.safeDrawing.getTop(LocalDensity.current); val right = WindowInsets.safeDrawing.getRight(LocalDensity.current, LocalLayoutDirection.current)
-    LaunchedEffect(map, top, right) { map?.uiSettings?.setCompassMargins(0, top + 24, right + 24, 0) }
+    LaunchedEffect(map, top, right) { map?.uiSettings?.setCompassMargins(0, top + 260, right + 24, 0) }
     LaunchedEffect(map, region?.stamp, dark) {
         val m = map ?: return@LaunchedEffect
         try {
             val style = Style.Builder().fromJson(MapStyle.json(context, dark, region?.stamp ?: 0))
                 .withImage("dot", MapStyle.symbol(context, false), true).withImage("triangle", MapStyle.symbol(context, true), true)
-            m.setStyle(style) { onDrawn() }
+            m.setStyle(style) { driver.styled(it, dark); onDrawn() }
         }
         catch (e: Exception) { Log.e("viaro", "style", e) }
     }
