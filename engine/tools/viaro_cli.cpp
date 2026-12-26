@@ -1,5 +1,6 @@
 #include "../src/importer.h"
 #include "../src/pack.h"
+#include "../src/router.h"
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -22,6 +23,26 @@ int main(int c, char** v) try {
     for (size_t i = 0; i < p.tileCount(); ++i) { auto e = p.entry(i); int z = int(e.key >> 56) & 15; p.tile(z, uint32_t(e.key >> 28 & 0xfffffff), uint32_t(e.key & 0xfffffff), t); ++n[z]; b[z] += e.size; m[z] = std::max<uint64_t>(m[z], t.size()); }
     for (int z = 0; z < 16; ++z) if (n[z]) std::printf("z%-2d %7lu tiles %8.1f MB  biggest raw %lu KB\n", z, n[z], double(b[z]) / 1e6, m[z] >> 10);
     return 0;
+  }
+  if (cmd == "route" && c >= 4) {  // route file lat,lon lat,lon | route file - : pairs from stdin, one JSON line each
+    Pack p(v[2]); auto t0 = std::chrono::steady_clock::now(); Roads r(p); Overlay ov(p, r); Router q(r); q.overlay = &ov; auto ms = [&] { auto n = std::chrono::steady_clock::now(); double d = std::chrono::duration<double, std::milli>(n - t0).count(); t0 = n; return d; };
+    std::fprintf(stderr, "%u nodes %u edges %u attributes %zu bans, left-hand %u, open %.1f ms\n", r.meta.nodes, r.meta.edges, r.meta.attrs, r.bans.size(), r.meta.leftHand, ms());
+    double a, b, x, y; auto one = [&] { ms(); auto s = q.route(project(a, b), project(x, y), -1, {}); double t = ms(); std::printf("{\"m\":%.0f,\"s\":%.0f,\"ms\":%.1f,\"settled\":%zu,\"pts\":[", s.metres, s.seconds, t, q.settled);
+      std::vector<Pt> pts; for (auto const& e : s.parts) r.shape(e.half, pts, !pts.empty()); bool f = true; for (Pt u : pts) { double la, lo; unproject(u, la, lo); std::printf("%s[%.5f,%.5f]", f ? "" : ",", la, lo); f = false; } std::printf("]}\n"); };
+    if (std::string(v[3]) == "-") { while (std::scanf("%lf,%lf %lf,%lf", &a, &b, &x, &y) == 4) one(); } else if (c > 4 && std::sscanf(v[3], "%lf,%lf", &a, &b) == 2 && std::sscanf(v[4], "%lf,%lf", &x, &y) == 2) one();
+    return 0;
+  }
+  if (cmd == "verify" && c >= 3) {  // random routes: with shortcuts and without must cost exactly the same
+    Pack p(v[2]); Roads r(p); Overlay ov(p, r); std::printf("levels:"); for (auto const& l : ov.levels) { size_t e = 0; for (uint32_t i = 0; i < l.cells; ++i) e = std::max<size_t>(e, ov.cells[l.firstCell + i + 1].entry - ov.cells[l.firstCell + i].entry); std::printf(" %u cells (max %zu ways in)", l.cells, e); } std::printf(", %.1f MB\n", double(ov.matrix.size()) * 4e-6);
+    Router fast(r), slow(r); fast.overlay = &ov; std::srand(7); int bad = 0, n = c > 3 ? std::atoi(v[3]) : 100; double tf = 0, ts = 0, worst = 0; size_t sf = 0, ss = 0;
+    for (int i = 0; i < n; ++i) {
+      auto pick = [&] { auto const& x = r.nodes[(size_t(std::rand()) << 16 ^ size_t(std::rand())) % r.meta.nodes]; return Pt{x.x + 40, x.y - 60}; }; Pt a = pick(), b = pick();
+      auto t0 = std::chrono::steady_clock::now(); auto x = fast.route(a, b, -1, {}); auto t1 = std::chrono::steady_clock::now(); auto y = slow.route(a, b, -1, {}); auto t2 = std::chrono::steady_clock::now();
+      double d1 = std::chrono::duration<double, std::milli>(t1 - t0).count(); tf += d1; worst = std::max(worst, d1); ts += std::chrono::duration<double, std::milli>(t2 - t1).count(); sf += fast.settled; ss += slow.settled;
+      bool joined = true; for (size_t k = 1; k < x.parts.size(); ++k) joined &= r.head(x.parts[k - 1].half) == r.tail(x.parts[k].half) && fast.turnCost(x.parts[k - 1].half, x.parts[k].half) < Router::kNever;
+      if (x.cost != y.cost || !joined || std::abs(x.metres - y.metres) > 500) { ++bad; if (bad < 6) std::printf("different: cost %u / %u, %.0f / %.0f m, joined %d\n", x.cost, y.cost, x.metres, y.metres, joined); }
+    }
+    std::printf("%d routes, %d different; with shortcuts %.1f ms (worst %.1f, %zu steps), without %.1f ms (%zu steps)\n", n, bad, tf / n, worst, sf / size_t(n), ts / n, ss / size_t(n)); return bad != 0;
   }
   std::fprintf(stderr, "viaro import in.osm.pbf out.viaro tempdir [threads] | tile file z x y | check file\n"); return 1;
 } catch (std::exception const& e) { std::fprintf(stderr, "error: %s\n", e.what()); return 1; }

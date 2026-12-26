@@ -1,0 +1,351 @@
+#include "roads.h"
+#include "geom.h"
+#include "overlay.h"
+#include "schema.h"
+#include <algorithm>
+#include <cmath>
+#include <numbers>
+#include <set>
+#include <unistd.h>
+
+namespace viaro {
+using SV = std::string_view;
+static bool in(SV v, std::initializer_list<SV> l) { return std::find(l.begin(), l.end(), v) != l.end(); }
+
+double metresPerUnit(int32_t y) {
+  double const m = std::numbers::pi * (1 - 2 * double(y) / (1 << kWorldBits));
+  return 40075016.686 / (1 << kWorldBits) / std::cosh(m);
+}
+
+namespace {
+struct ClassRule { SV value; RoadClass cls; };
+constexpr ClassRule kClasses[] = {
+    {"motorway", Motorway}, {"motorway_link", MotorwayLink}, {"trunk", Trunk}, {"trunk_link", TrunkLink}, {"primary", Primary}, {"primary_link", PrimaryLink},
+    {"secondary", Secondary}, {"secondary_link", SecondaryLink}, {"tertiary", Tertiary}, {"tertiary_link", TertiaryLink}, {"unclassified", Unclassified},
+    {"residential", Residential}, {"living_street", LivingStreet}, {"service", Service}, {"track", Track}, {"road", Unclassified}};
+
+struct WayTags { RoadAttr a{}; SV name, ref, dest[2], destRef[2], turn[2], destLanes[2]; };
+
+// Access for a private car: 0 no, 1 only to reach something there, 2 yes.
+int accessOf(pbf::Tags const& t, SV suffix) {
+  auto get = [&](std::string k) { k += suffix; return t.get(k); };
+  for (SV key : {"motorcar", "motor_vehicle", "vehicle", "access"}) {
+    SV v = get(std::string(key));
+    if (v.empty()) continue;
+    if (in(v, {"yes", "permissive", "designated", "official"})) return 2;
+    if (in(v, {"destination", "private", "customers", "delivery", "permit", "residents"})) return 1;
+    if (in(v, {"no", "agricultural", "forestry", "agricultural;forestry", "military", "emergency", "psv", "bus", "use_sidepath", "discouraged"})) return 0;
+    return 1;  // something unusual: do not drive through
+  }
+  return -1;
+}
+
+uint8_t parseSpeed(SV v) {
+  if (v.empty()) return 0;
+  if (v == "none") return 255;
+  if (v == "walk") return 7;
+  int n = 0; size_t i = 0;
+  while (i < v.size() && v[i] >= '0' && v[i] <= '9' && n < 1000) n = n * 10 + (v[i++] - '0');
+  if (!i) {
+    if (v.ends_with(":urban")) return 50;
+    if (v.ends_with(":rural")) return v.starts_with("DE") || v.starts_with("AT") ? 100 : 80;
+    if (v.ends_with(":trunk")) return 100;
+    if (v.ends_with(":motorway")) return v.starts_with("DE") ? 255 : v.starts_with("CH") ? 120 : 130;
+    if (v.find("30") != SV::npos) return 30;
+    return 0;
+  }
+  if (v.find("mph") != SV::npos) n = int(std::lround(n * 1.609));
+  return uint8_t(std::min(n, 250));
+}
+int count(SV v) { int n = 0; for (char c : v) { if (c < '0' || c > '9') break; n = n * 10 + (c - '0'); } return std::min(n, 12); }
+
+bool classify(pbf::Tags const& t, WayTags& o) {
+  RoadAttr& a = o.a; a.cls = kNoRoad;
+  SV const h = t.get("highway");
+  for (auto const& r : kClasses) if (r.value == h) a.cls = r.cls;
+  if (a.cls == kNoRoad) {
+    if (SV r = t.get("route"); r == "ferry" || r == "shuttle_train" || t.get("railway:traffic_mode") == "car_shuttle") {
+      if (accessOf(t, "") == 0 || (r == "ferry" && accessOf(t, "") < 0)) return false;  // most ferries here carry people only
+      a.cls = r == "ferry" ? Ferry : CarTrain;
+      SV d = t.get("duration"); size_t c = d.find(':');
+      a.minutes = uint32_t(c == SV::npos ? count(d) : std::atoi(std::string(d.substr(0, c)).c_str()) * 60 + std::atoi(std::string(d.substr(c + 1, 2)).c_str()));
+    } else return false;
+  }
+  if (t.get("area") == "yes" || in(t.get("service"), {"emergency_access", "drive-through"}) || t.get("tracktype") == "grade5" || t.get("tracktype") == "grade4") return false;
+  int const acc = accessOf(t, "");
+  if (acc == 0) return false;
+  uint16_t f = Forward | Backward;
+  if (acc == 1 || in(t.get("service"), {"driveway", "parking_aisle"}) || (a.cls == Track && acc != 2)) f |= Restricted;
+  SV const j = t.get("junction");
+  if (j == "roundabout" || j == "circular") f = uint16_t((f & ~Backward) | (j == "roundabout" ? uint16_t(Roundabout) : uint16_t(0)));
+  SV one = t.get("oneway:motorcar"); if (one.empty()) one = t.get("oneway:motor_vehicle"); if (one.empty()) one = t.get("oneway");
+  if (in(one, {"yes", "true", "1"}) || (one.empty() && (a.cls == Motorway || a.cls == MotorwayLink))) f &= uint16_t(~Backward);
+  else if (one == "-1" || one == "reverse") f &= uint16_t(~Forward);
+  else if (one == "reversible" || one == "alternating") { if (one == "reversible") return false; }
+  if (accessOf(t, ":forward") == 0) f &= uint16_t(~Forward);
+  if (accessOf(t, ":backward") == 0) f &= uint16_t(~Backward);
+  if (!(f & (Forward | Backward))) return false;
+  auto yes = [&](SV k) { SV v = t.get(k); return !v.empty() && v != "no"; };
+  if (yes("tunnel") && t.get("tunnel") != "building_passage") f |= Tunnel;
+  if (yes("bridge")) f |= Bridge;
+  if (yes("toll")) f |= Toll;
+  if (yes("motorroad")) f |= MotorRoad;
+  if (in(t.get("surface"), {"unpaved", "gravel", "fine_gravel", "dirt", "earth", "ground", "grass", "pebblestone", "compacted", "sand", "mud"}) || (a.cls == Track && !in(t.get("tracktype"), {"grade1"}) && t.get("surface") != "asphalt")) f |= Unpaved;
+  a.flags = f;
+  uint8_t s = parseSpeed(t.get("maxspeed"));
+  if (!s) s = parseSpeed(t.get("maxspeed:type")); if (!s) s = parseSpeed(t.get("source:maxspeed")); if (!s) s = parseSpeed(t.get("zone:maxspeed"));
+  uint8_t sf = parseSpeed(t.get("maxspeed:forward")), sb = parseSpeed(t.get("maxspeed:backward"));
+  a.speed[0] = sf ? sf : s; a.speed[1] = sb ? sb : s;
+  bool const both = (f & Forward) && (f & Backward);
+  int const n = count(t.get("lanes")); int lf = count(t.get("lanes:forward")), lb = count(t.get("lanes:backward")), mid = count(t.get("lanes:both_ways"));
+  if (!both) { lf = lb = n; } else if (n) { if (!lf && !lb) lf = lb = std::max(1, (n - mid) / 2); else if (!lf) lf = std::max(1, n - mid - lb); else if (!lb) lb = std::max(1, n - mid - lf); }
+  a.lanes[0] = uint8_t(lf); a.lanes[1] = uint8_t(lb);
+  o.name = t.get("name"); o.ref = t.get("ref"); if (o.ref.empty()) o.ref = t.get("int_ref");
+  auto dir = [&](char const* k, SV out[2]) {
+    std::string b(k); SV plain = t.get(b), fw = t.get(b + ":forward"), bw = t.get(b + ":backward");
+    out[0] = !fw.empty() ? fw : (!both || SV(k) == "x") ? plain : SV{}; out[1] = !bw.empty() ? bw : !both ? plain : SV{};
+  };
+  dir("destination", o.dest); dir("destination:ref", o.destRef); dir("turn:lanes", o.turn); dir("destination:lanes", o.destLanes);
+  return true;
+}
+
+// Strings and attributes are few compared to roads, so they stay in memory.
+class Pool {
+public:
+  uint32_t str(SV s) {
+    if (s.empty()) return 0;
+    std::lock_guard l(m_m); auto [i, fresh] = m_idx.try_emplace(std::string(s), uint32_t(m_data.size()));
+    if (fresh) { putVarint(m_data, s.size()); m_data += s; }
+    return i->second;
+  }
+  uint32_t attr(RoadAttr const& a) {
+    std::string k(reinterpret_cast<char const*>(&a), sizeof a);
+    std::lock_guard l(m_m); auto [i, fresh] = m_attrIdx.try_emplace(k, uint32_t(attrs.size())); if (fresh) attrs.push_back(a);
+    return i->second;
+  }
+  std::string const& data() const { return m_data; }
+  std::vector<RoadAttr> attrs;
+private:
+  std::mutex m_m; std::string m_data = std::string(1, '\0'); std::unordered_map<std::string, uint32_t> m_idx, m_attrIdx;
+};
+// Direction of the first ~15 metres; the very first segment alone is often only a drawing detail.
+template <class It> uint8_t bearingOf(It b, It e) {
+  double const reach = 15 / metresPerUnit(b->y); It i = b; Pt p = *b; double got = 0;
+  for (++i; i != e; p = *i, ++i) { got += std::hypot(double(i->x) - p.x, double(i->y) - p.y); if (got >= reach) { p = *i; break; } }
+  double a = std::atan2(double(p.x) - b->x, double(b->y) - p.y) * 128 / std::numbers::pi;
+  return uint8_t(int(std::lround(a)) & 255);
+}
+struct Restriction { int64_t from, via, to; bool only; };
+template <class T> SV bytesOf(std::vector<T> const& v) { return {reinterpret_cast<char const*>(v.data()), v.size() * sizeof(T)}; }
+uint64_t morton(Pt p) {
+  auto s = [](uint64_t v) { v = (v | v << 16) & 0x0000FFFF0000FFFFull; v = (v | v << 8) & 0x00FF00FF00FF00FFull; v = (v | v << 4) & 0x0F0F0F0F0F0F0F0Full; v = (v | v << 2) & 0x3333333333333333ull; return (v | v << 1) & 0x5555555555555555ull; };
+  return s(uint32_t(p.x)) | s(uint32_t(p.y)) << 1;
+}
+}  // namespace
+
+struct RoadBuilder::Impl {
+  std::string dir; AppendFile ways; std::string path; Pool pool;
+  struct Worker { std::string buf; std::vector<int64_t> signals, blocked; std::vector<std::pair<int64_t, std::string>> junctions; std::vector<Restriction> restr; WayTags t; };
+  std::vector<Worker> w;
+  Impl(std::string const& d, unsigned th) : dir(d), ways(d + "/roads"), path(d + "/roads"), w(th) {}
+  ~Impl() { ::unlink(path.c_str()); }
+};
+RoadBuilder::RoadBuilder(std::string const& d, unsigned th) : m(std::make_unique<Impl>(d, th)) {}
+RoadBuilder::~RoadBuilder() = default;
+
+void RoadBuilder::node(pbf::Node const& n, unsigned wi) {
+  if (n.tags.items.empty()) return;
+  auto& w = m->w[wi]; SV h = n.tags.get("highway");
+  if (h == "traffic_signals") w.signals.push_back(n.id);
+  else if (h == "motorway_junction") { std::string s(n.tags.get("ref")); s += '\x1f'; s += n.tags.get("name"); if (s.size() > 1) w.junctions.push_back({n.id, std::move(s)}); }
+  if (SV b = n.tags.get("barrier"); !b.empty()) {
+    int a = accessOf(n.tags, "");
+    if (a == 0 || (a < 0 && in(b, {"bollard", "block", "jersey_barrier", "log", "debris", "cycle_barrier", "stile", "kissing_gate", "turnstile", "planter"}))) w.blocked.push_back(n.id);
+  }
+}
+void RoadBuilder::way(pbf::Way const& v, unsigned wi) {
+  auto& w = m->w[wi]; WayTags t;
+  if (v.refs.size() < 2 || !classify(v.tags, t)) return;
+  auto& p = m->pool; t.a.name = p.str(t.name); t.a.ref = p.str(t.ref);
+  for (int i = 0; i < 2; ++i) { t.a.dest[i] = p.str(t.dest[i]); t.a.destRef[i] = p.str(t.destRef[i]); t.a.turn[i] = p.str(t.turn[i]); t.a.destLanes[i] = p.str(t.destLanes[i]); }
+  putVarint(w.buf, uint64_t(v.id)); putVarint(w.buf, p.attr(t.a)); putVarint(w.buf, v.refs.size());
+  int64_t prev = 0; for (int64_t r : v.refs) { putVarint(w.buf, zigzag(r - prev)); prev = r; }
+  if (w.buf.size() > (256 << 10)) { m->ways.append(w.buf); w.buf.clear(); }
+}
+void RoadBuilder::relation(pbf::Relation const& r, unsigned wi) {
+  if (r.tags.get("type") != "restriction") return;
+  SV v = r.tags.get("restriction:motorcar"); if (v.empty()) v = r.tags.get("restriction");
+  if (v.empty() || r.tags.get("except").find("motorcar") != SV::npos) return;
+  bool const only = v.starts_with("only_"); if (!only && !v.starts_with("no_")) return;
+  if (in(v, {"no_entry", "no_exit"})) return;
+  Restriction x{0, 0, 0, only};
+  for (auto const& e : r.members) {
+    if (e.role == "from" && e.type == 1) x.from = e.id; else if (e.role == "to" && e.type == 1) x.to = e.id;
+    else if (e.role == "via") { if (e.type != 0) return; x.via = e.id; }  // via ways are rare; not handled yet
+  }
+  if (x.from && x.to && x.via) m->w[wi].restr.push_back(x);
+}
+
+void RoadBuilder::build(NodeStore const& store, PackWriter& out, unsigned th) {
+  std::vector<int64_t> signals, blocked; std::vector<std::pair<int64_t, std::string>> junctions; std::vector<Restriction> restr;
+  for (auto& w : m->w) {
+    m->ways.append(w.buf); w.buf = {};
+    signals.insert(signals.end(), w.signals.begin(), w.signals.end()); blocked.insert(blocked.end(), w.blocked.begin(), w.blocked.end());
+    junctions.insert(junctions.end(), w.junctions.begin(), w.junctions.end()); restr.insert(restr.end(), w.restr.begin(), w.restr.end());
+  }
+  std::sort(signals.begin(), signals.end()); std::sort(blocked.begin(), blocked.end()); std::sort(junctions.begin(), junctions.end());
+  MappedFile file(m->path, true);
+  auto eachWay = [&](auto&& fn) {
+    Reader r(file.data(), file.size()); std::vector<int64_t> refs;
+    while (r.more()) { int64_t id = int64_t(r.varint()); uint32_t a = uint32_t(r.varint()); refs.resize(size_t(r.varint())); int64_t p = 0; for (auto& x : refs) x = p += r.svarint(); fn(id, a, refs); }
+  };
+  // 1. Junctions: way ends and nodes used twice. In slices, so memory stays small for big regions.
+  constexpr int kSlices = 8; std::vector<int64_t> junction;
+  std::vector<std::vector<int64_t>> part(kSlices);
+  parallelFor(kSlices, std::min(th, 4u), [&](size_t s, unsigned) {
+    std::vector<int64_t> ids; auto mine = [&](int64_t r) { return ((uint64_t(r) * 0x9E3779B97F4A7C15ull) >> 61) == s; };
+    eachWay([&](int64_t, uint32_t, std::vector<int64_t> const& refs) {
+      for (int64_t r : refs) if (mine(r)) ids.push_back(r);
+      if (mine(refs.front())) ids.push_back(refs.front()); if (mine(refs.back())) ids.push_back(refs.back());
+    });
+    std::sort(ids.begin(), ids.end());
+    for (size_t i = 1; i < ids.size(); ++i) if (ids[i] == ids[i - 1] && (part[s].empty() || part[s].back() != ids[i])) part[s].push_back(ids[i]);
+  });
+  for (auto& p : part) { junction.insert(junction.end(), p.begin(), p.end()); p = {}; }
+  // 2. Number the junctions along a space-filling curve: neighbours on the ground are neighbours in the file.
+  struct J { uint64_t code; int64_t id; Pt p; }; std::vector<J> js; js.reserve(junction.size());
+  { NodeStore::Cursor c(store); std::sort(junction.begin(), junction.end()); for (int64_t id : junction) { Pt p; if (c.find(id, p)) js.push_back({morton(p), id, p}); } junction = {}; }
+  std::sort(js.begin(), js.end(), [](J const& a, J const& b) { return std::tie(a.code, a.id) < std::tie(b.code, b.id); });
+  std::vector<std::pair<int64_t, uint32_t>> index(js.size()); std::vector<RoadNode> nodes(js.size() + 1);
+  for (size_t i = 0; i < js.size(); ++i) {
+    index[i] = {js[i].id, uint32_t(i)}; nodes[i] = {js[i].p.x, js[i].p.y, 0, 0};
+    auto j = std::lower_bound(junctions.begin(), junctions.end(), std::pair{js[i].id, std::string()});
+    if (j != junctions.end() && j->first == js[i].id) nodes[i].info = m->pool.str(j->second);
+    if (std::binary_search(signals.begin(), signals.end(), js[i].id)) nodes[i].info |= 1u << 31;
+  }
+  js = {}; std::sort(index.begin(), index.end());
+  auto find = [&](int64_t id) { auto i = std::lower_bound(index.begin(), index.end(), std::pair{id, 0u}); return i != index.end() && i->first == id ? int64_t(i->second) : -1; };
+  // 3. Edges. Remember the first and last edge piece of ways that take part in restrictions.
+  std::sort(restr.begin(), restr.end(), [](auto& a, auto& b) { return a.via < b.via; });
+  std::vector<int64_t> restrWays; for (auto& r : restr) { restrWays.push_back(r.from); restrWays.push_back(r.to); } std::sort(restrWays.begin(), restrWays.end());
+  std::unordered_multimap<int64_t, uint32_t> restrEdges;
+  std::vector<RoadEdge> edges; std::string geom; std::vector<Pt> pts; double ringSum = 0;
+  NodeStore::Cursor cur(store);
+  eachWay([&](int64_t id, uint32_t attr, std::vector<int64_t> const& refs) {
+    bool const watch = std::binary_search(restrWays.begin(), restrWays.end(), id); auto const& a = m->pool.attrs[attr];
+    int64_t from = -1; int sig = 0; bool block = false; pts.clear(); Line ring;
+    for (size_t i = 0; i < refs.size(); ++i) {
+      Pt p; if (!cur.find(refs[i], p)) { from = -1; pts.clear(); block = false; sig = 0; continue; }
+      if (a.flags & Roundabout) ring.push_back(p);
+      pts.push_back(p); int64_t n = find(refs[i]);
+      if (std::binary_search(blocked.begin(), blocked.end(), refs[i])) block = true;
+      if (n < 0) { sig += std::binary_search(signals.begin(), signals.end(), refs[i]); continue; }
+      if (from >= 0 && pts.size() > 1 && !block) {
+        double len = 0, bend = 0; for (size_t k = 1; k < pts.size(); ++k) {
+          double dx = double(pts[k].x) - pts[k - 1].x, dy = double(pts[k].y) - pts[k - 1].y; len += std::hypot(dx, dy);
+          if (k > 1) { double ex = double(pts[k - 1].x) - pts[k - 2].x, ey = double(pts[k - 1].y) - pts[k - 2].y; bend += std::abs(std::atan2(ex * dy - ey * dx, ex * dx + ey * dy)); }
+        }
+        double const m0 = len * metresPerUnit(p.y);
+        RoadEdge e{uint32_t(from), uint32_t(n), uint32_t(geom.size()), attr, uint32_t(std::clamp(m0 * 100, 1.0, 4e9)), uint8_t(std::min(sig, 15) << 4),
+                   uint8_t(std::min(255.0, bend * 57.3 / std::max(m0, 50.0) * 100 / 4)), {bearingOf(pts.begin(), pts.end()), bearingOf(pts.rbegin(), pts.rend())}};  // curve: 4 degrees per 100 m
+        putVarint(geom, pts.size() - 2); Pt q = pts[0];
+        for (size_t k = 1; k + 1 < pts.size(); ++k) { putVarint(geom, zigzag(int64_t(pts[k].x) - q.x)); putVarint(geom, zigzag(int64_t(pts[k].y) - q.y)); q = pts[k]; }
+        if (watch) restrEdges.emplace(id, uint32_t(edges.size()));
+        edges.push_back(e);
+      }
+      // A barrier standing exactly on a junction blocks this way there, on both sides.
+      from = n; pts.assign(1, p); sig = 0; block = std::binary_search(blocked.begin(), blocked.end(), refs[i]);
+    }
+    if (ring.size() > 3 && ring.front() == ring.back()) ringSum += ringArea2(ring) > 0 ? 1 : -1;
+  });
+  // Renumber: nodes of one overlay cell become neighbours.
+  std::vector<uint32_t> leafStart;
+  {
+    auto place = partition(nodes, edges, leafStart, th); std::vector<RoadNode> moved(nodes.size()); moved.back() = nodes.back();
+    for (size_t i = 0; i < place.size(); ++i) moved[place[i]] = nodes[i];
+    nodes.swap(moved); for (auto& e : edges) { e.from = place[e.from]; e.to = place[e.to]; } for (auto& x : index) x.second = place[x.second];
+  }
+  // 4. Sort edges by start node, adjacency, restrictions.
+  std::vector<uint32_t> order(edges.size()), place(edges.size()); for (uint32_t i = 0; i < order.size(); ++i) order[i] = i;
+  std::stable_sort(order.begin(), order.end(), [&](uint32_t a, uint32_t b) { return edges[a].from < edges[b].from; });
+  { std::vector<RoadEdge> s(edges.size()); for (uint32_t i = 0; i < order.size(); ++i) { s[i] = edges[order[i]]; place[order[i]] = i; } edges.swap(s); order = {}; }
+  std::vector<uint32_t> halves(edges.size() * 2);
+  for (auto const& e : edges) { ++nodes[e.from].firstHalf; ++nodes[e.to].firstHalf; }
+  { uint32_t sum = 0; for (auto& n : nodes) { uint32_t c = n.firstHalf; n.firstHalf = sum; sum += c; } std::vector<uint32_t> fill(nodes.size()); for (size_t i = 0; i < nodes.size(); ++i) fill[i] = nodes[i].firstHalf;
+    for (uint32_t i = 0; i < edges.size(); ++i) { halves[fill[edges[i].from]++] = i * 2; halves[fill[edges[i].to]++] = i * 2 + 1; } }
+  std::vector<Ban> bans;
+  for (auto const& r : restr) {
+    int64_t v = find(r.via); if (v < 0) continue;
+    std::vector<uint32_t> fromH, toH;
+    auto collect = [&](int64_t way, bool arriving, std::vector<uint32_t>& o) { auto [a, b] = restrEdges.equal_range(way); for (; a != b; ++a) { uint32_t e = place[a->second]; if (edges[e].from == uint32_t(v)) o.push_back(e * 2 + arriving); if (edges[e].to == uint32_t(v)) o.push_back(e * 2 + !arriving); } };
+    collect(r.from, true, fromH); collect(r.to, false, toH); if (fromH.empty() || toH.empty()) continue;
+    for (uint32_t f : fromH) {
+      if (!r.only) { for (uint32_t t : toH) bans.push_back({f, t}); continue; }
+      for (uint32_t k = nodes[size_t(v)].firstHalf; k < nodes[size_t(v) + 1].firstHalf; ++k) if (std::find(toH.begin(), toH.end(), halves[k]) == toH.end() && (halves[k] >> 1) != (f >> 1)) bans.push_back({f, halves[k]});
+    }
+  }
+  std::sort(bans.begin(), bans.end()); bans.erase(std::unique(bans.begin(), bans.end()), bans.end());
+  // 5. Mark roads that cannot be reached from, or cannot reach, the main network (Tarjan, without recursion).
+  {
+    size_t const n = nodes.size() - 1; std::vector<uint32_t> low(n, 0), num(n, 0), comp(n, UINT32_MAX), stack, compSize; struct F { uint32_t v, k; }; std::vector<F> call; uint32_t cnt = 0;
+    auto open = [&](uint32_t h) { return m->pool.attrs[edges[h >> 1].attr].flags & (h & 1 ? Backward : Forward); };
+    for (uint32_t s = 0; s < n; ++s) if (!num[s]) {
+      call.push_back({s, nodes[s].firstHalf}); num[s] = low[s] = ++cnt; stack.push_back(s);
+      while (!call.empty()) {
+        auto& f = call.back();
+        if (f.k < nodes[f.v + 1].firstHalf) {
+          uint32_t h = halves[f.k++]; if (!open(h)) continue; uint32_t t = h & 1 ? edges[h >> 1].from : edges[h >> 1].to;
+          if (!num[t]) { num[t] = low[t] = ++cnt; stack.push_back(t); call.push_back({t, nodes[t].firstHalf}); } else if (comp[t] == UINT32_MAX) low[f.v] = std::min(low[f.v], num[t]);
+        } else {
+          uint32_t v = f.v; call.pop_back(); if (!call.empty()) low[call.back().v] = std::min(low[call.back().v], low[v]);
+          if (low[v] == num[v]) { uint32_t c = uint32_t(compSize.size()), sz = 0, t; do { t = stack.back(); stack.pop_back(); comp[t] = c; ++sz; } while (t != v); compSize.push_back(sz); }
+        }
+      }
+    }
+    uint32_t big = 0; for (uint32_t s : compSize) big = std::max(big, s);
+    for (auto& e : edges) if (comp[e.from] != comp[e.to] || compSize[comp[e.from]] < std::max(100u, big / 50)) e.flags |= Island;
+  }
+  // 6. Which roads pass a map cell, for finding the road next to a position.
+  std::vector<CellEdge> cells;
+  for (uint32_t i = 0; i < edges.size(); ++i) {
+    Reader r(SV(geom).substr(edges[i].geom)); size_t k = size_t(r.varint()); Pt p{nodes[edges[i].from].x, nodes[edges[i].from].y}, last{nodes[edges[i].to].x, nodes[edges[i].to].y}; size_t const first = cells.size();
+    auto add = [&](Pt q) { CellEdge c{cellOf(q), i}; if (std::find(cells.begin() + long(first), cells.end(), c) == cells.end()) cells.push_back(c); };
+    add(p);
+    for (size_t j = 0; j <= k; ++j) {
+      Pt q = last; if (j < k) { q.x = int32_t(p.x + r.svarint()); q.y = int32_t(p.y + r.svarint()); }
+      int steps = int(std::max(std::abs(q.x - p.x), std::abs(q.y - p.y)) >> (kCellShift - 2));
+      for (int s = 1; s <= steps; ++s) add({int32_t(p.x + (int64_t(q.x) - p.x) * s / (steps + 1)), int32_t(p.y + (int64_t(q.y) - p.y) * s / (steps + 1))});
+      add(q); p = q;
+    }
+  }
+  std::sort(cells.begin(), cells.end());
+  std::vector<RoadMeta> meta{{uint32_t(nodes.size() - 1), uint32_t(edges.size()), uint32_t(m->pool.attrs.size()), ringSum > 0 ? 1u : 0u}};  // roundabouts run clockwise where people drive on the left
+  out.addSection("rmeta", bytesOf(meta)); out.addSection("rnodes", bytesOf(nodes)); out.addSection("rhalf", bytesOf(halves)); out.addSection("redges", bytesOf(edges));
+  out.addSection("rattr", bytesOf(m->pool.attrs)); out.addSection("rban", bytesOf(bans)); out.addSection("rcells", bytesOf(cells)); out.addSection("rgeom", geom); out.addSection("rstr", m->pool.data());
+  cells = {}; index = {}; geom = {};
+  Roads r; r.meta = meta[0]; r.nodes = nodes; r.halves = halves; r.edges = edges; r.attrs = m->pool.attrs; r.bans = bans;
+  buildOverlay(r, leafStart, out, std::min(th, 4u));  // each worker needs its own search memory
+}
+
+// ---- read side ----
+template <class T> static std::span<T const> spanOf(SV d) {
+  if (d.size() % sizeof(T) || reinterpret_cast<uintptr_t>(d.data()) % alignof(T)) throw Error("damaged road data");
+  return {reinterpret_cast<T const*>(d.data()), d.size() / sizeof(T)};
+}
+Roads::Roads(Pack const& p) {
+  auto mm = spanOf<RoadMeta>(p.section("rmeta")); if (mm.empty()) return;
+  meta = mm[0]; nodes = spanOf<RoadNode>(p.section("rnodes")); halves = spanOf<uint32_t>(p.section("rhalf")); edges = spanOf<RoadEdge>(p.section("redges"));
+  attrs = spanOf<RoadAttr>(p.section("rattr")); bans = spanOf<Ban>(p.section("rban")); cells = spanOf<CellEdge>(p.section("rcells")); m_geom = p.section("rgeom"); m_str = p.section("rstr");
+  if (nodes.size() != size_t(meta.nodes) + 1 || edges.size() != meta.edges || halves.size() != edges.size() * 2 || attrs.size() != meta.attrs) throw Error("damaged road data");
+}
+SV Roads::str(uint32_t off) const { if (!off) return {}; if (off >= m_str.size()) throw Error("damaged road data"); Reader r(m_str.substr(off)); return r.lenBytes(); }
+bool Roads::banned(Half a, Half b) const { return std::binary_search(bans.begin(), bans.end(), Ban{a, b}); }
+void Roads::shape(Half h, std::vector<Pt>& out, bool skipFirst) const {
+  auto const& e = edges[h >> 1]; size_t const at = out.size(); Pt p{nodes[e.from].x, nodes[e.from].y}; out.push_back(p);
+  if (e.geom >= m_geom.size()) throw Error("damaged road data");
+  Reader r(m_geom.substr(e.geom)); for (uint64_t k = r.varint(); k--;) { p.x = int32_t(p.x + r.svarint()); p.y = int32_t(p.y + r.svarint()); out.push_back(p); }
+  out.push_back({nodes[e.to].x, nodes[e.to].y});
+  if (h & 1) std::reverse(out.begin() + long(at), out.end());
+  if (skipFirst) out.erase(out.begin() + long(at));
+}
+}  // namespace viaro

@@ -32,7 +32,7 @@ void PackWriter::addTile(uint64_t key, std::string_view c) {
 }
 void PackWriter::addSection(std::string const& name, std::string_view d) {
   PackSection s{}; if (name.size() > 7) throw Error("section name too long");
-  std::memcpy(s.name, name.data(), name.size()); s.size = d.size(); s.crc = crcOf(d); s.offset = m_f.append(d);
+  std::memcpy(s.name, name.data(), name.size()); s.size = d.size(); s.crc = crcOf(d); m_f.append(std::string(size_t(-int64_t(m_f.size()) & 7), '\0')); s.offset = m_f.append(d);  // aligned: read in place
   std::lock_guard l(m_m); m_sections.push_back(s);
 }
 void PackWriter::finish() {

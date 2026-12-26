@@ -1,6 +1,7 @@
 #include "importer.h"
 #include "geom.h"
 #include "pack.h"
+#include "roads.h"
 #include "schema.h"
 #include <algorithm>
 #include <chrono>
@@ -148,8 +149,10 @@ private:
 
 struct NodeVisitor : pbf::Visitor {
   NodeStore::ChunkWriter chunk; TileSink sink; std::vector<Feature> fs; uint64_t count = 0;
-  explicit NodeVisitor(Buckets& b) : sink(b) {}
+  RoadBuilder& roads; unsigned worker;
+  NodeVisitor(Buckets& b, RoadBuilder& r, unsigned w) : sink(b), roads(r), worker(w) {}
   void node(pbf::Node const& n) override {
+    roads.node(n, worker);
     Pt p = project(n.lat, n.lon); chunk.add(n.id, p); ++count;
     if (n.tags.items.empty() || !interesting(n.tags)) return;
     fs.clear(); nodeFeatures(n.tags, fs); for (auto const& f : fs) sink.point(f, uint64_t(n.id), p);
@@ -159,9 +162,10 @@ struct NodeVisitor : pbf::Visitor {
 struct AreaRelation { int64_t id; std::vector<Feature> fill, label; std::vector<std::pair<int64_t, bool>> ways; };  // bool: inner
 
 struct RelationVisitor : pbf::Visitor {
+  RoadBuilder* roads = nullptr; unsigned worker = 0;
   std::vector<AreaRelation> areas; std::vector<std::pair<int64_t, int>> borders; uint64_t count = 0;
   void relation(pbf::Relation const& r) override {
-    ++count; auto type = r.tags.get("type");
+    ++count; roads->relation(r, worker); auto type = r.tags.get("type");
     if (type == "boundary" && r.tags.get("boundary") == "administrative") {
       auto l = r.tags.get("admin_level"); int level = l.size() == 1 ? l[0] - '0' : 99;
       if (level == 2 || level == 4) for (auto const& m : r.members) if (m.type == 1) borders.push_back({m.id, level});
@@ -190,10 +194,11 @@ struct Saved { int64_t id; uint64_t offset; uint32_t count; };
 struct WayVisitor : pbf::Visitor {
   TileSink sink; NodeStore::Cursor nodes; std::vector<int64_t> const& wanted; std::unordered_map<int64_t, int> const& borders;
   AppendFile& saveFile; std::vector<Saved> saved; std::vector<Feature> fs; Line line; uint64_t count = 0;
-  WayVisitor(Buckets& b, NodeStore const& n, std::vector<int64_t> const& w, std::unordered_map<int64_t, int> const& bo, AppendFile& s)
-    : sink(b), nodes(n), wanted(w), borders(bo), saveFile(s) {}
+  RoadBuilder& roads; unsigned worker;
+  WayVisitor(Buckets& b, NodeStore const& n, std::vector<int64_t> const& w, std::unordered_map<int64_t, int> const& bo, AppendFile& s, RoadBuilder& r, unsigned wi)
+    : sink(b), nodes(n), wanted(w), borders(bo), saveFile(s), roads(r), worker(wi) {}
   void way(pbf::Way const& w) override {
-    ++count;
+    ++count; roads.way(w, worker);
     bool const member = std::binary_search(wanted.begin(), wanted.end(), w.id), use = interesting(w.tags); auto border = borders.find(w.id);
     if (!member && !use && border == borders.end()) return;
     line.clear();
@@ -261,10 +266,11 @@ ImportStats importRegion(ImportOptions const& o) {
   tmp.paths = {nodePath, wayPath, partPath};
   Buckets buckets(o.tempDir); tmp.paths.insert(tmp.paths.end(), buckets.paths.begin(), buckets.paths.end());
 
+  RoadBuilder roads(o.tempDir, th);
   auto [n0, n1] = in.range(pbf::Kind::Nodes);
   std::vector<NodeStore::Chunk> chunks(n1 - n0); std::atomic<size_t> done{0};
   {
-    AppendFile nf(nodePath); std::vector<std::unique_ptr<NodeVisitor>> v; for (unsigned i = 0; i < th; ++i) v.push_back(std::make_unique<NodeVisitor>(buckets));
+    AppendFile nf(nodePath); std::vector<std::unique_ptr<NodeVisitor>> v; for (unsigned i = 0; i < th; ++i) v.push_back(std::make_unique<NodeVisitor>(buckets, roads, i));
     parallelFor(n1 - n0, th, [&, n0 = n0, n1 = n1](size_t i, unsigned w) { in.decode(n0 + i, *v[w]); chunks[i] = v[w]->chunk.finish(nf); report(30.0 * double(++done) / double(n1 - n0), "nodes"); });
     for (auto& x : v) { x->sink.flushAll(); st.nodes += x->count; st.records += x->sink.records; }
     st.tempBytes += nf.size();
@@ -273,7 +279,7 @@ ImportStats importRegion(ImportOptions const& o) {
 
   std::vector<AreaRelation> areas; std::unordered_map<int64_t, int> borders; std::vector<int64_t> wanted;
   {
-    auto [r0, r1] = in.range(pbf::Kind::Relations); std::vector<RelationVisitor> v(th);
+    auto [r0, r1] = in.range(pbf::Kind::Relations); std::vector<RelationVisitor> v(th); for (unsigned i = 0; i < th; ++i) { v[i].roads = &roads; v[i].worker = i; }
     parallelFor(r1 - r0, th, [&, r0 = r0](size_t i, unsigned w) { in.decode(r0 + i, v[w]); });
     for (auto& x : v) {
       st.relations += x.count; for (auto& a : x.areas) areas.push_back(std::move(a));
@@ -286,7 +292,7 @@ ImportStats importRegion(ImportOptions const& o) {
   std::vector<Saved> saved;
   {
     auto [w0, w1] = in.range(pbf::Kind::Ways); AppendFile wf(wayPath); std::vector<std::unique_ptr<WayVisitor>> v; done = 0;
-    for (unsigned i = 0; i < th; ++i) v.push_back(std::make_unique<WayVisitor>(buckets, nodes, wanted, borders, wf));
+    for (unsigned i = 0; i < th; ++i) v.push_back(std::make_unique<WayVisitor>(buckets, nodes, wanted, borders, wf, roads, i));
     parallelFor(w1 - w0, th, [&, w0 = w0, w1 = w1](size_t i, unsigned w) { in.decode(w0 + i, *v[w]); report(32 + 33.0 * double(++done) / double(w1 - w0), "ways"); });
     for (auto& x : v) { x->sink.flushAll(); st.ways += x->count; st.records += x->sink.records; saved.insert(saved.end(), x->saved.begin(), x->saved.end()); }
     st.tempBytes += wf.size();
@@ -313,11 +319,14 @@ ImportStats importRegion(ImportOptions const& o) {
     });
     for (auto& s : sinks) { s->flushAll(); st.records += s->records; }
   }
-  ::unlink(nodePath.c_str()); ::unlink(wayPath.c_str());
+  ::unlink(wayPath.c_str());
+  PackWriter pack(partPath);
+  report(70, "roads"); roads.build(nodes, pack, th); report(74, "tiles");
+  ::unlink(nodePath.c_str());
   for (auto& f : buckets.files) st.tempBytes += f->size();
   buckets.files.clear();
   {
-    PackWriter pack(partPath); std::atomic<uint64_t> tiles{0}, big{0}; done = 0;
+    std::atomic<uint64_t> tiles{0}, big{0}; done = 0;
     parallelFor(kBuckets, th, [&](size_t i, unsigned) {
       {
         MappedFile f(buckets.paths[i], true); Reader r(f.data(), f.size()); std::vector<std::pair<RecordHead, std::string_view>> recs;
@@ -332,7 +341,7 @@ ImportStats importRegion(ImportOptions const& o) {
           pack.addTile(b->first.key, deflate(t)); ++tiles; b = e;
         }
       }
-      ::unlink(buckets.paths[i].c_str()); report(70 + 29.0 * double(++done) / kBuckets, "tiles");
+      ::unlink(buckets.paths[i].c_str()); report(74 + 25.0 * double(++done) / kBuckets, "tiles");
     });
     pack.finish(); st.tiles = tiles; st.biggestTile = big;
   }
