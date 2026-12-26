@@ -1,8 +1,11 @@
 // Self-contained tests: viaro_test <small.osm.pbf> <tempdir>
+#include "../src/api.h"
 #include "../src/geom.h"
+#include "../src/guide.h"
 #include "../src/importer.h"
 #include "../src/pack.h"
 #include "../src/schema.h"
+#include "../src/search.h"
 #include <cmath>
 #include <cstdio>
 #include <fstream>
@@ -15,6 +18,26 @@ static int failed = 0;
 template <class F> bool throws(F&& f) { try { f(); } catch (Error const&) { return true; } return false; }
 static std::string slurp(std::string const& p) { std::ifstream f(p, std::ios::binary); return {std::istreambuf_iterator<char>(f), {}}; }
 static void spit(std::string const& p, std::string const& d) { std::ofstream f(p, std::ios::binary); f << d; }
+
+// Everything a phone does with a region: route, follow, search. Must end or throw, whatever is in the file.
+static int useAll(Pack const& p, std::mt19937& rnd, int trips) {
+  Roads r(p); Overlay ov(p, r); Router fast(r), plain(r); fast.overlay = &ov; Search s(p); int found = 0;
+  if (r.nodes.size() < 10) return 0;
+  for (int i = 0; i < trips; ++i) {
+    auto a = r.nodes[rnd() % (r.nodes.size() - 1)], b = r.nodes[rnd() % (r.nodes.size() - 1)]; Pt pa{a.x, a.y}, pb{b.x, b.y};
+    auto q = fast.route(pa, pb, -1, {}), w = plain.route(pa, pb, -1, {});
+    CHECK(q.parts.empty() == w.parts.empty()); if (q.parts.empty()) continue;
+    ++found; CHECK(std::abs(double(q.cost) - double(w.cost)) <= 2 + double(w.cost) * 1e-3);
+    Guide g(r, q, {}); CHECK(g.turns.back().turn == Turn::Arrive && std::abs(g.metres() - q.metres) < 5); CHECK(g.json(r).size() > 20);
+    for (size_t k = 1; k < g.turns.size(); ++k) CHECK(g.turns[k].at >= g.turns[k - 1].at);
+    Navigator n(g); State st{}; double t = 0; for (double at = 0; at < g.metres() + 12; at += 12, ++t) { double la, lo, br; unproject(g.pointAt(std::min(at, g.metres()), &br), la, lo); st = n.update({la, lo, 12, br, 5, t}); CHECK(!st.offRoute); }
+    CHECK(st.arrived); CHECK(Navigator::json(st, r).size() > 20);
+    double la, lo; unproject(pa, la, lo); Navigator away(g); for (int k = 0; k < 6; ++k) st = away.update({la + .02, lo + .02 * k, 14, -1, 5, double(k)}); CHECK(st.offRoute);
+  }
+  for (char const* q : {"a", "bahnhof", "strasse 5", "sanct galen", "\xff\xfe", "   ", "1 2 3 4 5 6 7 8 9 10"}) s.find(q, {r.nodes[0].x, r.nodes[0].y}, 8);
+  s.nearest("restaurant", {r.nodes[0].x, r.nodes[0].y}, 5); s.describe({r.nodes[0].x, r.nodes[0].y}, 100);
+  return found;
+}
 
 int main(int c, char** v) {
   if (c < 3) return 2;
@@ -31,11 +54,21 @@ int main(int c, char** v) {
   // tags
   CHECK(parseMetres("12.5 m", 0) == 12.5); CHECK(std::abs(parseMetres("10 ft", 0) - 3.048) < 1e-9); CHECK(parseMetres("high", 7) == 7);
   pbf::Tags t{{{"highway", "motorway_link"}, {"ref", "A1"}}}; std::vector<Feature> f; lineFeatures(t, false, f); CHECK(f.size() == 1 && f[0].minZoom == 11);
+  CHECK(foldText("Zürich-Œx ÉÇ") == "zurich-oex ec"); CHECK(splitWords("a-b  c1").size() == 3);
+  { auto l = parseLanes("left|through|through;right"); CHECK(l.size() == 3 && l[2].arrows == (AThrough | ARight)); CHECK(parseLanes("").empty() && parseLanes("|").size() == 2); }
   // import, twice with different thread counts: identical files
   importRegion({pbf, out, dir, 4, {}}); importRegion({pbf, dir + "/t1.viaro", dir, 1, {}});
-  Pack a(out), b(dir + "/t1.viaro"); CHECK(a.tileCount() > 100 && a.tileCount() == b.tileCount()); std::string x, y;
+  Pack a(out), b(dir + "/t1.viaro"); a.verify(); CHECK(a.tileCount() > 100 && a.tileCount() == b.tileCount()); std::string x, y;
   for (size_t i = 0; i < a.tileCount(); ++i) { auto k = a.entry(i).key; int z = int(k >> 56); uint32_t tx = uint32_t(k >> 28) & 0xfffffff, ty = uint32_t(k) & 0xfffffff; CHECK(a.tile(z, tx, ty, x) && b.tile(z, tx, ty, y) && x == y); }
   CHECK(!a.tile(14, 1, 1, x));
+  for (char const* n : {"rnodes", "rhalf", "redges", "rattr", "rban", "rgeom", "rstr", "sdocs", "swords", "sposts", "saddr", "sstr", "omatrix"}) CHECK(!a.section(n).empty() || std::string(n) == "rban");
+  for (char const* n : {"rnodes", "rhalf", "redges", "rgeom", "rstr", "sdocs", "swords", "sstr"}) CHECK(a.section(n).size() == b.section(n).size());  // text numbering depends on thread order
+  std::mt19937 trips(4); CHECK(useAll(a, trips, 40) >= 25);
+  { Search s(a); CHECK(!s.empty()); auto d = s.ofClass("village"); if (d.empty()) d = s.ofClass("city"); CHECK(!d.empty()); if (!d.empty()) { auto h = s.find(s.nameOf(d[0]), {d[0].x, d[0].y}, 5); CHECK(!h.empty() && h[0].metres < 2000); } }
+  { auto rg = std::make_shared<Region>(out); auto const& n = rg->roads.nodes; double la[3], lo[3]; bool ok = false; std::mt19937 q(9);
+    for (int i = 0; i < 30 && !ok; ++i) { for (int k = 0; k < 3; ++k) { auto& z = n[q() % (n.size() - 1)]; unproject({z.x, z.y}, la[k], lo[k]); }
+      try { Trip tr(rg, {la[0], lo[0], la[1], lo[1], la[2], lo[2]}, -1, {}); ok = tr.guide().stops.size() == 2 && tr.line().size() > 6 && tr.along("fuel,restaurant", 0, 9).front() == '[' && !tr.update({la[0], lo[0], 0, -1, 5, 1}).empty(); } catch (Error const&) {} }
+    CHECK(ok); CHECK(throws([&] { Trip x(rg, {la[0], lo[0]}, -1, {}); })); CHECK(throws([&] { rg->find("x", NAN, 0, 3); })); CHECK(rg->find("vaduz", 47.1, 9.5, 5).size() > 20); }
   // cancel keeps the old file and leaves nothing behind
   std::string const before = slurp(out); bool cancelled = false;
   try { importRegion({pbf, out, dir, 4, [](int p, char const*) { return p < 50; }}); } catch (Cancelled const&) { cancelled = true; }
@@ -45,6 +78,11 @@ int main(int c, char** v) {
   for (int i = 0; i < 150; ++i) {
     std::string d = before; if (i % 3 == 0) d.resize(rnd() % d.size()); else for (int k = 0; k < 20; ++k) d[rnd() % d.size()] ^= char(1 + rnd() % 255);
     spit(bad, d); noticed += throws([&] { Pack p(bad); for (size_t k = 0; k < p.tileCount(); ++k) { auto e = p.entry(k).key; p.tile(int(e >> 56), uint32_t(e >> 28) & 0xfffffff, uint32_t(e) & 0xfffffff, x); } });
+  }
+  // Road and search data are read in place without checks, so verify() has to notice any damage first.
+  for (int i = 0; i < 60; ++i) {
+    std::string d = before; for (int k = 0; k < 200; ++k) d[rnd() % d.size()] ^= char(1 + rnd() % 255);
+    spit(bad, d); int const f0 = failed; int bad3 = 0; try { Pack p(bad); p.verify(); useAll(p, rnd, 3); bad3 = failed - f0; } catch (Error const&) {} CHECK(bad3 == 0);
   }
   CHECK(noticed == 150); CHECK(throws([] { Pack p("/nonexistent"); }));
   // damaged downloads

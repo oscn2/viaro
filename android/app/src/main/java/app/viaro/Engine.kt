@@ -8,6 +8,25 @@ object Engine {
     @Throws(IOException::class) external fun open(path: String): Long
     external fun close(handle: Long)
     @Throws(IOException::class) external fun tile(handle: Long, z: Int, x: Int, y: Int): ByteArray?
+    /** Reads the whole file once and compares checksums. Needed once per new region file, before anything else uses it. */
+    @Throws(IOException::class) external fun verify(handle: Long)
+    /** Prepares routing so the first route is quick. */
+    @Throws(IOException::class) external fun warm(handle: Long)
+    external fun hasRoads(handle: Long): Boolean
+    // Text is UTF-8 bytes, answers are JSON; null means nothing found.
+    @Throws(IOException::class) external fun find(handle: Long, query: ByteArray, lat: Double, lon: Double, limit: Int): ByteArray?
+    @Throws(IOException::class) external fun nearest(handle: Long, classes: ByteArray, lat: Double, lon: Double, limit: Int): ByteArray?
+    @Throws(IOException::class) external fun describe(handle: Long, lat: Double, lon: Double, metres: Double): ByteArray?
+    @Throws(IOException::class) external fun roadAt(handle: Long, lat: Double, lon: Double, heading: Double): ByteArray?
+    /** [points]: lat, lon, ... from start to destination. [avoid]: 1 motorway, 2 toll, 4 ferry, 8 unpaved. A trip keeps its region alive. */
+    @Throws(IOException::class) external fun route(handle: Long, points: DoubleArray, heading: Double, avoid: Int): Long
+    external fun closeTrip(trip: Long)
+    @Throws(IOException::class) external fun tripJson(trip: Long): ByteArray?
+    /** lat, lon, metres from the start, ... */
+    @Throws(IOException::class) external fun tripLine(trip: Long): DoubleArray?
+    @Throws(IOException::class) external fun tripUpdate(trip: Long, lat: Double, lon: Double, speed: Double, bearing: Double, accuracy: Double, time: Double): ByteArray?
+    @Throws(IOException::class) external fun tripTick(trip: Long, time: Double): ByteArray?
+    @Throws(IOException::class) external fun tripAlong(trip: Long, classes: ByteArray, from: Double, limit: Int): ByteArray?
     /** Blocks until done; false when cancelled. */
     @Throws(IOException::class) external fun importRegion(input: String, output: String, temp: String, threads: Int): Boolean
     external fun importPercent(): Int

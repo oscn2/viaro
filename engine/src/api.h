@@ -1,0 +1,30 @@
+// What an app needs, in one place: an open region and a trip through it. Answers are JSON or plain numbers.
+#pragma once
+#include "guide.h"
+#include "search.h"
+#include <mutex>
+namespace viaro {
+class Region {
+public:
+  explicit Region(std::string const& path) : pack(path), roads(pack), overlay(pack, roads), search(pack) {}
+  Pack const pack; Roads const roads; Overlay const overlay; Search const search;
+  std::string find(std::string_view q, double lat, double lon, size_t limit) const;
+  std::string nearest(std::string_view classes, double lat, double lon, size_t limit) const;  // "fuel,charging"
+  std::string describe(double lat, double lon, double maxMetres) const;                      // "" when nothing is there
+  std::string roadAt(double lat, double lon, double heading) const;                          // name and limit of the road driven on
+  std::mutex mutable routing; std::unique_ptr<Router> mutable router;                        // made when first needed
+  Router& ready() const;
+};
+class Trip {
+public:
+  // points: lat, lon, ... start, stops, destination. Throws Error with "no route" when there is none.
+  Trip(std::shared_ptr<Region const> r, std::vector<double> const& points, double heading, RouteOptions const& o);
+  std::string json() const { return m_guide->json(m_region->roads); }
+  std::vector<double> line() const;                                     // lat, lon, metres from the start, ...
+  std::string update(Fix const& f); std::string tick(double time);
+  std::string along(std::string_view classes, double fromMetres, size_t limit) const;
+  Guide const& guide() const { return *m_guide; }
+private:
+  std::shared_ptr<Region const> m_region; std::unique_ptr<Guide> m_guide; std::mutex m_m; std::unique_ptr<Navigator> m_nav;
+};
+}  // namespace viaro

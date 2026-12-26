@@ -1,17 +1,21 @@
 // The only bridge between app and engine. No C++ exception crosses it; regions are shared_ptr behind
 // a number, so a late call for a closed region returns null and never touches freed memory.
+#include "api.h"
 #include "importer.h"
-#include "pack.h"
 #include <jni.h>
 #include <memory>
 #include <shared_mutex>
 #include <unordered_map>
 using namespace viaro;
 namespace {
-std::shared_mutex gLock; std::unordered_map<jlong, std::shared_ptr<Pack const>> gPacks; jlong gNext = 1;
-std::shared_ptr<Pack const> get(jlong h) { std::shared_lock l(gLock); auto i = gPacks.find(h); return i == gPacks.end() ? nullptr : i->second; }
+std::shared_mutex gLock; std::unordered_map<jlong, std::shared_ptr<Region const>> gPacks; std::unordered_map<jlong, std::shared_ptr<Trip>> gTrips; jlong gNext = 1;
+std::shared_ptr<Region const> get(jlong h) { std::shared_lock l(gLock); auto i = gPacks.find(h); return i == gPacks.end() ? nullptr : i->second; }
 std::string str(JNIEnv* e, jstring s) { char const* c = e->GetStringUTFChars(s, nullptr); std::string r(c ? c : ""); if (c) e->ReleaseStringUTFChars(s, c); return r; }
 void raise(JNIEnv* e, char const* m) { if (!e->ExceptionCheck()) e->ThrowNew(e->FindClass("java/io/IOException"), m); }
+std::shared_ptr<Trip> trip(jlong h) { std::shared_lock l(gLock); auto i = gTrips.find(h); return i == gTrips.end() ? nullptr : i->second; }
+// Text goes over as bytes: OSM names contain characters JNI's own string format cannot hold.
+std::string bytes(JNIEnv* e, jbyteArray a) { jsize n = a ? e->GetArrayLength(a) : 0; std::string s(size_t(n), '\0'); if (n) e->GetByteArrayRegion(a, 0, n, reinterpret_cast<jbyte*>(s.data())); return s; }
+jbyteArray bytes(JNIEnv* e, std::string const& s) { if (s.empty()) return nullptr; jbyteArray a = e->NewByteArray(jsize(s.size())); if (a) e->SetByteArrayRegion(a, 0, jsize(s.size()), reinterpret_cast<jbyte const*>(s.data())); return a; }
 template <class R, class F> R guarded(JNIEnv* e, R fail, F&& f) {
   try { return f(); } catch (std::exception const& x) { raise(e, x.what()); } catch (...) { raise(e, "unknown engine error"); }
   return fail;
@@ -19,17 +23,36 @@ template <class R, class F> R guarded(JNIEnv* e, R fail, F&& f) {
 }  // namespace
 extern "C" {
 JNIEXPORT jlong JNICALL Java_app_viaro_Engine_open(JNIEnv* e, jobject, jstring path) {
-  return guarded<jlong>(e, 0, [&] { auto p = std::make_shared<Pack const>(str(e, path)); std::unique_lock l(gLock); gPacks[gNext] = std::move(p); return gNext++; });
+  return guarded<jlong>(e, 0, [&] { auto p = std::make_shared<Region const>(str(e, path)); std::unique_lock l(gLock); gPacks[gNext] = std::move(p); return gNext++; });
 }
 JNIEXPORT void JNICALL Java_app_viaro_Engine_close(JNIEnv*, jobject, jlong h) { std::unique_lock l(gLock); gPacks.erase(h); }
 JNIEXPORT jbyteArray JNICALL Java_app_viaro_Engine_tile(JNIEnv* e, jobject, jlong h, jint z, jint x, jint y) {
   return guarded<jbyteArray>(e, nullptr, [&]() -> jbyteArray {
     auto p = get(h); std::string t;
-    if (!p || z < 0 || x < 0 || y < 0 || !p->tile(z, uint32_t(x), uint32_t(y), t)) return nullptr;
+    if (!p || z < 0 || x < 0 || y < 0 || !p->pack.tile(z, uint32_t(x), uint32_t(y), t)) return nullptr;
     jbyteArray a = e->NewByteArray(jsize(t.size())); if (a) e->SetByteArrayRegion(a, 0, jsize(t.size()), reinterpret_cast<jbyte const*>(t.data()));
     return a;
   });
 }
+JNIEXPORT void JNICALL Java_app_viaro_Engine_verify(JNIEnv* e, jobject, jlong h) { guarded<int>(e, 0, [&] { if (auto p = get(h)) p->pack.verify(); return 0; }); }
+JNIEXPORT void JNICALL Java_app_viaro_Engine_warm(JNIEnv* e, jobject, jlong h) { guarded<int>(e, 0, [&] { if (auto p = get(h); p && !p->roads.empty()) { std::lock_guard l(p->routing); p->ready(); } return 0; }); }
+JNIEXPORT jboolean JNICALL Java_app_viaro_Engine_hasRoads(JNIEnv*, jobject, jlong h) { auto p = get(h); return p && !p->roads.empty() && !p->search.empty(); }
+JNIEXPORT jbyteArray JNICALL Java_app_viaro_Engine_find(JNIEnv* e, jobject, jlong h, jbyteArray q, jdouble la, jdouble lo, jint n) { return guarded<jbyteArray>(e, nullptr, [&]() -> jbyteArray { auto p = get(h); return p ? bytes(e, p->find(bytes(e, q), la, lo, size_t(n))) : nullptr; }); }
+JNIEXPORT jbyteArray JNICALL Java_app_viaro_Engine_nearest(JNIEnv* e, jobject, jlong h, jbyteArray c, jdouble la, jdouble lo, jint n) { return guarded<jbyteArray>(e, nullptr, [&]() -> jbyteArray { auto p = get(h); return p ? bytes(e, p->nearest(bytes(e, c), la, lo, size_t(n))) : nullptr; }); }
+JNIEXPORT jbyteArray JNICALL Java_app_viaro_Engine_describe(JNIEnv* e, jobject, jlong h, jdouble la, jdouble lo, jdouble m) { return guarded<jbyteArray>(e, nullptr, [&]() -> jbyteArray { auto p = get(h); return p ? bytes(e, p->describe(la, lo, m)) : nullptr; }); }
+JNIEXPORT jbyteArray JNICALL Java_app_viaro_Engine_roadAt(JNIEnv* e, jobject, jlong h, jdouble la, jdouble lo, jdouble b) { return guarded<jbyteArray>(e, nullptr, [&]() -> jbyteArray { auto p = get(h); return p ? bytes(e, p->roadAt(la, lo, b)) : nullptr; }); }
+JNIEXPORT jlong JNICALL Java_app_viaro_Engine_route(JNIEnv* e, jobject, jlong h, jdoubleArray pts, jdouble heading, jint avoid) {
+  return guarded<jlong>(e, 0, [&]() -> jlong {
+    auto p = get(h); if (!p || !pts) throw Error("no map data"); std::vector<double> v(size_t(e->GetArrayLength(pts))); e->GetDoubleArrayRegion(pts, 0, jsize(v.size()), v.data());
+    auto t = std::make_shared<Trip>(p, v, heading, RouteOptions{(avoid & 1) != 0, (avoid & 2) != 0, (avoid & 4) != 0, (avoid & 8) != 0}); std::unique_lock l(gLock); gTrips[gNext] = std::move(t); return gNext++;
+  });
+}
+JNIEXPORT void JNICALL Java_app_viaro_Engine_closeTrip(JNIEnv*, jobject, jlong t) { std::shared_ptr<Trip> last; std::unique_lock l(gLock); if (auto i = gTrips.find(t); i != gTrips.end()) { last = i->second; gTrips.erase(i); } l.unlock(); }
+JNIEXPORT jbyteArray JNICALL Java_app_viaro_Engine_tripJson(JNIEnv* e, jobject, jlong t) { return guarded<jbyteArray>(e, nullptr, [&]() -> jbyteArray { auto p = trip(t); return p ? bytes(e, p->json()) : nullptr; }); }
+JNIEXPORT jdoubleArray JNICALL Java_app_viaro_Engine_tripLine(JNIEnv* e, jobject, jlong t) { return guarded<jdoubleArray>(e, nullptr, [&]() -> jdoubleArray { auto p = trip(t); if (!p) return nullptr; auto v = p->line(); jdoubleArray a = e->NewDoubleArray(jsize(v.size())); if (a) e->SetDoubleArrayRegion(a, 0, jsize(v.size()), v.data()); return a; }); }
+JNIEXPORT jbyteArray JNICALL Java_app_viaro_Engine_tripUpdate(JNIEnv* e, jobject, jlong t, jdouble la, jdouble lo, jdouble v, jdouble b, jdouble acc, jdouble time) { return guarded<jbyteArray>(e, nullptr, [&]() -> jbyteArray { auto p = trip(t); return p ? bytes(e, p->update({la, lo, v, b, acc, time})) : nullptr; }); }
+JNIEXPORT jbyteArray JNICALL Java_app_viaro_Engine_tripTick(JNIEnv* e, jobject, jlong t, jdouble time) { return guarded<jbyteArray>(e, nullptr, [&]() -> jbyteArray { auto p = trip(t); return p ? bytes(e, p->tick(time)) : nullptr; }); }
+JNIEXPORT jbyteArray JNICALL Java_app_viaro_Engine_tripAlong(JNIEnv* e, jobject, jlong t, jbyteArray c, jdouble from, jint n) { return guarded<jbyteArray>(e, nullptr, [&]() -> jbyteArray { auto p = trip(t); return p ? bytes(e, p->along(bytes(e, c), from, size_t(n))) : nullptr; }); }
 // Progress is polled by the caller from its own thread, so workers never enter Java.
 static std::atomic<int> gPercent{0}; static std::atomic<bool> gCancel{false};
 JNIEXPORT jboolean JNICALL Java_app_viaro_Engine_importRegion(JNIEnv* e, jobject, jstring in, jstring out, jstring tmp, jint threads) {

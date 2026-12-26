@@ -109,6 +109,11 @@ void SearchBuilder::build(PackWriter& out) {
   // Streets from addresses, then street lines without any address.
   for (auto& a : addr) if (!a.city) a.city = townOf(a.p);
   std::sort(addr.begin(), addr.end(), [](auto& a, auto& b) { return std::tie(a.street, a.city, a.nr, a.p.x, a.p.y) < std::tie(b.street, b.city, b.nr, b.p.x, b.p.y); });
+  { // Postcodes belong to the town they are used in.
+    std::unordered_multimap<uint32_t, size_t> towns; for (size_t i = 0; i < items.size(); ++i) if (items[i].d.type == uint8_t(DocType::Place) && items[i].d.info >= 100) towns.emplace(items[i].d.name, i);
+    std::unordered_map<uint64_t, bool> seen;
+    for (auto const& a : addr) if (a.code && a.city && seen.try_emplace(uint64_t(a.city) << 32 | a.code, true).second) for (auto [x, y] = towns.equal_range(a.city); x != y; ++x) if (auto& i = items[x->second]; dist({i.d.x, i.d.y}, a.p) < 15000) { i.words += ' '; i.words += m->get(a.code); }
+  }
   std::string lists; struct Street { uint32_t name, city, code, list; Pt p; double metres; }; std::vector<Street> streets;
   for (size_t i = 0; i < addr.size();) {
     size_t e = i; int64_t sx = 0, sy = 0; while (e < addr.size() && addr[e].street == addr[i].street && addr[e].city == addr[i].city) { sx += addr[e].p.x; sy += addr[e].p.y; ++e; }

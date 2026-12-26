@@ -1,0 +1,65 @@
+#include "api.h"
+#include "geom.h"
+#include <algorithm>
+#include <cmath>
+#include <unordered_map>
+namespace viaro {
+using SV = std::string_view;
+namespace {
+void quote(std::string& o, SV s) { o += '"'; for (char c : s) { if (c == '"' || c == '\\') { o += '\\'; o += c; } else if (uint8_t(c) < 0x20) o += c == 0x1f ? "\\u001f" : " "; else o += c; } o += '"'; }
+void hitJson(std::string& o, Hit const& h) {
+  double la, lo; unproject(h.p, la, lo); char b[120]; o += "{\"name\":"; quote(o, h.name); o += ",\"nr\":"; quote(o, h.number); o += ",\"city\":"; quote(o, h.city); o += ",\"cls\":"; quote(o, h.cls); o += ",\"extra\":"; quote(o, h.extra);
+  std::snprintf(b, sizeof b, ",\"lat\":%.6f,\"lon\":%.6f,\"m\":%.0f", la, lo, h.metres); o += b;
+}
+std::string hitsJson(std::vector<Hit> const& v) { std::string o = "["; for (auto const& h : v) { if (o.size() > 1) o += ','; hitJson(o, h); o += '}'; } return o + "]"; }
+template <class F> void eachClass(SV s, F&& f) { while (!s.empty()) { size_t e = std::min(s.find(','), s.size()); f(s.substr(0, e)); s.remove_prefix(std::min(s.size(), e + 1)); } }
+bool sane(double la, double lo) { return std::isfinite(la) && std::isfinite(lo) && std::abs(la) <= 85 && std::abs(lo) <= 180; }
+Pt at(double la, double lo) { if (!sane(la, lo)) throw Error("position out of range"); return project(la, lo); }
+}  // namespace
+
+std::string Region::find(SV q, double la, double lo, size_t n) const { return hitsJson(search.find(q, at(la, lo), n)); }
+std::string Region::nearest(SV c, double la, double lo, size_t n) const {
+  std::vector<Hit> v; Pt p = at(la, lo); eachClass(c, [&](SV k) { auto h = search.nearest(k, p, n); std::move(h.begin(), h.end(), std::back_inserter(v)); });
+  std::stable_sort(v.begin(), v.end(), [](auto& a, auto& b) { return a.metres < b.metres; }); if (v.size() > n) v.resize(n); return hitsJson(v);
+}
+std::string Region::describe(double la, double lo, double m) const { if (search.empty()) return {}; auto h = search.describe(at(la, lo), m); if (h.name.empty()) return {}; std::string o; hitJson(o, h); return o + "}"; }
+Router& Region::ready() const { if (!router) { router = std::make_unique<Router>(roads); router->overlay = &overlay; } return *router; }
+std::string Region::roadAt(double la, double lo, double heading) const {
+  if (roads.empty()) return {};
+  std::vector<Snap> s; { std::lock_guard l(routing); s = ready().snap(at(la, lo), 35, 4); }
+  Snap const* best = nullptr; double score = 1e9; int dir = 0;
+  for (auto const& x : s) for (int d = 0; d < 2; ++d) { Half h = x.edge * 2 + uint32_t(d); if (!roads.open(h)) continue; double turn = heading < 0 ? 0 : std::abs(std::remainder(roads.leaving(h) * 360. / 256 - heading, 360)); double k = x.metres + turn * .3; if (k < score) { score = k; best = &x; dir = d; } }
+  if (!best) return {};
+  auto const& a = roads.attr(best->edge * 2); std::string o = "{\"name\":"; quote(o, roads.str(a.name)); o += ",\"ref\":"; quote(o, roads.str(a.ref)); return o + ",\"limit\":" + std::to_string(a.speed[dir]) + ",\"cls\":" + std::to_string(a.cls) + "}";
+}
+
+Trip::Trip(std::shared_ptr<Region const> r, std::vector<double> const& p, double heading, RouteOptions const& o) : m_region(std::move(r)) {
+  if (m_region->roads.empty()) throw Error("no road data"); if (p.size() < 4 || p.size() % 2) throw Error("two places are needed");
+  RouteResult all; std::vector<double> stops;
+  { std::lock_guard l(m_region->routing); auto& router = m_region->ready();
+    for (size_t i = 0; i + 3 < p.size(); i += 2) {
+      auto q = router.route(at(p[i], p[i + 1]), at(p[i + 2], p[i + 3]), heading, o); if (q.parts.empty()) throw Error("no route");
+      for (auto const& x : q.parts) all.parts.push_back(x); all.seconds += q.seconds; all.metres += q.metres; all.cost += q.cost; stops.push_back(all.metres);
+      heading = m_region->roads.arriving(q.parts.back().half) * 360. / 256;
+    } }
+  m_guide = std::make_unique<Guide>(m_region->roads, all, stops); m_nav = std::make_unique<Navigator>(*m_guide);
+}
+std::vector<double> Trip::line() const { auto const& g = *m_guide; std::vector<double> v; v.reserve(g.pts.size() * 3); for (size_t i = 0; i < g.pts.size(); ++i) { double la, lo; unproject(g.pts[i], la, lo); v.insert(v.end(), {la, lo, g.dist[i]}); } return v; }
+std::string Trip::update(Fix const& f) { at(f.lat, f.lon); std::lock_guard l(m_m); return Navigator::json(m_nav->update(f), m_region->roads); }
+std::string Trip::tick(double t) { std::lock_guard l(m_m); return Navigator::json(m_nav->tick(t), m_region->roads); }
+
+std::string Trip::along(SV classes, double from, size_t limit) const {
+  auto const& g = *m_guide; double const mpu = metresPerUnit(g.pts[0].y); int32_t const cell = std::max(1, int32_t(1000 / mpu)); auto key = [&](int32_t x, int32_t y) { return uint64_t(uint32_t(x)) << 32 | uint32_t(y); };
+  std::unordered_map<uint64_t, std::vector<std::pair<Pt, double>>> grid; for (double a = std::max(0.0, from); a < g.metres(); a += 60) { Pt p = g.pointAt(a); grid[key(p.x / cell, p.y / cell)].push_back({p, a}); }
+  struct Found { double at, off; Hit h; }; std::vector<Found> v;
+  eachClass(classes, [&](SV c) {
+    double const reach = c == "rest_area" || c == "services" ? 250 : 700;
+    for (auto const& d : m_region->search.ofClass(c)) {
+      double best = 1e9, where = 0; for (int dx = -1; dx <= 1; ++dx) for (int dy = -1; dy <= 1; ++dy) if (auto i = grid.find(key(d.x / cell + dx, d.y / cell + dy)); i != grid.end()) for (auto const& [p, a] : i->second) if (double m = std::hypot(double(p.x) - d.x, double(p.y) - d.y) * mpu; m < best) { best = m; where = a; }
+      if (best <= reach && where > from + 150) v.push_back({where, best, m_region->search.hit(d, {d.x, d.y})});
+    }
+  });
+  std::stable_sort(v.begin(), v.end(), [](auto& a, auto& b) { return a.at < b.at; }); if (v.size() > limit) v.resize(limit);
+  std::string o = "["; for (auto const& f : v) { if (o.size() > 1) o += ','; hitJson(o, f.h); o += ",\"at\":" + std::to_string(int(f.at)) + ",\"off\":" + std::to_string(int(f.off)) + "}"; } return o + "]";
+}
+}  // namespace viaro
