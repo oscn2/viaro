@@ -1,4 +1,6 @@
 #include "common.h"
+#include <new>
+#include <malloc.h>
 #include <cerrno>
 #include <fcntl.h>
 #include <sys/mman.h>
@@ -43,6 +45,20 @@ void AppendFile::writeAt(uint64_t off, std::string_view d) {
     d.remove_prefix(size_t(n)); off += uint64_t(n);
   }
 }
+void trimMemory() {
+#if defined(__BIONIC__)
+  ::mallopt(M_PURGE, 0);
+#elif defined(__GLIBC__)
+  ::malloc_trim(0);
+#endif
+}
+ZeroMemory::ZeroMemory(size_t n) : m_n(n) {
+  if (!n) return;
+  m_p = ::mmap(nullptr, n, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+  if (m_p == MAP_FAILED) { m_p = nullptr; m_n = 0; throw std::bad_alloc(); }
+}
+ZeroMemory::~ZeroMemory() { if (m_p) ::munmap(m_p, m_n); }
+void ZeroMemory::release() { if (m_p && ::madvise(m_p, m_n, MADV_DONTNEED) != 0) std::memset(m_p, 0, m_n); }
 void AppendFile::sync() { if (::fsync(m_fd) != 0) throw ioError("sync failed"); }
 
 }  // namespace viaro

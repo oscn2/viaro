@@ -12,7 +12,7 @@ struct RouteResult { std::vector<RoutePart> parts; double seconds = 0, metres = 
 class Router {
   struct Label { uint32_t cost, parent; };
   // Labels of one search. Old ones are recognised by their stamp, so nothing is cleared between searches.
-  struct Side { std::vector<Label> label; std::vector<uint32_t> stamp; uint32_t now = 0; bool has(uint32_t h) const { return stamp[h] == now; } };
+  struct Side { ZeroArray<Label> label; ZeroArray<uint32_t> stamp; uint32_t now = 0; bool has(uint32_t h) const { return stamp[h] == now; } };
 public:
   explicit Router(Roads const& r, Router const* shareWeights = nullptr);
   Overlay const* overlay = nullptr;            // optional; used while the default options apply
@@ -31,7 +31,7 @@ private:
   void next(Side& s);
   template <class Relax> void leave(Half h, int level, bool backward, Relax&& relax) const;  // steps of the search from one road
   void unpack(Half from, Half to, int level, std::vector<Half>& out);
-  Roads const& m_r; RouteOptions m_o; std::shared_ptr<std::vector<uint32_t>> m_weights; uint32_t const* m_cost = nullptr; Side m_f, m_b, m_u;
+  Roads const& m_r; RouteOptions m_o; std::shared_ptr<std::vector<uint32_t>> m_weights; uint32_t const* m_cost = nullptr; Side m_f, m_b, m_u; size_t m_touched = 0;
 };
 double edgeSpeed(RoadAttr const& a, int dir, uint8_t curve);  // expected km/h
 }  // namespace viaro

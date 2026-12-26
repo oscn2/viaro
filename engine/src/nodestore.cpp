@@ -45,7 +45,7 @@ NodeStore::NodeStore(std::string const& path, std::vector<Chunk>&& chunks) : m_f
     if (!c.ids.empty() && !m_ids.empty() && c.ids.front() <= m_ids.back()) throw Error("PBF nodes are not sorted");
     m_ids.insert(m_ids.end(), c.ids.begin(), c.ids.end());
     m_offsets.insert(m_offsets.end(), c.offsets.begin(), c.offsets.end());
-    c = {};
+    drop(c.ids, c.offsets);
   }
 }
 
@@ -64,18 +64,24 @@ void NodeStore::Cursor::load(size_t b) {
   m_block = b;
 }
 
-bool NodeStore::Cursor::find(int64_t id, Pt& out) {
+int64_t const* NodeStore::Cursor::seek(int64_t id) {
   auto const& ids = m_s.m_ids; uint64_t u = uint64_t(id);
   bool const here = m_block != SIZE_MAX && u >= ids[m_block] && (m_block + 1 == ids.size() || u < ids[m_block + 1]);
   if (!here) {
     auto it = std::upper_bound(ids.begin(), ids.end(), u);
-    if (it == ids.begin()) return false;
+    if (it == ids.begin()) return nullptr;
     load(size_t(it - ids.begin()) - 1);
   }
   auto e = m_ids + m_count, i = std::lower_bound(m_ids, e, id);
-  if (i == e || *i != id) return false;
-  out = m_pts[i - m_ids];
-  return true;
+  return i == e || *i != id ? nullptr : i;
+}
+bool NodeStore::Cursor::find(int64_t id, Pt& out) { auto i = seek(id); if (i) out = m_pts[i - m_ids]; return i; }
+bool NodeStore::Cursor::number(int64_t id, uint64_t& out) { auto i = seek(id); if (i) out = m_block * kBlock + uint64_t(i - m_ids); return i; }
+bool NodeStore::Cursor::at(uint64_t n, int64_t& id, Pt& out) {
+  size_t const b = size_t(n / kBlock), k = size_t(n % kBlock); if (b >= m_s.m_ids.size()) return false;
+  if (b != m_block) load(b);
+  if (k >= m_count) return false;
+  id = m_ids[k]; out = m_pts[k]; return true;
 }
 
 }  // namespace viaro

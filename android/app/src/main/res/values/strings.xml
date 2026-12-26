@@ -180,4 +180,10 @@
     <string name="no_answer">No answer from the map server. Please check the connection.</string>
     <string name="no_region_here">There is no detailed map for this place.</string>
     <string name="already_loading">The map for this place is already being loaded.</string>
+    <string name="in_parts">This region is too large for this phone in one go. It is loaded in %1$d parts one after the other, %2$s in total. Routes from one part into another are not possible yet.</string>
+    <string name="space_short">Not enough space: about %1$s are needed, %2$s are missing.</string>
+    <string name="space_delete">Delete maps you no longer need:</string>
+    <string name="space_used">Maps: %1$s · free: %2$s</string>
+    <string name="no_memory">Android stopped the preparation several times, probably because memory ran out. Please close other apps or choose a smaller region.</string>
+    <string name="space_whole">With %1$s more free space it could be loaded in one piece.</string>
 </resources>

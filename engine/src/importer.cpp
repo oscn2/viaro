@@ -322,7 +322,7 @@ ImportStats importRegion(ImportOptions const& o) {
   tmp.paths = {nodePath, wayPath, partPath};
   Buckets buckets(o.tempDir); tmp.paths.insert(tmp.paths.end(), buckets.paths.begin(), buckets.paths.end());
 
-  RoadBuilder roads(o.tempDir, th); auto searchPtr = std::make_unique<SearchBuilder>(th); auto& search = *searchPtr;
+  RoadBuilder roads(o.tempDir, th); auto searchPtr = std::make_unique<SearchBuilder>(o.tempDir, th); auto& search = *searchPtr;
   auto [n0, n1] = in.range(pbf::Kind::Nodes);
   std::vector<NodeStore::Chunk> chunks(n1 - n0); std::vector<Camera> cams; std::atomic<size_t> done{0};
   {
@@ -377,10 +377,14 @@ ImportStats importRegion(ImportOptions const& o) {
     });
     for (auto& s : sinks) { s->flushAll(); st.records += s->records; }
   }
-  if (!coast.empty()) { st.records += drawCoast(coast, buckets, th); report(70, "coast"); }
+  drop(areas); drop(borders); drop(wanted); drop(saved);
+  if (!coast.empty()) { st.records += drawCoast(coast, buckets, th); report(70, "coast"); drop(coast); }
+  trimMemory();
   ::unlink(wayPath.c_str());
   PackWriter pack(partPath);
-  report(70, "roads"); roads.build(nodes, pack, th); pack.addSection("cams", {reinterpret_cast<char const*>(cams.data()), cams.size() * sizeof(Camera)}); report(74, "search"); search.build(pack); searchPtr.reset(); report(76, "tiles");
+  // One after the other, each with the memory for itself.
+  pack.addSection("cams", {reinterpret_cast<char const*>(cams.data()), cams.size() * sizeof(Camera)});
+  report(70, "search"); search.build(pack); searchPtr.reset(); trimMemory(); report(71, "roads"); roads.build(nodes, pack, th); trimMemory(); report(76, "tiles");
   ::unlink(nodePath.c_str());
   for (auto& f : buckets.files) st.tempBytes += f->size();
   buckets.files.clear();

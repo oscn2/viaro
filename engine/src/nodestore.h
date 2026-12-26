@@ -25,13 +25,18 @@ public:
 
   NodeStore(std::string const& path, std::vector<Chunk>&& chunks);  // chunks in file order
 
+  uint64_t slots() const { return m_ids.size() * kBlock; }
+  void forget() { drop(m_ids, m_offsets); }  // frees the directory; nothing can be found any more
+
   // One per thread; neighbouring nodes of a way are mostly in the same block.
   class Cursor {
   public:
     explicit Cursor(NodeStore const& s) : m_s(s) {}
     bool find(int64_t id, Pt& out);
+    bool number(int64_t id, uint64_t& out);  // position in the store, below slots()
+    bool at(uint64_t number, int64_t& id, Pt& out);
   private:
-    void load(size_t block);
+    void load(size_t block); int64_t const* seek(int64_t id);
     NodeStore const& m_s; size_t m_block = SIZE_MAX; size_t m_count = 0;
     int64_t m_ids[kBlock]; Pt m_pts[kBlock];
   };

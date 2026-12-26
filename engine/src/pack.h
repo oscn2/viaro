@@ -22,9 +22,11 @@ public:
   explicit PackWriter(std::string const& path);
   void addTile(uint64_t key, std::string_view compressed);  // thread-safe
   void addSection(std::string const& name, std::string_view data);
+  std::string_view saved(MappedFile const& f, std::string const& name) const;  // a section already written; f: this file, opened afterwards
+  std::string const& path() const { return m_path; }
   void finish();                                            // writes tables and syncs
 private:
-  AppendFile m_f; std::mutex m_m; std::vector<TileEntry> m_tiles; std::vector<PackSection> m_sections;
+  std::string m_path; AppendFile m_f; std::mutex m_m; std::vector<TileEntry> m_tiles; std::vector<PackSection> m_sections;
 };
 
 class Pack {

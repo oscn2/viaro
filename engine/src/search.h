@@ -14,7 +14,7 @@ std::vector<std::string> splitWords(std::string_view folded);
 
 class SearchBuilder {
 public:
-  explicit SearchBuilder(unsigned threads); ~SearchBuilder();
+  SearchBuilder(std::string const& tempDir, unsigned threads); ~SearchBuilder();
   void point(pbf::Tags const& t, Pt p, bool isNode, unsigned worker);  // nodes and the middle of areas
   void line(pbf::Tags const& t, std::vector<Pt> const& l, unsigned worker);
   void build(PackWriter& out);

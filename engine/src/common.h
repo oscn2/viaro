@@ -87,6 +87,35 @@ private:
   size_t m_size = 0;
 };
 
+// Really frees a container; `v = {}` keeps the memory of vectors and strings.
+template <class... T> void drop(T&... v) { (T().swap(v), ...); }
+void trimMemory();  // gives freed memory back to the system
+
+// Memory full of zeros that takes room only where it is used; release() gives it back and makes it zero again.
+class ZeroMemory {
+public:
+  ZeroMemory() = default;
+  explicit ZeroMemory(size_t bytes);
+  ~ZeroMemory();
+  ZeroMemory(ZeroMemory&& o) noexcept { *this = std::move(o); }
+  ZeroMemory& operator=(ZeroMemory&& o) noexcept { std::swap(m_p, o.m_p); std::swap(m_n, o.m_n); return *this; }
+  void* data() const { return m_p; }
+  void release();
+private:
+  void* m_p = nullptr; size_t m_n = 0;
+};
+template <class T> class ZeroArray {
+public:
+  ZeroArray() = default;
+  explicit ZeroArray(size_t n) : m_m(n * sizeof(T)), m_n(n) {}
+  size_t size() const { return m_n; }
+  T& operator[](size_t i) { return static_cast<T*>(m_m.data())[i]; }
+  T const& operator[](size_t i) const { return static_cast<T const*>(m_m.data())[i]; }
+  void release() { m_m.release(); }
+private:
+  ZeroMemory m_m; size_t m_n = 0;
+};
+
 // Append-only file; several threads may append at once.
 class AppendFile {
 public:

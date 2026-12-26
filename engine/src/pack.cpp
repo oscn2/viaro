@@ -25,7 +25,7 @@ std::string inflate(std::string_view p) {
   return out;
 }
 
-PackWriter::PackWriter(std::string const& path) : m_f(path) { m_f.append(std::string(sizeof(PackHeader), '\0')); }
+PackWriter::PackWriter(std::string const& path) : m_path(path), m_f(path) { m_f.append(std::string(sizeof(PackHeader), '\0')); }
 void PackWriter::addTile(uint64_t key, std::string_view c) {
   uint64_t off = m_f.append(c);
   std::lock_guard l(m_m); m_tiles.push_back({key, off, uint32_t(c.size()), crcOf(c)});
@@ -35,6 +35,7 @@ void PackWriter::addSection(std::string const& name, std::string_view d) {
   std::memcpy(s.name, name.data(), name.size()); s.size = d.size(); s.crc = crcOf(d); m_f.append(std::string(size_t(-int64_t(m_f.size()) & 7), '\0')); s.offset = m_f.append(d);  // aligned: read in place
   std::lock_guard l(m_m); m_sections.push_back(s);
 }
+std::string_view PackWriter::saved(MappedFile const& f, std::string const& name) const { for (auto const& s : m_sections) if (name == s.name) return f.view(s.offset, s.size); throw Error("section missing"); }
 void PackWriter::finish() {
   std::sort(m_tiles.begin(), m_tiles.end(), [](auto& a, auto& b) { return a.key < b.key; });
   addSection("tiledir", asBytes(m_tiles.data(), m_tiles.size()));

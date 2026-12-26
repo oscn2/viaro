@@ -45,7 +45,7 @@ public:
   void node(pbf::Node const& n, unsigned w);
   void way(pbf::Way const& v, unsigned w);
   void relation(pbf::Relation const& r, unsigned w);
-  void build(NodeStore const& nodes, PackWriter& out, unsigned threads);
+  void build(NodeStore& nodes, PackWriter& out, unsigned threads);
 private:
   struct Impl; std::unique_ptr<Impl> m;
 };

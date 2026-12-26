@@ -72,7 +72,7 @@ class ImportService : Service() {
                 now = src.name
                 try { prepare(src, regions); job.delete() } catch (_: InterruptedException) { break } catch (e: Throwable) { Log.e("viaro", "import failed", e); failed = true; status(ImportStatus.Phase.FAILED, 0, e.message ?: e.javaClass.simpleName) }
             }
-            if (cancelled) { queue.clear(); status(ImportStatus.Phase.STOPPED, 0) } else if (!failed) { File(filesDir, "raw").deleteRecursively(); status(ImportStatus.Phase.DONE, 100) }
+            if (cancelled) { queue.clear(); File(filesDir, "raw").deleteRecursively(); status(ImportStatus.Phase.STOPPED, 0) } else if (!failed) { File(filesDir, "raw").deleteRecursively(); status(ImportStatus.Phase.DONE, 100) }
         } finally { lock.release(); busy.set(false); if (!cancelled && !failed && queue.all().isNotEmpty() && busy.compareAndSet(false, true)) thread(name = "import") { work() } else finish() }
     }
 
@@ -86,16 +86,20 @@ class ImportService : Service() {
             status(ImportStatus.Phase.PROCESS, 0)
             val need = pbf.length() * 3
             if (temp.usableSpace < need) throw IOException(getString(R.string.no_space, need / 1_000_000_000.0))
+            // Android stops an app without a word when memory runs out. Then try once more with less at a time, not for ever.
+            val tries = File(raw, "${src.file}.tries"); val n = try { tries.readText().toInt() } catch (_: Exception) { 0 }
+            if (n >= 3) { tries.delete(); pbf.delete(); throw IOException(getString(R.string.no_memory)) }
+            tries.writeText("${n + 1}")
             val done = AtomicBoolean(false)
             val ticker = thread(name = "progress") { while (!done.get()) { status(ImportStatus.Phase.PROCESS, Engine.importPercent()); try { Thread.sleep(500) } catch (_: InterruptedException) {} } }
             regions.describe(src, false)
             val ok = try {
-                Engine.importRegion(pbf.path, regions.file(src).path, temp.path, (Runtime.getRuntime().availableProcessors() - 2).coerceIn(2, 6))
+                Engine.importRegion(pbf.path, regions.file(src).path, temp.path, if (n > 0) 2 else (Runtime.getRuntime().availableProcessors() - 2).coerceIn(2, 6))
             } catch (e: IOException) { pbf.delete(); throw e }  // damaged download: fetch it again next time
-            finally { done.set(true); ticker.interrupt(); ticker.join() }
+            finally { done.set(true); ticker.interrupt(); ticker.join(); tries.delete() }
             if (!ok) throw InterruptedException()
             regions.describe(src, true); pbf.delete()
-        } finally { temp.deleteRecursively() }
+        } finally { temp.deleteRecursively(); regions.tidy(src) }
     }
 
     private fun download(url: String, target: File) {

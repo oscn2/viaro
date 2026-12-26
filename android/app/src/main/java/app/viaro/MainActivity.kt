@@ -178,7 +178,7 @@ class MainActivity : ComponentActivity() {
                     Mode.Browse -> if (checked && looked && (maps.none { it.routable } || status?.running == true || status?.phase == ImportStatus.Phase.FAILED)) DataPanel(status, maps.any { it.routable }, maps.isNotEmpty()) { page = "maps" }
                 }
             }
-            wish?.let { w -> AskHere(app, w, { wish = null }) { wish = null; download(listOf(it)) } }
+            wish?.let { w -> AskHere(app, w, { wish = null }) { wish = null; download(it) } }
             if (page == "search") SearchScreen(app, { driver.map?.cameraPosition?.target?.let { it.latitude to it.longitude } ?: (46.9 to 8.2) }, { page = "" }) { p -> page = ""; app.settings.visited(p); session.show(p) }
             if (page == "settings") SettingsScreen(app, status, { page = "" }) { page = "maps" }
             if (page == "maps") MapsScreen(app, status, { page = "settings" }) { download(it) }
@@ -197,7 +197,7 @@ class MainActivity : ComponentActivity() {
 
     @Composable private fun DataPanel(s: ImportStatus?, any: Boolean, old: Boolean, onMaps: () -> Unit) {
         val swiss = Regions.switzerland(this); var waiting by remember { mutableStateOf<List<RegionSource>>(emptyList()) }; LaunchedEffect(s) { waiting = withContext(Dispatchers.IO) { ImportQueue(this@MainActivity).all().map { it.second } } }
-        if (s?.running == true || waiting.isNotEmpty()) Panel { ImportProgress(s, waiting) { download(emptyList()) } }
+        if (s?.running == true || waiting.isNotEmpty()) Panel { ImportProgress(s, waiting) { download(emptyList()) }; if (s?.phase == ImportStatus.Phase.FAILED) OutlinedButton(onMaps) { Text(stringResource(R.string.maps_button)) } }
         else if (!any) Panel {
             Text(stringResource(R.string.no_map_title, swiss.name), style = MaterialTheme.typography.titleMedium)
             Text(stringResource(if (old) R.string.old_map_text else R.string.no_map_text))

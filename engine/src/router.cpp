@@ -88,8 +88,8 @@ std::vector<Snap> Router::snap(Pt p, double maxM, size_t count) const {
 }
 
 void Router::next(Side& s) {
-  if (s.label.size() != m_r.edges.size() * 2) { s.label.resize(m_r.edges.size() * 2); s.stamp.assign(m_r.edges.size() * 2, 0); s.now = 0; }
-  if (++s.now == 0) { std::fill(s.stamp.begin(), s.stamp.end(), 0u); s.now = 1; }
+  if (s.label.size() != m_r.edges.size() * 2) { s.label = ZeroArray<Label>(m_r.edges.size() * 2); s.stamp = ZeroArray<uint32_t>(m_r.edges.size() * 2); s.now = 0; }
+  if (++s.now == 0) { s.stamp.release(); s.now = 1; }
 }
 
 // level < 0: single roads. Otherwise the whole cell is crossed at once. relax(road, cost added, was a jump)
@@ -114,6 +114,8 @@ template <class Relax> void Router::leave(Half h, int level, bool back, Relax&& 
 using Queue = std::priority_queue<std::pair<uint32_t, uint32_t>, std::vector<std::pair<uint32_t, uint32_t>>, std::greater<>>;
 
 void Router::through(int level, uint32_t c, Half from, std::span<uint32_t> res) {
+  // Only one cell is searched at a time: memory used for others is given back now and then.
+  if (m_touched > 2'000'000) { m_u.label.release(); m_u.stamp.release(); m_u.now = 0; m_touched = 0; }
   next(m_u); Queue q; auto const& o = *overlay; uint32_t const x0 = o.cells[c].exit; size_t open = res.size();
   m_u.label[from] = {0, kRoot}; m_u.stamp[from] = m_u.now; q.push({0, from});
   while (!q.empty() && open) {
@@ -122,7 +124,7 @@ void Router::through(int level, uint32_t c, Half from, std::span<uint32_t> res) 
       auto b = o.exits.begin() + x0, e = b + long(res.size()), i = std::lower_bound(b, e, h); if (i != e && *i == h && res[size_t(i - b)] >= kNever) { res[size_t(i - b)] = k; --open; }
       continue;
     }
-    leave(h, level - 1, false, [&, k = k, h = h](Half g, uint32_t w, bool jump) { if (m_u.has(g) && m_u.label[g].cost <= k + w) return; m_u.stamp[g] = m_u.now; m_u.label[g] = {k + w, h | (jump ? kJump : 0)}; q.push({k + w, g}); });
+    leave(h, level - 1, false, [&, k = k, h = h](Half g, uint32_t w, bool jump) { if (m_u.has(g) && m_u.label[g].cost <= k + w) return; m_u.stamp[g] = m_u.now; ++m_touched; m_u.label[g] = {k + w, h | (jump ? kJump : 0)}; q.push({k + w, g}); });
   }
 }
 

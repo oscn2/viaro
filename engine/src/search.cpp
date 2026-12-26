@@ -1,4 +1,5 @@
 #include "search.h"
+#include <unistd.h>
 #include "geom.h"
 #include "roads.h"
 #include "schema.h"
@@ -67,13 +68,18 @@ std::vector<std::string> splitWords(SV s) {
 
 // ---- import ----
 struct SearchBuilder::Impl {
-  struct Addr { uint32_t street, city, nr, code; Pt p; }; struct Way { uint32_t name; Pt p; float metres; }; struct Item { Doc d; std::string words; std::string city; };
-  struct Worker { std::vector<Addr> addr; std::vector<Way> ways; std::vector<Item> items; }; std::vector<Worker> w;
+  struct Addr { uint32_t street, city, nr, code; Pt p; }; struct Way { uint32_t name; Pt p; float metres; }; struct Item { Doc d; std::string words; };
+  struct Worker { std::vector<Addr> addr; std::vector<Way> ways; std::string buf; };
+  static constexpr size_t kAddr = 8192; std::vector<Worker> w;
+  std::string path, addrPath; AppendFile file, addrFile;  // items and addresses wait on disk until they are needed
+  Impl(std::string const& dir) : path(dir + "/search"), addrPath(dir + "/addr"), file(path), addrFile(addrPath) {}
+  ~Impl() { ::unlink(path.c_str()); ::unlink(addrPath.c_str()); }
+  void put(std::vector<Addr>& a) { addrFile.append({reinterpret_cast<char const*>(a.data()), a.size() * sizeof(Addr)}); a.clear(); }
   std::mutex m; std::string pool = std::string(1, '\0'); std::unordered_map<std::string, uint32_t> idx;
   uint32_t str(SV s) { if (s.empty()) return 0; std::lock_guard l(m); auto [i, fresh] = idx.try_emplace(std::string(s), uint32_t(pool.size())); if (fresh) { putVarint(pool, s.size()); pool += s; } return i->second; }
   SV get(uint32_t o) const { if (!o) return {}; Reader r(SV(pool).substr(o)); return r.lenBytes(); }
 };
-SearchBuilder::SearchBuilder(unsigned th) : m(std::make_unique<Impl>()) { m->w.resize(th); }
+SearchBuilder::SearchBuilder(std::string const& dir, unsigned th) : m(std::make_unique<Impl>(dir)) { m->w.resize(th); }
 SearchBuilder::~SearchBuilder() = default;
 
 static std::string allNames(pbf::Tags const& t) {
@@ -83,9 +89,9 @@ static std::string allNames(pbf::Tags const& t) {
 }
 void SearchBuilder::point(pbf::Tags const& t, Pt p, bool isNode, unsigned wi) {
   auto& w = m->w[wi]; SV nr = t.get("addr:housenumber"), street = t.get("addr:street"), city = t.get("addr:city"), name = t.get("name"); if (street.empty()) street = t.get("addr:place");
-  if (!nr.empty() && !street.empty() && nr.size() < 24) w.addr.push_back({m->str(street), m->str(city), m->str(nr), m->str(t.get("addr:postcode")), p});
+  if (!nr.empty() && !street.empty() && nr.size() < 24) w.addr.push_back({m->str(street), m->str(city), m->str(nr), m->str(t.get("addr:postcode")), p}); if (w.addr.size() >= Impl::kAddr) m->put(w.addr);
   int rank = 50; Doc d{p.x, p.y, 0, 0, 0, 0, 0, 0, 0, 0};
-  auto push = [&](DocType ty, SV cls, uint32_t info, int rk) { d.type = uint8_t(ty); d.cls = classId(cls); d.name = m->str(name); d.city = m->str(city); d.info = info; d.rank = uint8_t(std::min(rk, 255)); w.items.push_back({d, allNames(t), std::string(city)}); };
+  auto push = [&](DocType ty, SV cls, uint32_t info, int rk) { d.type = uint8_t(ty); d.cls = classId(cls); d.name = m->str(name); d.city = m->str(city); d.info = info; d.rank = uint8_t(std::min(rk, 255)); std::string const names = allNames(t); w.buf.append(reinterpret_cast<char const*>(&d), sizeof d); putVarint(w.buf, names.size()); w.buf += names; if (w.buf.size() > (256 << 10)) { m->file.append(w.buf); w.buf.clear(); } };
   if (SV place = t.get("place"); isNode && !place.empty() && !name.empty()) {
     SV c = place == "city" || place == "town" || place == "village" ? place : place == "suburb" || place == "quarter" || place == "neighbourhood" ? SV("suburb") : place == "hamlet" || place == "isolated_dwelling" || place == "locality" ? SV("hamlet") : SV();
     if (!c.empty()) { double pop = std::atof(std::string(t.get("population")).c_str()); if (pop < 1) pop = place == "city" ? 1e5 : place == "town" ? 1e4 : place == "village" ? 800 : place == "suburb" ? 500 : place == "locality" ? 5 : 50; push(DocType::Place, c, uint32_t(std::min(pop, 4e7)), 0); return; }
@@ -110,7 +116,9 @@ void SearchBuilder::line(pbf::Tags const& t, std::vector<Pt> const& l, unsigned 
 
 void SearchBuilder::build(PackWriter& out) {
   std::vector<Impl::Addr> addr; std::vector<Impl::Way> ways; std::vector<Impl::Item> items;
-  for (auto& w : m->w) { addr.insert(addr.end(), w.addr.begin(), w.addr.end()); w.addr = {}; ways.insert(ways.end(), w.ways.begin(), w.ways.end()); w.ways = {}; std::move(w.items.begin(), w.items.end(), std::back_inserter(items)); w.items = {}; }
+  for (auto& w : m->w) { m->put(w.addr); drop(w.addr); ways.insert(ways.end(), w.ways.begin(), w.ways.end()); drop(w.ways); m->file.append(w.buf); drop(w.buf); }
+  trimMemory(); { MappedFile f(m->addrPath, true); addr.resize(f.size() / sizeof(Impl::Addr)); if (f.size()) std::memcpy(addr.data(), f.data(), addr.size() * sizeof(Impl::Addr)); }
+  { MappedFile f(m->path, true); Reader r(f.data(), f.size()); while (r.more()) { Impl::Item i; i.d = r.raw<Doc>(); i.words = r.lenBytes(); items.push_back(std::move(i)); } }
   auto dist = [](Pt a, Pt b) { return std::hypot(double(a.x) - b.x, double(a.y) - b.y) * metresPerUnit(a.y); };
   // Which town a place belongs to: the nearest one, bigger towns reach further.
   struct Town { Pt p; uint32_t name; double reach; }; std::unordered_map<uint64_t, std::vector<Town>> grid; constexpr int S = 16; auto cell = [](int x, int y) { return uint64_t(uint32_t(x)) << 32 | uint32_t(y); };
@@ -132,7 +140,7 @@ void SearchBuilder::build(PackWriter& out) {
     for (size_t k = i; k < e; ++k) { if (addr[k].nr == last) continue; last = addr[k].nr; SV s = m->get(last); putVarint(l, s.size()); l += s; putVarint(l, zigzag(int64_t(addr[k].p.x) - addr[near].p.x)); putVarint(l, zigzag(int64_t(addr[k].p.y) - addr[near].p.y)); ++n; }
     streets.push_back({addr[i].street, addr[i].city, addr[near].code, uint32_t(lists.size()) + 1, addr[near].p, 0}); putVarint(lists, n); lists += l; i = e;
   }
-  addr = {};
+  drop(addr);
   std::unordered_multimap<uint32_t, size_t> byName; for (size_t i = 0; i < streets.size(); ++i) byName.emplace(streets[i].name, i);
   std::sort(ways.begin(), ways.end(), [](auto& a, auto& b) { return std::tie(a.name, a.p.x, a.p.y) < std::tie(b.name, b.p.x, b.p.y); });
   for (auto const& w : ways) {
@@ -140,9 +148,9 @@ void SearchBuilder::build(PackWriter& out) {
     for (; a != b; ++a) if (double d = dist(streets[a->second].p, w.p); d < bd) { bd = d; best = a->second; }
     if (best == SIZE_MAX) { byName.emplace(w.name, streets.size()); streets.push_back({w.name, townOf(w.p), 0, 0, w.p, w.metres}); } else streets[best].metres += w.metres;
   }
-  ways = {}; byName = {};
-  std::string scratch; for (auto const& s : streets) { Impl::Item i{{s.p.x, s.p.y, s.name, s.city, s.code, s.list, uint8_t(DocType::Street), classId("street"), 0, uint8_t(std::min(255.0, s.metres / 100))}, std::string(m->get(s.name)), {}}; items.push_back(std::move(i)); }
-  streets = {};
+  drop(ways); drop(byName);
+  std::string scratch; for (auto const& s : streets) { Impl::Item i{{s.p.x, s.p.y, s.name, s.city, s.code, s.list, uint8_t(DocType::Street), classId("street"), 0, uint8_t(std::min(255.0, s.metres / 100))}, std::string(m->get(s.name))}; items.push_back(std::move(i)); }
+  drop(streets);
   for (auto& i : items) if (!i.d.city && i.d.type != uint8_t(DocType::Place) && i.d.type != uint8_t(DocType::Nature)) i.d.city = townOf({i.d.x, i.d.y}); else if (i.d.type == uint8_t(DocType::Place) && (i.d.cls == classId("suburb") || i.d.cls == classId("hamlet"))) i.d.city = townOf({i.d.x, i.d.y});
   std::stable_sort(items.begin(), items.end(), [](auto& a, auto& b) { return std::tie(a.d.cls, a.d.x, a.d.y, a.d.name) < std::tie(b.d.cls, b.d.x, b.d.y, b.d.name); });
   // The same station or shop is often drawn twice, as a point and as an area.
@@ -152,9 +160,9 @@ void SearchBuilder::build(PackWriter& out) {
     auto& it = items[i]; ++classStart[size_t(it.d.cls) + 1]; it.d.words = uint8_t(std::min<size_t>(255, splitWords(foldText(m->get(it.d.name))).size()));
     // Posting: document * 2, +1 when the word is only the town or postcode.
     auto add = [&](std::string const& s, uint32_t far) { for (auto& w : splitWords(foldText(s))) { auto& v = inv[w.substr(0, 40)]; if (v.empty() || (v.back() >> 1) != i) v.push_back(i * 2 + far); } };
-    add(it.words, 0); add(std::string(m->get(it.d.city)), 1); if (it.d.name) if (SV k = kindWords(kClass[it.d.cls]); !k.empty()) add(std::string(k), 1); if (it.d.type == uint8_t(DocType::Street) && it.d.extra) add(std::string(m->get(it.d.extra)), 1); docs.push_back(it.d); it.words = {};
+    add(it.words, 0); add(std::string(m->get(it.d.city)), 1); if (it.d.name) if (SV k = kindWords(kClass[it.d.cls]); !k.empty()) add(std::string(k), 1); if (it.d.type == uint8_t(DocType::Street) && it.d.extra) add(std::string(m->get(it.d.extra)), 1); docs.push_back(it.d); drop(it.words);
   }
-  items = {}; for (size_t i = 1; i < classStart.size(); ++i) classStart[i] += classStart[i - 1];
+  drop(items); for (size_t i = 1; i < classStart.size(); ++i) classStart[i] += classStart[i - 1];
   std::vector<std::string> words; for (auto& [k, _] : inv) words.push_back(k); std::sort(words.begin(), words.end());
   std::vector<uint32_t> wordAt, postAt; std::string posts;
   for (auto& w : words) { wordAt.push_back(m->str(w)); postAt.push_back(uint32_t(posts.size())); auto& v = inv[w]; putVarint(posts, v.size()); uint32_t p = 0; for (uint32_t x : v) { putVarint(posts, x - p); p = x; } }

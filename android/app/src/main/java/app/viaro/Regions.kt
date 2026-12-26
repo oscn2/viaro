@@ -62,6 +62,8 @@ class Regions(private val context: Context) {
         if (now != old) { _all.value = now; if (now.size == 1) prepare(now[0]); old.filter { o -> now.none { it.handle == o.handle } }.forEach { Engine.close(it.handle) } }
         looked.value = true
     }
+    /** Removes the description of a map that never got finished. */
+    fun tidy(s: RegionSource) { if (!file(s).exists()) File(dir, "${s.file}.info").delete() }
     fun delete(s: RegionSource) { file(s).delete(); File(dir, "${s.file}.info").delete(); refresh() }
 
     /** The built-in world map has to be a real file to be read in place. */
