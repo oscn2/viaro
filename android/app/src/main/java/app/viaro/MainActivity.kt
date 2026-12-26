@@ -88,7 +88,7 @@ class MainActivity : ComponentActivity() {
         val region by app.regions.current.collectAsStateWithLifecycle(); val mode by session.mode.collectAsStateWithLifecycle(); val nav by session.nav.collectAsStateWithLifecycle(); val fix by app.locator.fix.collectAsStateWithLifecycle()
         val road by session.road.collectAsStateWithLifecycle(); val message by session.message.collectAsStateWithLifecycle(); val following by session.follow.collectAsStateWithLifecycle(); val busy by session.rerouting.collectAsStateWithLifecycle(); val marks by app.bookmarks.all.collectAsStateWithLifecycle()
         var status by remember { mutableStateOf<ImportStatus?>(null) }
-        var checked by remember { mutableStateOf(false) }
+        var checked by remember { mutableStateOf(false) }; var interrupted by remember { mutableStateOf(false) }
         var drawn by remember { mutableStateOf(false) }
         var page by rememberSaveable { mutableStateOf("") }  // "", search, settings, along
         val driver = remember { MapDriver(this, session) { app.locator.fix.value } }
@@ -97,12 +97,13 @@ class MainActivity : ComponentActivity() {
             lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 while (true) {
                     status = withContext(Dispatchers.IO) { if (!app.health.safeMode) app.regions.refresh(Regions.SWITZERLAND.id); ImportStatus.read(this@MainActivity) }
+                    // "running" also depends on the clock, so it has to be asked again each time even if the file did not change
+                    interrupted = status?.let { !it.running && it.phase <= ImportStatus.Phase.PROCESS } == true
                     checked = true; delay(if (status?.running == true) 600 else 2000)
                 }
             }
         }
         // An import that was cut off (killed, power lost) goes on by itself.
-        val interrupted = status?.let { !it.running && it.phase <= ImportStatus.Phase.PROCESS } == true
         LaunchedEffect(interrupted) { if (interrupted && !app.health.safeMode) ImportService.start(this@MainActivity) }
         LaunchedEffect(region?.stamp, checked) { val r = region; if (r != null && checked && app.settings.autoUpdate && !app.health.safeMode && status?.running != true && status?.phase != ImportStatus.Phase.STOPPED) { delay(60_000); if (!session.driving && System.currentTimeMillis() - r.stamp > 14 * 86_400_000L && freeNetwork()) ImportService.start(this@MainActivity) } }
         LaunchedEffect(drawn) { if (drawn) { delay(4000); app.health.startWorked() } }
