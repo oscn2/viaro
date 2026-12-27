@@ -211,7 +211,8 @@ RouteResult routeAcross(std::span<NetLayer> layers, Pt from, Pt to, double headi
   for (auto const& [l, s] : a) for (uint32_t d = 0; d < 2; ++d) {
     Router const& r = *layers[l].router; Half h = s.edge * 2 + d; uint32_t const w = r.cost(h); if (w >= kNever) continue; double left = d ? s.along : 1 - s.along; uint32_t c = uint32_t(w * left) + off(s.metres);
     if (heading >= 0) { std::vector<Pt> pts; r.m_r.shape(h, pts); size_t k = 0; double bd = 1e18; for (size_t i = 0; i + 1 < pts.size(); ++i) { double q = std::hypot(double(pts[i].x + pts[i + 1].x) / 2 - s.p.x, double(pts[i].y + pts[i + 1].y) / 2 - s.p.y); if (q < bd) { bd = q; k = i; } }
-      double br = std::atan2(double(pts[k + 1].x) - pts[k].x, double(pts[k].y) - pts[k + 1].y) * 57.29578; double df = std::abs(std::remainder(br - heading, 360)); if (df > 100) c += 6000; }
+      double br = std::atan2(double(pts[k + 1].x) - pts[k].x, double(pts[k].y) - pts[k + 1].y) * 57.29578; double df = std::abs(std::remainder(br - heading, 360)); if (df > 100) c += r.m_r.open(h ^ 1) ? 9000 : 400000;  // nobody drives the wrong way on a one-way road: it is the other carriageway
+      else if (df > 50) c += 2000; }
     relax(relax, false, l, h, c, kRoot);
     for (auto const& [m, t] : b) if (m == l && t.edge == s.edge) { double e = d ? 1 - t.along : t.along, st = d ? 1 - s.along : s.along; if (e >= st) { uint32_t x = c - uint32_t(w * left) + uint32_t(w * (e - st)) + off(t.metres); if (x < best) { best = x; bestF = h; bestL = l; direct = true; } } }
   }
@@ -258,5 +259,27 @@ RouteResult routeAcross(std::span<NetLayer> layers, Pt from, Pt to, double headi
     res.seconds += p.seconds; res.metres += r.length(p.half) * (p.to - p.from); res.parts.push_back(p);
   }
   return res;
+}
+// The driver cannot turn on the spot: first a bit further ahead, then round, then back over the same road.
+void turnFirst(Roads const& r, Router const& q, RouteResult& res, double heading) {
+  if (heading < 0 || res.parts.empty()) return; RoutePart const first = res.parts[0]; Half h = first.half ^ 1; if (!r.open(h)) return;
+  std::vector<Pt> s; r.shape(first.half, s); double all = 0, w; for (size_t i = 1; i < s.size(); ++i) all += std::hypot(double(s[i].x) - s[i - 1].x, double(s[i].y) - s[i - 1].y);
+  w = all * first.from; size_t k = 1; for (; k + 1 < s.size(); ++k) { double const l = std::hypot(double(s[k].x) - s[k - 1].x, double(s[k].y) - s[k - 1].y); if (w <= l) break; w -= l; }
+  if (std::abs(std::remainder(std::atan2(double(s[k].x) - s[k - 1].x, double(s[k - 1].y) - s[k].y) * 57.29578 - heading, 360)) <= 100) return;
+  // To the next junction if it is 80 to 400 m away, otherwise about 200 m.
+  std::vector<RoutePart> out; double from = 1 - first.from, gone = 0;
+  for (;;) {
+    double const len = r.length(h), rest = len * (1 - from), to = gone + rest > 400 ? std::min(1., from + (200 - std::min(gone, 150.)) / std::max(len, 1.)) : 1;
+    out.push_back({h, from, to, 0, first.layer}); gone += len * (to - from); if (gone >= 80) break;
+    Half on = kNoHalf; double least = 50; for (Half g : r.out(r.head(h))) if (g != (h ^ 1) && r.open(g) && r.open(g ^ 1) && !(r.attr(g).flags & (Restricted | Roundabout)) && r.attr(g).cls < Ferry && q.turnCost(h, g) < Router::kNever && q.turnCost(g ^ 1, h ^ 1) < Router::kNever) if (double const d = std::abs(int8_t(uint8_t(r.leaving(g) - r.arriving(h)))) * 45 / 32.; d < least) { least = d; on = g; }
+    if (on == kNoHalf || out.size() > 8) break;
+    h = on; from = 0;
+  }
+  size_t const n = out.size(); for (size_t i = n; i--;) { RoutePart const& x = out[i]; if (i) out.push_back({x.half ^ 1, 1 - x.to, 1 - x.from, 0, x.layer}); }
+  double const back = 1 - out[0].to, more = r.length(first.half) * (first.from - back); res.parts[0].from = back;
+  auto time = [&](RoutePart const& x) { return r.length(x.half) * (x.to - x.from) * 3.6 / edgeSpeed(r.attr(x.half), int(x.half & 1), r.edges[x.half >> 1].curve); };
+  res.parts[0].seconds += more * 3.6 / edgeSpeed(r.attr(first.half), int(first.half & 1), r.edges[first.half >> 1].curve); res.metres += more; res.seconds += more * 3.6 / edgeSpeed(r.attr(first.half), int(first.half & 1), r.edges[first.half >> 1].curve);
+  for (size_t i = 0; i < out.size(); ++i) { out[i].seconds = time(out[i]) + (i + 1 == n ? 20 : 0); res.seconds += out[i].seconds; res.metres += r.length(out[i].half) * (out[i].to - out[i].from); }
+  res.parts.insert(res.parts.begin(), out.begin(), out.end());
 }
 }  // namespace viaro

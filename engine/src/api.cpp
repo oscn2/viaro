@@ -48,6 +48,7 @@ Trip::Trip(std::shared_ptr<Atlas const> all_, std::vector<double> const& p, doub
     { std::lock_guard l(net.busy);
       for (size_t i = 0; i + 3 < p.size(); i += 2) {
         auto q = net.route(at(p[i], p[i + 1]), at(p[i + 2], p[i + 3]), h, o, extra); if (q.parts.empty()) throw Error("no route");
+        if (!i) { uint32_t const l = q.parts[0].layer; turnFirst(*roads[l], net.router(l), q, h); }
         for (auto const& x : q.parts) all.parts.push_back(x); all.seconds += q.seconds; all.metres += q.metres; all.cost += q.cost; stops.push_back(all.metres);
         h = roads[q.parts.back().layer]->arriving(q.parts.back().half) * 360. / 256;
       } }

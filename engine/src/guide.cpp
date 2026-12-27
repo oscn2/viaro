@@ -27,7 +27,7 @@ public:
     for (size_t i = 1; i < p.size(); ++i) { step(i, start[i]); }
     for (size_t i = 0; i + 1 < g.turns.size();) {  // two bends of one junction are one instruction
       auto &a = g.turns[i], &b = g.turns[i + 1]; double gap = b.at - a.at; bool const plain = simple(a.turn) && simple(b.turn);
-      if (plain && gap < 28 && a.angle * b.angle > 0) { a.angle += b.angle; a.turn = std::abs(a.angle) > 160 ? Turn::UTurn : byAngle(a.angle); a.name = b.name; a.ref = b.ref; a.sign = b.sign; g.turns.erase(g.turns.begin() + long(i) + 1); }
+      if (plain && gap < 28 && a.angle * b.angle > 0 && a.turn != Turn::UTurn) { a.angle += b.angle; a.turn = std::abs(a.angle) > 160 ? Turn::UTurn : byAngle(a.angle); a.name = b.name; a.ref = b.ref; a.sign = b.sign; g.turns.erase(g.turns.begin() + long(i) + 1); }
       else if (plain && gap < 16 && std::abs(a.angle + b.angle) < 35 && !a.needed && !b.needed) g.turns.erase(g.turns.begin() + long(i), g.turns.begin() + long(i) + 2);
       else ++i;
     }
@@ -243,7 +243,7 @@ Navigator::Hit Navigator::nearest(Pt p, double from, double to, double bearing) 
     double ax = m_g.pts[i - 1].x, ay = m_g.pts[i - 1].y, dx = m_g.pts[i].x - ax, dy = m_g.pts[i].y - ay, l = dx * dx + dy * dy, t = l > 0 ? std::clamp(((p.x - ax) * dx + (p.y - ay) * dy) / l, 0.0, 1.0) : 0;
     double d = std::hypot(p.x - ax - t * dx, p.y - ay - t * dy) * mpu, at = D[i - 1] + (D[i] - D[i - 1]) * t, h = 0;
     if (bearing >= 0 && l > 0) h = std::abs(std::remainder(std::atan2(dx, -dy) * 57.29578 - bearing, 360));
-    double score = d + h * .25 + std::abs(at - m_since) * .02; if (score < bestScore) { bestScore = score; best = {at, d, h}; }
+    double const jump = std::abs(at - m_since), sure = 1 / (1 + m_blind * .02); double score = d + h * .25 + jump * .02 + std::max(0.0, jump - 20) * .1 * sure; if (score < bestScore) { bestScore = score; best = {at, d, h}; }
   }
   return best;
 }
@@ -253,14 +253,17 @@ State Navigator::update(Fix const& f) {
   Pt p = project(f.lat, f.lon); double const dt = m_time < 0 ? 1 : std::clamp(f.time - m_time, 0.0, 30.0); double const acc = std::clamp(f.accuracy, 0.0, 100.0);
   double v = f.speed; if (v < 0 && m_fixTime >= 0 && f.time - m_fixTime > .5 && f.time - m_fixTime < 5) v = std::hypot(double(p.x) - m_last.x, double(p.y) - m_last.y) * metresPerUnit(p.y) / (f.time - m_fixTime);
   if (v < 0 || v > 90) v = m_speed;
-  double const br = v > 2.5 ? f.bearing : -1;
+  if (v > 2.5) m_bearing = f.bearing; else if (v > 1) m_bearing = -1;
+  double const br = m_bearing;  // a standing car still points where it did
   m_since = m_started ? m_at + v * dt : 0;  // where we should be by now
   // The window reaches ahead as far as one can have driven; after a gap (tunnel) it is wider.
   double const back = 60 + m_blind * .5;
   Hit h = nearest(p, m_started ? m_at - back : 0, m_started ? m_since + 150 + acc * 2 + m_blind * .8 : std::min(3000.0, m_g.metres()), br);
   bool wide = m_blind > 0;
-  if (h.d > 45 + acc && m_started) { Hit w = nearest(p, m_at - 5000, m_at + 8000, br); if (w.d < 20 + acc * .5 && w.heading < 45) { h = w; wide = true; } }  // lost and found again elsewhere on the route
-  bool const bad = h.d > 28 + acc * 1.2 || (br >= 0 && h.heading > 100 && v > 4);
+  if ((h.d > 45 + acc || (br >= 0 && h.heading > 100 && v > 4)) && m_started) { Hit w = nearest(p, m_at - 5000, m_at + 8000, br); if (w.d < 20 + acc * .5 && w.heading < 45) { h = w; wide = true; } }  // lost and found again elsewhere on the route
+  if (m_blind > 100) m_exit = f.time;  // the first positions after a tunnel are often far off
+  double const settle = m_exit >= 0 ? std::clamp(1 - (f.time - m_exit) / 25, 0., 1.) * 40 : 0;
+  bool const bad = h.d > 28 + acc * 1.2 + settle || (br >= 0 && h.heading > 100 && v > 4);
   m_off = bad ? m_off + (h.d > 120 + acc ? 2 : 1) : 0;
   m_speed = v; m_last = p; m_fixTime = m_time = f.time; m_est = false; m_started = true;
   if (!bad) {
@@ -294,7 +297,7 @@ State Navigator::make(double) {
     s.next = int(it - m_g.turns.begin()); s.inLane = it->laneStart < it->at && m_at >= it->laneStart; s.toNext = (s.inLane ? it->at : it->laneStart) - m_at;
     // Announcements. Each turn: early, middle, close, now. Distances are ones people say.
     bool const quick = fast(s.road.cls) && m_speed > 17; double const d = s.inLane ? std::min(s.toNext, m_speed * 4) : s.toNext; int& said = m_said[size_t(s.next)];
-    double const now = std::max(28.0, m_speed * (quick ? 4.5 : 3.2)); double lim[4] = {quick ? 2000. : m_speed > 17 ? 1000. : 0, quick ? 1000. : m_speed > 17 ? 400. : 300, quick ? 400. : 100, now};
+    double const now = std::max(28.0, m_speed * (quick ? 5 : 4)); double lim[4] = {quick ? 2000. : m_speed > 17 ? 1000. : 0, quick ? 1000. : m_speed > 17 ? 400. : 300, quick ? 400. : 100, now};
     if (it->turn == Turn::Merge) lim[0] = lim[1] = lim[2] = 0; if (it->turn == Turn::Merge) lim[3] = 0;
     int level = -1; for (int k = 0; k < 4; ++k) if (lim[k] > 0 && d <= lim[k] && said < k) level = k;
     if (level >= 0) {

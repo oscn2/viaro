@@ -20,6 +20,7 @@
 using namespace viaro;
 static int failed = 0;
 #define CHECK(x) do { if (!(x)) { ++failed; std::printf("FAILED %s:%d %s\n", __FILE__, __LINE__, #x); } } while (0)
+static int turned = 0;
 template <class F> bool throws(F&& f) { try { f(); } catch (Error const&) { return true; } return false; }
 static std::string slurp(std::string const& p) { std::ifstream f(p, std::ios::binary); return {std::istreambuf_iterator<char>(f), {}}; }
 static void spit(std::string const& p, std::string const& d) { std::ofstream f(p, std::ios::binary); f << d; }
@@ -37,6 +38,10 @@ static int useAll(Pack const& p, std::mt19937& rnd, int trips) {
     for (size_t k = 1; k < g.turns.size(); ++k) CHECK(g.turns[k].at >= g.turns[k - 1].at);
     Navigator n(g); State st{}; double t = 0; for (double at = 0; at < g.metres() + 12; at += 12, ++t) { double la, lo, br; unproject(g.pointAt(std::min(at, g.metres()), &br), la, lo); st = n.update({la, lo, 12, br, 5, t}); CHECK(!st.offRoute); }
     CHECK(st.arrived); CHECK(Navigator::json(st).size() > 20);
+    // Driving the other way when the route is asked for: the way must begin ahead, with an instruction to turn round.
+    { double br; g.pointAt(1, &br); double const mine = std::fmod(br + 180, 360); auto z = fast.route(pa, pb, mine, {}); double const had = z.metres; size_t const parts = z.parts.size(); turnFirst(r, fast, z, mine); CHECK(!z.parts.empty()); double sum = 0;
+      for (size_t k = 0; k < z.parts.size(); ++k) { auto const& x = z.parts[k]; CHECK(x.from >= 0 && x.to <= 1 && x.from <= x.to); sum += r.length(x.half) * (x.to - x.from); if (k) { auto const& y = z.parts[k - 1]; CHECK(r.head(y.half) == r.tail(x.half)); if (x.half == (y.half ^ 1)) CHECK(std::abs(y.to + x.from - 1) < 1e-6); } }
+      CHECK(std::abs(sum - z.metres) < 1 && z.metres >= had - 1); if (z.parts.size() > parts) { Guide w(r, z, {}); CHECK(w.turns.front().turn == Turn::UTurn || w.turns.front().at < 450); CHECK(std::any_of(w.turns.begin(), w.turns.end(), [](auto const& m) { return m.turn == Turn::UTurn; })); ++turned; } }
     double la, lo; unproject(pa, la, lo); Navigator away(g); for (int k = 0; k < 6; ++k) st = away.update({la + .02, lo + .02 * k, 14, -1, 5, double(k)}); CHECK(st.offRoute);
   }
   for (char const* q : {"a", "bahnhof", "strasse 5", "sanct galen", "\xff\xfe", "   ", "1 2 3 4 5 6 7 8 9 10"}) s.find(q, {r.nodes[0].x, r.nodes[0].y}, 8);

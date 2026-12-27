@@ -51,5 +51,7 @@ private:
   void unpack(Half from, Half to, int level, std::vector<Half>& out);
   Roads const& m_r; RouteOptions m_o; std::shared_ptr<Weights> m_weights; std::vector<uint8_t> m_avoid; Side m_f, m_b, m_u; size_t m_touched = 0;
 };
+// A route that begins against the driving direction: adds the way to a place for turning round.
+void turnFirst(Roads const& r, Router const& q, RouteResult& res, double heading);
 double edgeSpeed(RoadAttr const& a, int dir, uint8_t curve);  // expected km/h
 }  // namespace viaro

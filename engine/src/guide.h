@@ -46,7 +46,7 @@ public:
 private:
   State make(double time); struct Hit { double at, d, heading; };
   Hit nearest(Pt p, double from, double to, double bearing) const;
-  Guide const& m_g; double m_at = 0, m_speed = 0, m_time = -1, m_fixTime = -1, m_since = 0; Pt m_last{}; int m_off = 0; bool m_started = false, m_est = false; std::vector<int> m_said; double m_blind = 0, m_pace = 1; int m_next = 0;
+  Guide const& m_g; double m_at = 0, m_speed = 0, m_time = -1, m_fixTime = -1, m_since = 0; Pt m_last{}; int m_off = 0; bool m_started = false, m_est = false; std::vector<int> m_said; double m_blind = 0, m_pace = 1, m_exit = -1, m_bearing = -1; int m_next = 0;
   double expected(double at) const;
 };
 }  // namespace viaro
