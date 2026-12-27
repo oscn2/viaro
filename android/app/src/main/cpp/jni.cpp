@@ -68,6 +68,9 @@ JNIEXPORT jbyteArray JNICALL Java_app_viaro_Engine_tile(JNIEnv* e, jobject, jlon
     t = joinLines(mergeTiles(all), z >= 14 ? 0 : 4); gTiles.put(ids, key, t); return bytes(e, t);
   });
 }
+JNIEXPORT jintArray JNICALL Java_app_viaro_Engine_tilesAt(JNIEnv* e, jobject, jlong h, jint z) {
+  return guarded<jintArray>(e, nullptr, [&]() -> jintArray { auto p = get(h); if (!p) return nullptr; auto v = p->pack.tilesAt(z); std::vector<jint> o; for (auto q : v) { o.push_back(jint(q.first)); o.push_back(jint(q.second)); } auto a = e->NewIntArray(jsize(o.size())); if (a) e->SetIntArrayRegion(a, 0, jsize(o.size()), o.data()); return a; });
+}
 JNIEXPORT jboolean JNICALL Java_app_viaro_Engine_covers(JNIEnv*, jobject, jlong h, jdouble la, jdouble lo) { auto p = get(h); return p && p->covers(la, lo); }
 JNIEXPORT void JNICALL Java_app_viaro_Engine_verify(JNIEnv* e, jobject, jlong h) { guarded<int>(e, 0, [&] { if (auto p = get(h)) p->pack.verify(); return 0; }); }
 JNIEXPORT void JNICALL Java_app_viaro_Engine_warm(JNIEnv* e, jobject, jlongArray hs) { guarded<int>(e, 0, [&] { atlas(e, hs); return 0; }); }

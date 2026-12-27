@@ -70,6 +70,10 @@ bool Pack::has(int z, uint32_t x, uint32_t y) const {
   while (lo < hi) { size_t m = (lo + hi) / 2; if (entry(m).key < key) lo = m + 1; else hi = m; }
   return lo < m_count && entry(lo).key == key;
 }
+std::vector<std::pair<uint32_t, uint32_t>> Pack::tilesAt(int z) const {
+  size_t lo = 0, hi = m_count; while (lo < hi) { size_t m = (lo + hi) / 2; if (entry(m).key < tileKey(z, 0, 0)) lo = m + 1; else hi = m; }
+  std::vector<std::pair<uint32_t, uint32_t>> v; for (; lo < m_count; ++lo) { uint64_t const k = entry(lo).key; if (int(k >> 56) != z) break; v.push_back({uint32_t(k >> 28 & 0xfffffff), uint32_t(k & 0xfffffff)}); } return v;
+}
 bool Pack::tile(int z, uint32_t x, uint32_t y, std::string& out) const {
   uint64_t const key = tileKey(z, x, y); size_t lo = 0, hi = m_count;
   while (lo < hi) { size_t m = (lo + hi) / 2; if (entry(m).key < key) lo = m + 1; else hi = m; }

@@ -4,7 +4,7 @@ Android navigation for drivers. Offline, no account, no server: the phone downlo
 prepares map, search and routing itself.
 
 **Status: in active development.** This is a complete rewrite. Any region of the world can be loaded; most tested in Switzerland. Working: map, search, routing, spoken navigation with
-lanes and signs, places on the way, own places, Swiss traffic messages (with your own free key), warnings about fixed speed cameras (switch, off at first). A simple world map is built in. Routes run through all loaded regions, also across borders. If maps are missing for a route, the app offers exactly those.
+lanes and signs, places on the way, own places, traffic messages without a key (Switzerland: roadworks and closures, Germany: motorways, France, Spain, the Netherlands, Flanders; sudden jams in Switzerland with your own free key), mountains by light and shadow, a log of driven trips on the phone (switch, off at first), warnings about fixed speed cameras (switch, off at first). A simple world map is built in. Routes run through all loaded regions, also across borders. If maps are missing for a route, the app offers exactly those.
 Only there, and only when you ask for it, it uses public OpenStreetMap services: nominatim.openstreetmap.org for the search outside your maps, routing.openstreetmap.de (or router.project-osrm.org) to learn which maps lie on the way.
 
 Install: [latest release](https://github.com/oscn2/viaro/releases/latest) (64-bit ARM phones, Android 8 or newer), or
@@ -26,6 +26,7 @@ Plan and design: [docs/CONCEPT.md](docs/CONCEPT.md) and
 
 Map data © OpenStreetMap contributors (ODbL), extracts by Geofabrik. World map: Natural Earth (public domain). Map drawing: MapLibre Native (BSD-2-Clause).
 Fonts: Noto Sans (OFL).
-Traffic: Data source: Federal Roads Office (FEDRO) Traffic Data Platform (TDP), via opentransportdata.swiss. The key and the messages stay on the phone.
+Traffic: Data source: Federal Roads Office (FEDRO) Traffic Data Platform (TDP), via opentransportdata.swiss. The key and the messages stay on the phone. Without a key: truckinfo.ch (FEDRO), Autobahn GmbH, Bison Futé, DGT, NDW, Verkeerscentrum.
+Heights: © [Mapterhorn](https://mapterhorn.com/attribution) and its sources, among them swisstopo and Copernicus GLO-30.
 Voices are generated, not recorded: German with Chatterbox (MIT) from the Thorsten-Voice reference (CC0), English and Spanish with Kokoro (Apache-2.0)
 and Chatterbox. Symbols: Material Icons (Apache-2.0). Licence of this code: Apache-2.0. Written with the help of an AI coding assistant (Claude by Anthropic).

@@ -23,7 +23,6 @@ class Bookmarks(private val c: Context) {
     private var old: List<Bookmark>? = null  // set by load(), so it must stand before it
     private val _all = MutableStateFlow<List<Bookmark>>(load())
     val all: StateFlow<List<Bookmark>> = _all
-    init { old?.let { store(it) }; old = null }
 
     private fun load(): List<Bookmark> = try {
         val a = JSONArray(String(file.readFully())); List(a.length()) { val o = a.getJSONObject(it); Bookmark(Place.of(o), o.optString("list"), o.optBoolean("home")) }
@@ -32,7 +31,7 @@ class Bookmarks(private val c: Context) {
 
     @Synchronized private fun store(l: List<Bookmark>) {
         val a = JSONArray(); l.forEach { a.put(JSONObject().put("name", it.place.name).put("lat", it.place.lat).put("lon", it.place.lon).put("city", it.place.city).put("cls", it.place.cls).put("list", it.list).put("home", it.home)) }
-        val o = file.startWrite(); try { o.write(a.toString().toByteArray()); file.finishWrite(o); _all.value = l } catch (e: Exception) { file.failWrite(o); Log.e("viaro", "bookmarks", e) }
+        val o = file.startWrite(); try { o.write(a.toString().toByteArray()); file.finishWrite(o); _all.value = l; _topics.value = topicsNow() } catch (e: Exception) { file.failWrite(o); Log.e("viaro", "bookmarks", e) }
     }
     /** First start after the update from the previous Viaro: take its places over. */
     private fun fromOldApp(): List<Bookmark> {
@@ -41,12 +40,35 @@ class Bookmarks(private val c: Context) {
         val home = l.filter { plain(it.place.name) in HOME }.singleOrNull()
         return l.map { if (it === home) it.copy(home = true) else it }.also { if (it.isNotEmpty()) old = it }
     }
+    /** Topics the places are sorted into. [names]: the standard one, where new places go, comes first. */
+    data class Topics(val names: List<String>, val standard: String, val hidden: Set<String>)
+    private val prefs = c.getSharedPreferences("topics", Context.MODE_PRIVATE); private val mine get() = c.getString(R.string.my_places)
+    private val _topics = MutableStateFlow(topicsNow()); val topics: StateFlow<Topics> = _topics
+    /** Places without a topic belong to the standard one. */
+    fun topic(b: Bookmark) = b.list.ifEmpty { _topics.value.standard }
+    private fun set(k: String) = prefs.getStringSet(k, null).orEmpty().toSet()
+    private fun topicsNow(): Topics { val s = prefs.getString("standard", null) ?: mine; val n = (_all.value.map { it.list } + set("empty")).filter { it.isNotEmpty() && it != s }.distinct().sortedBy { it.lowercase() }; return Topics(listOf(s) + n, s, set("hidden")) }
+    fun addTopic(n: String) { prefs.edit().putStringSet("empty", set("empty") + n).apply(); _topics.value = topicsNow() }
+    fun removeTopic(n: String) { prefs.edit().putStringSet("empty", set("empty") - n).putStringSet("hidden", set("hidden") - n).apply(); _topics.value = topicsNow() }
+    fun hide(n: String, yes: Boolean) { prefs.edit().putStringSet("hidden", if (yes) set("hidden") + n else set("hidden") - n).apply(); _topics.value = topicsNow() }
+    /** New places go there from now on. */
+    fun standard(n: String) { val old = _topics.value.standard; prefs.edit().putStringSet("empty", set("empty") + old - n).putString("standard", n).apply(); store(_all.value.map { if (it.list.isEmpty()) it.copy(list = old) else it }) }
+    /** To a name that exists already: both become one. */
+    fun renameTopic(a: String, b: String) { if (a == b || b.isEmpty()) return; val s = _topics.value.standard
+        prefs.edit().putStringSet("empty", (set("empty") - a) + b).putStringSet("hidden", if (a in set("hidden") && b !in _topics.value.names) set("hidden") - a + b else set("hidden") - a).apply { if (a == s) putString("standard", b) }.apply()
+        store(_all.value.map { if (it.list == a || it.list.isEmpty() && a == s) it.copy(list = b) else it }) }
+    /** The topic they came from stays, even when empty now. */
+    fun move(l: Set<Place>, to: String) { val from = _all.value.filter { it.place in l }.map { topic(it) }; prefs.edit().putStringSet("empty", set("empty") + from + to).apply(); store(_all.value.map { if (it.place in l) it.copy(list = to) else it }) }
+    fun removeAll(l: Set<Place>) = store(_all.value.filter { it.place !in l })
+    /** What the map shows. Home always. */
+    fun visible(l: List<Bookmark>, t: Topics) = if (t.hidden.isEmpty()) l else l.filter { it.home || it.list.ifEmpty { t.standard } !in t.hidden }
+
+    init { old?.let { store(it) }; old = null }  // after everything store() uses
     fun find(p: Place) = _all.value.firstOrNull { it.place.near(p) < 15 }
-    fun add(p: Place, list: String) { if (find(p) == null) store(_all.value + Bookmark(p, list)) }
+    fun add(p: Place) { if (find(p) == null) store(_all.value + Bookmark(p, _topics.value.standard)) }
     fun remove(p: Place) = store(_all.value.filter { it.place.near(p) >= 15 })
     fun rename(p: Place, name: String) = store(_all.value.map { if (it.place.near(p) < 15) it.copy(place = it.place.copy(name = name)) else it })
     fun setHome(p: Place) = store(_all.value.filter { it.place.near(p) >= 15 }.map { it.copy(home = false) } + (find(p) ?: Bookmark(p, "")).copy(home = true))
-    fun removeList(name: String) = store(_all.value.filter { it.list != name })
     val home get() = _all.value.firstOrNull { it.home }
 
     /** Bookmarks whose name fits, home first. Same rules as the big search: any order, no accents, prefixes. */
@@ -91,7 +113,7 @@ class Bookmarks(private val c: Context) {
     fun export(uri: Uri) {
         fun e(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
         val b = StringBuilder("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<kml xmlns=\"http://www.opengis.net/kml/2.2\"><Document><name>Viaro</name>\n")
-        _all.value.groupBy { it.list }.forEach { (l, v) -> b.append("<Folder><name>${e(l)}</name>\n"); v.forEach { b.append("<Placemark><name>${e(it.place.name)}</name><Point><coordinates>${it.place.lon},${it.place.lat}</coordinates></Point></Placemark>\n") }; b.append("</Folder>\n") }
+        _all.value.groupBy { topic(it) }.forEach { (l, v) -> b.append("<Folder><name>${e(l)}</name>\n"); v.forEach { b.append("<Placemark><name>${e(it.place.name)}</name><Point><coordinates>${it.place.lon},${it.place.lat}</coordinates></Point></Placemark>\n") }; b.append("</Folder>\n") }
         (c.contentResolver.openOutputStream(uri, "wt") ?: throw java.io.IOException("cannot write the file")).use { it.write(b.append("</Document></kml>\n").toString().toByteArray()) }
     }
     companion object {

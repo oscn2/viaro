@@ -193,4 +193,30 @@
     <string name="tap_go_on">Antippen, um jetzt weiterzumachen</string>
     <string name="traffic_show">Verkehrsmeldungen anzeigen</string>
     <string name="traffic_open">Ohne Schlüssel: Deutschland (Autobahnen), Frankreich, Spanien, Niederlande, Belgien (Flandern) sowie Baustellen und Sperrungen in der Schweiz.</string>
+    <string name="map_look">Karte</string>
+    <string name="relief">Berge zeigen</string>
+    <string name="relief_text">Licht und Schatten zeigen die Form der Landschaft. Braucht etwa 5 % mehr Platz als die Karten allein.</string>
+    <string name="relief_loading">Berge werden geladen … %d %%</string>
+    <string name="height">%s m ü. M.</string>
+    <string name="trips">Meine Fahrten</string>
+    <string name="trips_open">Meine Fahrten zeigen</string>
+    <string name="trips_log">Fahrten aufzeichnen</string>
+    <string name="trips_text">Wo und wie lange Sie gefahren sind. Bleibt auf diesem Telefon.</string>
+    <string name="trips_sum">Fahrten: %1$d · %2$s · %3$s</string>
+    <string name="trip_way">Strecke</string>
+    <string name="trip_time">Dauer</string>
+    <string name="trip_standing">Stillstand</string>
+    <string name="trip_average">Schnitt</string>
+    <string name="trip_top">Höchst</string>
+    <string name="trip_save">Als GPX speichern</string>
+    <string name="places_manage">Meine Orte verwalten (%d)</string>
+    <string name="topic_new">Neues Thema</string>
+    <string name="topic_standard">neue Orte kommen hierhin</string>
+    <string name="topic_hidden">ausgeblendet</string>
+    <string name="topic_text">Ausgeschaltet: nicht auf der Karte, die Suche findet die Orte trotzdem.</string>
+    <string name="topic_make_standard">Neue Orte hier speichern</string>
+    <string name="topic_delete">Thema löschen</string>
+    <string name="move_to">Verschieben nach …</string>
+    <string name="pick_all">Alle</string>
+    <plurals name="places"><item quantity="one">%d Ort</item><item quantity="other">%d Orte</item></plurals>
 </resources>

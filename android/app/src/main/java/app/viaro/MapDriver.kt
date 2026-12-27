@@ -76,9 +76,10 @@ class MapDriver(private val c: Context, private val session: Session, private va
     fun styled(s: Style, night: Boolean) {
         style = s; dark = night
         s.addImage("puck", arrow(c, 34f)); s.addImage("pin", pin(c, 0xFFD32F2F.toInt())); s.addImage("mark", pin(c, 0xFFF57C00.toInt())); s.addImage("home", pin(c, 0xFF1565C0.toInt())); s.addImage("head", head(c))
-        for (id in listOf("route", "trouble", "passed", "turn", "turnhead", "pins", "marks", "puck")) s.addSource(GeoJsonSource(id))
+        for (id in listOf("trace", "route", "trouble", "passed", "turn", "turnhead", "pins", "marks", "puck")) s.addSource(GeoJsonSource(id))
         val below = "waterway_name"; val w = { extra: Float -> Expression.interpolate(Expression.exponential(1.4f), Expression.zoom(), Expression.stop(6, 3f + extra), Expression.stop(13, 6f + extra), Expression.stop(17, 14f + extra * 1.5f), Expression.stop(19, 26f + extra * 2)) }
         fun line(id: String, src: String, colour: String, extra: Float) = s.addLayerBelow(LineLayer(id, src).withProperties(lineColor(colour), lineWidth(w(extra)), lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND)), below)
+        line("trace_case", "trace", if (night) "#3A1E5C" else "#5B2A91", 2f); line("trace", "trace", if (night) "#B98AF0" else "#9355DB", 0f)
         line("route_case", "route", if (night) "#0B2E66" else "#1B4E9B", 3f); line("route", "route", if (night) "#5C9DFF" else "#3B82F6", 0f); line("passed", "passed", if (night) "#5A6270" else "#A9B2C0", 1f)
         s.addLayerBelow(LineLayer("trouble", "trouble").withProperties(lineColor(Expression.get("c")), lineWidth(w(-1f)), lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND)), below)
         s.addLayerBelow(LineLayer("turn_case", "turn").withProperties(lineColor("#23324A"), lineWidth(w(1f)), lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND)).apply { minZoom = 14f }, below)
@@ -88,7 +89,7 @@ class MapDriver(private val c: Context, private val session: Session, private va
         s.addLayer(SymbolLayer("marks", "marks").withProperties(iconImage(Expression.get("i")), iconAnchor(Property.ICON_ANCHOR_BOTTOM), iconAllowOverlap(true), textField(Expression.get("n")), textFont(arrayOf("Noto Sans Medium")), textSize(13f), textAnchor(Property.TEXT_ANCHOR_TOP), textOptional(true), textColor(if (night) "#FFB068" else "#8A4200"), textHaloColor(if (night) "#14171C" else "#FFFFFF"), textHaloWidth(1.5f)).apply { minZoom = 11f })
         s.addLayer(SymbolLayer("pins", "pins").withProperties(iconImage("pin"), iconAnchor(Property.ICON_ANCHOR_BOTTOM), iconAllowOverlap(true), iconIgnorePlacement(true), iconSize(1.25f)))
         s.addLayer(SymbolLayer("puck", "puck").withProperties(iconImage("puck"), iconRotate(Expression.get("b")), iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP), iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_MAP), iconAllowOverlap(true), iconIgnorePlacement(true)))
-        buildings(true); setCalm(calm); drawTrip(); drawPins(); drawMarks(); puckDrawn = 0; passedDrawn = -1e9; turnDrawn = -1; dirty = true
+        buildings(true); setCalm(calm); drawTrace(); drawTrip(); drawPins(); drawMarks(); puckDrawn = 0; passedDrawn = -1e9; turnDrawn = -1; dirty = true
     }
     private fun src(id: String): GeoJsonSource? = try { style?.takeIf { it.isFullyLoaded }?.getSourceAs(id) } catch (_: IllegalStateException) { null }
     private fun line(l: List<DoubleArray>) = LineString.fromLngLats(l.map { Point.fromLngLat(it[1], it[0]) })
@@ -96,14 +97,24 @@ class MapDriver(private val c: Context, private val session: Session, private va
 
     fun setTrip(t: Trip?) { if (t === trip) return; trip = t; state = null; at = -1.0; passedDrawn = -1e9; turnDrawn = -1; drawTrip() }
     private fun drawTrip() { val t = trip; src("passed")?.setGeoJson(nothing); src("turn")?.setGeoJson(nothing); src("turnhead")?.setGeoJson(nothing); if (t == null) src("route")?.setGeoJson(nothing) else src("route")?.setGeoJson(line(t.piece(0.0, t.metres))) }
+    private var trace: List<DoubleArray> = emptyList()
+    /** The line of a trip driven before. */
+    fun setTrace(l: List<DoubleArray>) { trace = l; drawTrace() }
+    private fun drawTrace() { if (trace.size < 2) src("trace")?.setGeoJson(nothing) else src("trace")?.setGeoJson(line(trace)) }
     private var troubles: List<Trouble> = emptyList()
     fun setTroubles(l: List<Trouble>) { troubles = l; drawTroubles() }
     private fun drawTroubles() { val t = trip; src("trouble")?.setGeoJson(if (t == null || troubles.isEmpty()) nothing else FeatureCollection.fromFeatures(troubles.map { x -> val mid = maxOf(x.to - x.from, 120.0); Feature.fromGeometry(line(t.piece(x.from, x.from + mid))).apply { addStringProperty("c", if (x.kind in listOf("jam", "closure", "accident")) "#C62828" else "#E08A00") } })) }
     /** While driving the map stays calm: no shops, restaurants and house numbers. */
     fun setCalm(yes: Boolean) { calm = yes; val s = style?.takeIf { it.isFullyLoaded } ?: return; for (id in listOf("poi_mid", "poi_minor", "housenumber")) s.getLayer(id)?.setProperties(visibility(if (yes) Property.NONE else Property.VISIBLE)) }
     private var calm = false
+    private var hilly = true
+    /** Light and shadow of the mountains cost a slow phone too much while driving. */
+    private fun hills(fresh: Boolean) { val yes = !(weak && following); if (yes == hilly && !fresh) return; val s = style?.takeIf { it.isFullyLoaded } ?: return; hilly = yes; if (relief) s.getLayer("relief")?.setProperties(visibility(if (yes) Property.VISIBLE else Property.NONE)) }
+    /** Whether there is relief to show at all. */
+    var relief = false
     /** Buildings in 3D take more than half the time a piece of the map needs, and from straight above nobody sees it: only while the map is tilted. */
     private fun buildings(fresh: Boolean) {
+        hills(fresh)
         val tilt = map?.cameraPosition?.tilt ?: return; val yes = tilt > (if (solid) 3.0 else 8.0) && !(weak && following); if (yes == solid && !fresh) return
         val s = style?.takeIf { it.isFullyLoaded } ?: return; solid = yes
         s.getLayer("building")?.setProperties(visibility(if (yes) Property.VISIBLE else Property.NONE)); s.getLayer("building_flat")?.maxZoom = if (yes) 15f else 25.5f

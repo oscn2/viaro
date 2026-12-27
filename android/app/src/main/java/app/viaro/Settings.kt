@@ -29,6 +29,10 @@ class Settings(private val c: Context) {
         override fun getValue(thisRef: Any?, property: KProperty<*>) = v
         override fun setValue(thisRef: Any?, property: KProperty<*>, value: String) { v = value; p.edit().putString(key, value).apply() }
     }
+    /** Driven trips are kept on the phone. Off until the user wants it. */
+    var logTrips by flag("logTrips", false)
+    /** Mountains shown by light and shadow. */
+    var relief by flag("relief", true)
     /** Traffic messages of the countries a route runs through. */
     var traffic by flag("traffic", true)
     /** The user's own key for opentransportdata.swiss; stays on the phone. */

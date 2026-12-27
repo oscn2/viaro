@@ -38,6 +38,7 @@ public:
   std::string_view section(std::string const& name) const;           // empty if missing
   size_t tileCount() const { return m_count; }
   TileEntry entry(size_t i) const;
+  std::vector<std::pair<uint32_t, uint32_t>> tilesAt(int z) const;  // column and row of all tiles of a zoom level
 private:
   MappedFile m_f; std::string_view m_dir; size_t m_count = 0; std::map<std::string, PackSection> m_s;
 };

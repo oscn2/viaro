@@ -31,6 +31,8 @@ add("world_road", "line", "road", {"line-color": cls("motorway", "@motorway", "@
 add("world_boundary", "line", "boundary", {"line-color": "@boundary", "line-width": zoom(2, ["match", ["get", "level"], 2, .8, .3], 8, ["match", ["get", "level"], 2, 2, .8])}, {"line-join": "round"}, source="world")
 add("landuse", "fill", "landuse", {"fill-color": cls("residential", "@residential", "commercial", "@commercial", "industrial", "@industrial", "park", "@park", "pitch", "@pitch", "school", "@school", "hospital", "@hospital", "parking", "@parking", "@residential")})
 add("landcover", "fill", "landcover", {"fill-color": cls("wood", "@wood", "grass", "@grass", "farm", "@farm", "ice", "@ice", "rock", "@rock", "sand", "@sand", "wetland", "@wetland", "scrub", "@scrub", "@grass"), "fill-antialias": False})
+L.append({"id": "relief", "type": "hillshade", "source": "relief", "minzoom": 6, "maxzoom": 18, "layout": {"visibility": "@relief_shown"}, "paint": {"hillshade-shadow-color": "@shade", "hillshade-highlight-color": "@light", "hillshade-accent-color": "@slope",
+    "hillshade-illumination-anchor": "map", "hillshade-illumination-direction": 315, "hillshade-exaggeration": ["interpolate", ["linear"], ["zoom"], 6, .18, 9, .27, 11, .38, 14, .3, 17, .12, 18, 0]}})
 add("water", "fill", "water", {"fill-color": "@water"})
 add("waterway", "line", "waterway", {"line-color": "@water", "line-width": zoom(8, ["match", ["get", "class"], "river", 0.6, 0.2], 14, ["match", ["get", "class"], "river", 4, "canal", 3, 1.2], 18, ["match", ["get", "class"], "river", 20, "canal", 12, 5])}, {"line-cap": "round"}, ["!", ["has", "tunnel"]])
 add("aeroway", "line", "aeroway", {"line-color": "@aeroway", "line-width": zoom(10, ["match", ["get", "class"], "runway", 1.5, 0.3], 15, ["match", ["get", "class"], "runway", 25, 6])}, filter=isin("runway", "taxiway"))
@@ -87,7 +89,7 @@ add("world_country", "symbol", "place", {"text-color": "@text_soft"} | halo, {"t
 
 style = {"version": 8, "name": "Viaro", "glyphs": "https://map.viaro.invalid/font/{fontstack}/{range}.pbf",
   "light": {"anchor": "map", "intensity": .25, "position": [1.3, 210, 35]},
-  "sources": {"world": {"type": "vector", "volatile": True, "tiles": ["https://map.viaro.invalid/world/@stamp/{z}/{x}/{y}"], "minzoom": 0, "maxzoom": 7, "attribution": "Natural Earth"}, "map": {"type": "vector", "volatile": True, "tiles": ["https://map.viaro.invalid/tile/@stamp/{z}/{x}/{y}"], "minzoom": 5, "maxzoom": 14, "attribution": "<a href=\"https://www.openstreetmap.org/copyright\">© OpenStreetMap contributors</a>"}}, "layers": L}
+  "sources": {"relief": {"type": "raster-dem", "encoding": "terrarium", "volatile": True, "tileSize": 512, "minzoom": 6, "maxzoom": 11, "tiles": ["https://map.viaro.invalid/relief/@relief/{z}/{x}/{y}"], "attribution": "<a href=\"https://mapterhorn.com/attribution\">© Mapterhorn</a>"}, "world": {"type": "vector", "volatile": True, "tiles": ["https://map.viaro.invalid/world/@stamp/{z}/{x}/{y}"], "minzoom": 0, "maxzoom": 7, "attribution": "Natural Earth"}, "map": {"type": "vector", "volatile": True, "tiles": ["https://map.viaro.invalid/tile/@stamp/{z}/{x}/{y}"], "minzoom": 5, "maxzoom": 14, "attribution": "<a href=\"https://www.openstreetmap.org/copyright\">© OpenStreetMap contributors</a>"}}, "layers": L}
 out = pathlib.Path(__file__).resolve().parent.parent / "android/app/src/main/assets/style.json"
 out.write_text(json.dumps(style, ensure_ascii=False, separators=(",", ":")))
 import re; print(sorted(set(re.findall(r"@[a-z_]+", out.read_text()))))

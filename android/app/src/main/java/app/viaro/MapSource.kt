@@ -14,7 +14,7 @@ import java.io.IOException
  * Answers MapLibre's requests from the engine and the app's assets. There is no server and no open port:
  * the interceptor replies before any network code runs, and other addresses are refused.
  */
-class MapSource(private val assets: AssetManager, private val regions: Regions) : Interceptor {
+class MapSource(private val assets: AssetManager, private val regions: Regions, private val relief: Relief) : Interceptor {
     private val binary = "application/x-protobuf".toMediaType()
 
     fun client(): OkHttpClient = OkHttpClient.Builder()
@@ -28,6 +28,7 @@ class MapSource(private val assets: AssetManager, private val regions: Regions) 
         val data: ByteArray? = when (p.firstOrNull()) {
             "tile" -> regions.all.value.let { l -> if (l.isEmpty()) null else Engine.tile(0, handles(l), p[2].toInt(), p[3].toInt(), p[4].toInt()) }
             "world" -> if (regions.world == 0L) null else Engine.tile(regions.world, handles(regions.all.value), p[2].toInt(), p[3].toInt(), p[4].toInt())
+            "relief" -> relief.tile(p[2].toInt(), p[3].toInt(), p[4].toInt())
             "font" -> font(p[1], p[2])
             else -> null
         }

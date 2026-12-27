@@ -87,7 +87,7 @@ class MainActivity : ComponentActivity() {
     @Composable private fun Screen() {
         val session = app.session
         val maps by app.regions.all.collectAsStateWithLifecycle(); val looked by app.regions.looked.collectAsStateWithLifecycle(); val mode by session.mode.collectAsStateWithLifecycle(); val nav by session.nav.collectAsStateWithLifecycle(); val fix by app.locator.fix.collectAsStateWithLifecycle()
-        val road by session.road.collectAsStateWithLifecycle(); val message by session.message.collectAsStateWithLifecycle(); val following by session.follow.collectAsStateWithLifecycle(); val busy by session.rerouting.collectAsStateWithLifecycle(); val marks by app.bookmarks.all.collectAsStateWithLifecycle()
+        val road by session.road.collectAsStateWithLifecycle(); val message by session.message.collectAsStateWithLifecycle(); val following by session.follow.collectAsStateWithLifecycle(); val busy by session.rerouting.collectAsStateWithLifecycle(); val saved by app.bookmarks.all.collectAsStateWithLifecycle(); val topics by app.bookmarks.topics.collectAsStateWithLifecycle(); val marks = remember(saved, topics) { app.bookmarks.visible(saved, topics) }
         var status by remember { mutableStateOf<ImportStatus?>(null) }
         var checked by remember { mutableStateOf(false) }; var interrupted by remember { mutableStateOf(false) }
         var drawn by remember { mutableStateOf(false) }; var shown by remember { mutableStateOf(maps) }
@@ -118,6 +118,12 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(nav, trip) { if (mode is Mode.Driving) driver.setState(nav) }
         val news by imported.collectAsStateWithLifecycle(); LaunchedEffect(news, drawn) { if (drawn && news.isNotEmpty()) { centred = true; driver.showAll(news); imported.value = emptyList() } }
         LaunchedEffect(marks) { driver.setMarks(marks) }
+        val relief by app.relief.version.collectAsStateWithLifecycle(); var hills by remember { mutableIntStateOf(relief) }
+        LaunchedEffect(relief) { while (session.driving && hills != relief) delay(2000); hills = relief }  // not in the middle of a trip
+        SideEffect { driver.relief = hills > 0 && !app.health.safeMode }
+        var trace by remember { mutableStateOf<Pair<Logged, List<Moment>>?>(null) }
+        LaunchedEffect(trace, drawn) { val l = trace?.second.orEmpty().map { doubleArrayOf(it.lat, it.lon) }; driver.setTrace(l); if (l.size > 1) { session.follow.value = false; delay(100); driver.showAll(l) } }
+        LaunchedEffect(mode) { if (mode !is Mode.Browse) trace = null }
         LaunchedEffect(mode) {
             driver.setPins(when (val m = mode) { is Mode.Show -> listOf(m.place); is Mode.Calculating -> m.targets; is Mode.Preview -> m.trip.targets; is Mode.Driving -> m.trip.targets; else -> emptyList() })
             (mode as? Mode.Show)?.place?.let { delay(60); driver.goTo(it.lat, it.lon, (driver.map?.cameraPosition?.zoom ?: 15.0).coerceIn(14.5, 17.5)) }
@@ -134,13 +140,13 @@ class MainActivity : ComponentActivity() {
         // Nobody touched anything for 15 s while driving: close menus and follow again.
         LaunchedEffect(driving) { while (true) { delay(1000); if ((driving || (app.locator.fix.value?.speed ?: 0.0) > 4 && mode is Mode.Browse) && android.os.SystemClock.elapsedRealtime() - driver.lastTouch > 15_000) { if (page == "along" || driving) page = ""; if (page.isEmpty()) session.follow.value = true } } }
         LaunchedEffect(message) { if (message != null) { delay(6000); session.message.value = null } }
-        BackHandler(page.isNotEmpty() || (mode !is Mode.Browse && !driving)) { if (page.isNotEmpty()) page = "" else session.browse() }
+        BackHandler(trace != null || page.isNotEmpty() || (mode !is Mode.Browse && !driving)) { if (page.isNotEmpty()) page = "" else if (trace != null) trace = null else session.browse() }
 
         var topH by remember { mutableIntStateOf(0) }; var bottomH by remember { mutableIntStateOf(0) }; val wide = LocalConfiguration.current.screenWidthDp > LocalConfiguration.current.screenHeightDp
         val den = LocalDensity.current; val side = with(den) { if (wide) 390.dp.toPx().toDouble() else 0.0 }
         SideEffect { driver.padding = if (wide) doubleArrayOf(if (topH + bottomH > 0) side else 0.0, 0.0, 0.0, 0.0) else doubleArrayOf(0.0, topH.toDouble(), 0.0, bottomH.toDouble()) }
         Box(Modifier.fillMaxSize().pointerInput(Unit) { awaitPointerEventScope { while (true) { val e = awaitPointerEvent(PointerEventPass.Initial); driver.touched(); if (e.type == PointerEventType.Press) session.stopCountdown(); if (locked()) unlock(); } } }) {
-            MapScreen(if (app.health.safeMode) 0L else if (!looked) null else shown.fold(1L) { a, m -> a * 31 + m.stamp }, driver, Modifier.fillMaxSize(), onTap = { p ->
+            MapScreen(if (app.health.safeMode) 0L else if (!looked) null else shown.fold(1L) { a, m -> a * 31 + m.stamp }, if (app.health.safeMode) 0 else hills, driver, Modifier.fillMaxSize(), onTap = { p ->
                 session.stopCountdown()
                 val m = session.mode.value; if (m is Mode.Browse || m is Mode.Show) scope.launch { val z = driver.map?.cameraPosition?.zoom ?: 15.0; val reach = 24 * 40_075_000 * Math.cos(Math.toRadians(p.latitude)) / 512 / Math.pow(2.0, z)
                     val mark = marks.firstOrNull { metresBetween(it.place.lat, it.place.lon, p.latitude, p.longitude) < reach * 1.6 }?.place
@@ -177,13 +183,15 @@ class MainActivity : ComponentActivity() {
                     is Mode.Preview -> PreviewPanel(app, m, Modifier.fillMaxWidth())
                     is Mode.Calculating -> Panel { Text(stringResource(R.string.calculating)); LinearProgressIndicator(Modifier.fillMaxWidth()) }
                     is Mode.Show -> PlacePanel(app, m.place, Modifier.fillMaxWidth())
-                    Mode.Browse -> if (checked && looked && (maps.none { it.routable } || status?.running == true || interrupted || status?.phase == ImportStatus.Phase.FAILED)) DataPanel(status, maps.any { it.routable }, maps.isNotEmpty()) { page = "maps" }
+                    Mode.Browse -> if (trace != null) trace?.let { (x, l) -> LoggedPanel(app, x, l, Modifier.fillMaxWidth()) { trace = null } } else if (checked && looked && (maps.none { it.routable } || status?.running == true || interrupted || status?.phase == ImportStatus.Phase.FAILED)) DataPanel(status, maps.any { it.routable }, maps.isNotEmpty()) { page = "maps" }
                 }
             }
             val missing by session.missing.collectAsStateWithLifecycle(); missing?.let { w -> AskWay(app, w, { session.missing.value = null }) { session.missing.value = null; download(it) } }
             wish?.let { w -> AskHere(app, w, { wish = null }) { wish = null; download(it) } }
-            if (page == "search") SearchScreen(app, { driver.map?.cameraPosition?.target?.let { it.latitude to it.longitude } ?: (46.9 to 8.2) }, { page = "" }) { p -> page = ""; app.settings.visited(p); session.show(p) }
-            if (page == "settings") SettingsScreen(app, status, { page = "" }) { page = "maps" }
+            if (page == "search") SearchScreen(app, { driver.map?.cameraPosition?.target?.let { it.latitude to it.longitude } ?: (46.9 to 8.2) }, { page = "" }, { page = "places" }) { p -> page = ""; app.settings.visited(p); session.show(p) }
+            if (page == "settings") SettingsScreen(app, status, { page = "" }, { page = "trips" }, { page = "places" }) { page = "maps" }
+            if (page == "trips") TripsScreen(app, { page = "settings" }) { x -> scope.launch { val l = withContext(Dispatchers.IO) { app.trips.moments(x) }; session.browse(); trace = x to l; page = "" } }
+            if (page == "places") PlacesScreen(app, { page = "" }) { p -> page = ""; app.settings.visited(p); session.show(p) }
             if (page == "maps") MapsScreen(app, status, { page = "settings" }) { download(it) }
         }
     }

@@ -15,6 +15,8 @@ class ViaroApp : Application() {
     val locator by lazy { Locator(this) }
     val voice by lazy { Voice(this, settings) }
     val traffic by lazy { Traffic(this, settings, regions) }
+    lateinit var relief: Relief; private set
+    val trips by lazy { TripLog(this, settings) }
     val session by lazy { Session(this) }
 
     override fun onCreate() {
@@ -22,12 +24,13 @@ class ViaroApp : Application() {
         health = Health(this); health.install()
         regions = Regions(this)
         if (getProcessNameCompat().endsWith(":import")) return  // the import process needs no map
+        relief = Relief(this, settings, regions); if (!health.safeMode) relief.run()
         // MapLibre's own store of map pieces: ours are on the phone already, and when it is full it holds everything up.
         for (x in listOf("", "-journal", "-wal", "-shm")) java.io.File(filesDir, "mbgl-offline.db$x").delete()
         if (health.safeMode) MapLibre.getInstance(this, null, WellKnownTileServer.MapLibre, RenderingEngine.Type.OPENGL)
         else MapLibre.getInstance(this, null, WellKnownTileServer.MapLibre)
         MapLibre.setConnected(true)  // tiles are local: never wait for a network
-        val source = MapSource(assets, regions); HttpRequestUtil.setOkHttpClient(source.client()); HttpRequestUtil.setLogEnabled(false); thread(name = "fonts") { source.warm() }
+        val source = MapSource(assets, regions, relief); HttpRequestUtil.setOkHttpClient(source.client()); HttpRequestUtil.setLogEnabled(false); thread(name = "fonts") { source.warm() }
         thread(name = "startup") { if (!health.safeMode) regions.refresh(); health.collectSystemReports() }
     }
 

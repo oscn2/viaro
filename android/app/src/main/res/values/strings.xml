@@ -196,4 +196,30 @@
     <string name="tap_go_on">Tap to go on now</string>
     <string name="traffic_show">Show traffic messages</string>
     <string name="traffic_open">Without a key: Germany (motorways), France, Spain, the Netherlands, Belgium (Flanders), and roadworks and closures in Switzerland.</string>
+    <string name="map_look">Map</string>
+    <string name="relief">Show mountains</string>
+    <string name="relief_text">Light and shadow show the shape of the land. Takes about 5 % more space than the maps alone.</string>
+    <string name="relief_loading">Loading the mountains … %d %%</string>
+    <string name="height">%s m above sea level</string>
+    <string name="trips">My trips</string>
+    <string name="trips_open">Show my trips</string>
+    <string name="trips_log">Record trips</string>
+    <string name="trips_text">Where you drove and how long. Stays on this phone.</string>
+    <string name="trips_sum">Trips: %1$d · %2$s · %3$s</string>
+    <string name="trip_way">Distance</string>
+    <string name="trip_time">Duration</string>
+    <string name="trip_standing">Standing</string>
+    <string name="trip_average">Average</string>
+    <string name="trip_top">Top</string>
+    <string name="trip_save">Save as GPX</string>
+    <string name="places_manage">Manage my places (%d)</string>
+    <string name="topic_new">New topic</string>
+    <string name="topic_standard">new places go here</string>
+    <string name="topic_hidden">hidden</string>
+    <string name="topic_text">Switched off: not on the map, but the search still finds these places.</string>
+    <string name="topic_make_standard">Save new places here</string>
+    <string name="topic_delete">Delete topic</string>
+    <string name="move_to">Move to …</string>
+    <string name="pick_all">All</string>
+    <plurals name="places"><item quantity="one">%d place</item><item quantity="other">%d places</item></plurals>
 </resources>

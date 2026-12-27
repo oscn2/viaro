@@ -42,7 +42,7 @@ private class CameraMemory(c: Context) {
 }
 
 @Composable
-fun MapScreen(stamp: Long?, driver: MapDriver, modifier: Modifier = Modifier, onTap: (LatLng) -> Unit, onHold: (LatLng) -> Unit, onDrawn: () -> Unit) {
+fun MapScreen(stamp: Long?, relief: Int, driver: MapDriver, modifier: Modifier = Modifier, onTap: (LatLng) -> Unit, onHold: (LatLng) -> Unit, onDrawn: () -> Unit) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val dark = isSystemInDarkTheme()
@@ -50,7 +50,7 @@ fun MapScreen(stamp: Long?, driver: MapDriver, modifier: Modifier = Modifier, on
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     val view = remember {
         MapView(context, MapLibreMapOptions.createFromAttributes(context).camera(memory.load()).logoEnabled(false).maxPitchPreference(60.0)).apply {
-            onCreate(null as Bundle?)
+            onCreate(null as Bundle?); if (android.os.Build.VERSION.SDK_INT >= 26) defaultFocusHighlightEnabled = false  // a grey veil over the map after a key is pressed
             // Says in the log when the map took long to fill.
             addOnDidBecomeIdleListener { val since = MapSource.asked; if (since > 0) { MapSource.asked = 0; Log.i("viaro", "map complete after ${android.os.SystemClock.elapsedRealtime() - since} ms") } }
             getMapAsync { m -> map = m; driver.attach(m, this); m.addOnMapClickListener { onTap(it); true }; m.addOnMapLongClickListener { onHold(it); true } }
@@ -77,11 +77,11 @@ fun MapScreen(stamp: Long?, driver: MapDriver, modifier: Modifier = Modifier, on
     }
     val top = WindowInsets.safeDrawing.getTop(LocalDensity.current); val right = WindowInsets.safeDrawing.getRight(LocalDensity.current, LocalLayoutDirection.current)
     LaunchedEffect(map, top, right) { map?.uiSettings?.setCompassMargins(0, top + 260, right + 24, 0) }
-    LaunchedEffect(map, stamp, dark) {
+    LaunchedEffect(map, stamp, relief, dark) {
         val m = map ?: return@LaunchedEffect; if (stamp == null) return@LaunchedEffect  // not looked yet which maps there are
         try {
             val icons = withContext(Dispatchers.Default) { PoiIcons.all(context, dark).map { android.util.Pair(it.key, it.value) }.toTypedArray() }
-            val style = Style.Builder().fromJson(MapStyle.json(context, dark, stamp))
+            val style = Style.Builder().fromJson(MapStyle.json(context, dark, stamp, relief))
                 .withImage("dot", MapStyle.symbol(context, false), true).withImage("triangle", MapStyle.symbol(context, true), true).withBitmapImages(*icons)
             m.setStyle(style) { driver.styled(it, dark); onDrawn() }
         }

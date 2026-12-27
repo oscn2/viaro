@@ -127,14 +127,14 @@ class Session(private val app: ViaroApp) {
         val old = work; begin(m.trip); old?.cancel()
     }
     private fun begin(t: Trip) {
-        _nav.value = null; rerouting.value = false; follow.value = true; _mode.value = Mode.Driving(t); remember(t.targets); scope.launch { look(true) }; lastFix = SystemClock.elapsedRealtimeNanos() / 1e9
+        _nav.value = null; rerouting.value = false; follow.value = true; _mode.value = Mode.Driving(t); remember(t.targets); app.trips.begin(t.targets.last().name); scope.launch { look(true) }; lastFix = SystemClock.elapsedRealtimeNanos() / 1e9
         app.locator.need("trip", true); NavService.start(app)
         clock?.cancel(); clock = scope.launch { while (isActive) { delay(500); val now = SystemClock.elapsedRealtimeNanos() / 1e9; if (now - lastFix > 2.2) step { Engine.tripTick(it.handle, now) } } }
         app.locator.fix.value?.let { onFix(it) }
     }
     fun end() {
         val m = _mode.value as? Mode.Driving ?: return
-        clock?.cancel(); work?.cancel(); _mode.value = Mode.Browse; _nav.value = null; rerouting.value = false; remember(emptyList())
+        app.trips.end(); clock?.cancel(); work?.cancel(); _mode.value = Mode.Browse; _nav.value = null; rerouting.value = false; remember(emptyList())
         app.locator.need("trip", false); NavService.stop(app); val t = m.trip; scope.launch(engine) { t.close() }
     }
     private fun remember(l: List<Place>) { prefs.edit().putString("targets", Place.json(l)).putLong("at", System.currentTimeMillis()).apply() }
@@ -161,7 +161,7 @@ class Session(private val app: ViaroApp) {
         scope.launch {
             val s = withContext(engine) { try { NavState.of(call(t)) } catch (e: Exception) { Log.w("viaro", "trip: ${e.message}"); null } } ?: return@launch
             if ((_mode.value as? Mode.Driving)?.trip !== t) return@launch  // replaced meanwhile
-            _nav.value = s; _road.value = Road(s.name, s.ref, s.limit)
+            _nav.value = s; _road.value = Road(s.name, s.ref, s.limit); app.trips.at(s, app.locator.fix.value?.speed ?: 0.0)
             if (!rerouting.value) { s.say.forEach { app.voice.turn(t, it) }; if (s.say.isEmpty() && (s.next < 0 || s.toNext > 700 || s.toNext < 0)) warn(s.at) }
             cameras(t, s)
             if (!s.estimated) speed(app.locator.fix.value?.speed ?: 0.0, s.limit)
@@ -181,7 +181,7 @@ class Session(private val app: ViaroApp) {
             val t = calculate(f, targets); rerouting.value = false
             val old = (_mode.value as? Mode.Driving)?.trip; if (old == null) { t?.close(); return@launch }
             if (t == null) { if (wanted) message.value = why; return@launch }
-            app.traffic.way(t); _mode.value = Mode.Driving(t); _nav.value = null; _troubles.value = emptyList(); scope.launch { look(false) }; remember(targets); withContext(engine) { old.close() }
+            app.traffic.way(t); _mode.value = Mode.Driving(t); _nav.value = null; _troubles.value = emptyList(); scope.launch { look(false) }; remember(targets); if (targets.last() != old.targets.last()) app.trips.call(targets.last().name); withContext(engine) { old.close() }
             app.locator.fix.value?.let { onFix(it) }
         }
     }

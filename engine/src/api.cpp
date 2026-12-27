@@ -58,7 +58,7 @@ Trip::Trip(std::shared_ptr<Atlas const> all_, std::vector<double> const& p, doub
       for (auto const& x : here) {
         auto const& in = traffic->list[x.incident]; int const lost = lostSeconds(in, x.to - x.from); if (!met.try_emplace(in.id, &in).second || !lost) continue;
         fresh = true; double at = 0; double const len = std::max(x.to - x.from, 1.0);
-        for (auto const& q : all.parts) { Roads const& r = *roads[q.layer]; double const m = r.length(q.half) * (q.to - q.from), mid = at + m / 2, a = at; at += m; if ((mid < x.from - 1 || mid > x.to + 1) && (a > x.from || at < x.to)) continue; if (r.attr(q.half).cls == Ferry) continue;
+        for (auto const& q : all.parts) { Roads const& r = *roads[q.layer]; double const m = r.length(q.half) * (q.to - q.from), mid = at + m / 2, a = at; at += m; if (in.lines.empty() ? mid < x.from - 1 || mid > x.to + 1 : std::min(at, x.to) - std::max(a, x.from) < std::min({m * .5, 150.0, (x.to - x.from) * .5})) continue;  // coordinates are exact, and a piece of motorway can be long if (r.attr(q.half).cls == Ferry) continue;
           uint32_t const c = uint32_t(std::min(in.kind == Trouble::Closure ? 1800.0 : lost * m / len, 7200.0) * 100); cost[{q.layer, q.half}] += c; net.alike(q.layer, q.half, [&](uint32_t k, Half g) { cost[{k, g}] += c; }); }
       }
       if (fresh && round < 6) { for (auto& e : extra) e.clear(); for (auto const& [k, c] : cost) extra[k.first].push_back({k.second, c}); continue; }

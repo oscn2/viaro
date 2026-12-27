@@ -33,6 +33,8 @@ object Engine {
     external fun trafficClear()
     /** Messages with coordinates. [form] 0: our own lines (see parseLines in traffic.h), 1: DATEX II, 2: the same with Belgian coordinates. Replaces all of [source]. */
     @Throws(java.io.IOException::class) external fun trafficPlaced(source: String, data: ByteArray, form: Int): Int
+    /** Column, row, column, row, ... of the pieces of the map a region has at this zoom level. */
+    @Throws(java.io.IOException::class) external fun tilesAt(region: Long, zoom: Int): IntArray?
     external fun trafficDrop(source: String)
     @Throws(IOException::class) external fun tripTroubles(trip: Long, at: Double): ByteArray?
     @Throws(IOException::class) external fun tripJson(trip: Long): ByteArray?

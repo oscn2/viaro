@@ -157,7 +157,7 @@ std::vector<ParsedSituation> parseSituations(SV xml) {
 
 namespace {
 double toDouble(SV s) { double v = 0; if (!s.empty() && s[0] == '+') s.remove_prefix(1); std::from_chars(s.data(), s.data() + s.size(), v); return std::isfinite(v) ? v : 0; }
-bool placeOk(double la, double lo) { return std::abs(la) <= 85 && std::abs(lo) <= 180 && (la != 0 || lo != 0); }
+bool placeOk(double la, double lo) { return std::isfinite(la) && std::isfinite(lo) && std::abs(la) <= 85 && std::abs(lo) <= 180 && (la != 0 || lo != 0); }
 // Belgian Lambert 72 to WGS 84: conic projection on the ellipsoid of 1924, then a shift between the two ellipsoids. Good to a few metres.
 std::pair<double, double> fromLambert72(double x, double y) {
   double const n = .7716421928, f = 1.81329763, a = 6378388, e = .08199188998, x0 = 150000.01256, y0 = 5400088.4378, lon0 = 4.367486666666666 / 57.29577951308232;
@@ -292,7 +292,7 @@ void placed(TrafficNow const& t, Guide const& g, std::vector<OnRoute>& out) {
   for (uint32_t i = 1; i < g.pts.size(); ++i) { double const dx = double(g.pts[i].x) - g.pts[i - 1].x, dy = double(g.pts[i].y) - g.pts[i - 1].y; int const n = 1 + int(std::hypot(dx, dy) / cell * 2); uint64_t last = 0;
     for (int k = 0; k <= n; ++k) { uint64_t const c = key(int32_t(g.pts[i - 1].x + dx * k / n) / cell, int32_t(g.pts[i - 1].y + dy * k / n) / cell); if (k && c == last) continue; last = c; grid[c].push_back(i); } }
   auto find = [&](std::pair<double, double> const& q, double reach, int heading) {
-    Pt const p = project(q.first, q.second); double best = reach * reach / (metresPerUnit(p.y) * metresPerUnit(p.y)), at = -1;
+    if (!placeOk(q.first, q.second)) return -1.0; Pt const p = project(q.first, q.second); double best = reach * reach / (metresPerUnit(p.y) * metresPerUnit(p.y)), at = -1;
     for (int dx = -1; dx <= 1; ++dx) for (int dy = -1; dy <= 1; ++dy) if (auto c = grid.find(key(p.x / cell + dx, p.y / cell + dy)); c != grid.end()) for (uint32_t i : c->second) {
       double const ax = g.pts[i - 1].x, ay = g.pts[i - 1].y, vx = g.pts[i].x - ax, vy = g.pts[i].y - ay, l = vx * vx + vy * vy, u = l > 0 ? std::clamp(((p.x - ax) * vx + (p.y - ay) * vy) / l, 0.0, 1.0) : 0, ex = p.x - ax - u * vx, ey = p.y - ay - u * vy, d = ex * ex + ey * ey;
       if (d >= best || (heading >= 0 && l > 0 && std::abs(std::remainder(std::atan2(vx, -vy) * 57.29578 - heading, 360)) > 100)) continue;
@@ -301,14 +301,16 @@ void placed(TrafficNow const& t, Guide const& g, std::vector<OnRoute>& out) {
   };
   auto digits = [](SV v) { while (!v.empty() && (v[0] < '0' || v[0] > '9')) v.remove_prefix(1); return v; };
   auto sameRoad = [&](Incident const& i, double at) {  // another road close by does not count
-    if (digits(i.road).empty()) return true; auto const& s = g.stretch(at); if (s.ref.empty()) return s.cls > TrunkLink ? i.road[0] != 'A' || i.lines[0].size() > 2 : true;
+    if (digits(i.road).empty()) return true; auto const& s = g.stretch(at); if (s.ref.empty()) return s.cls > TrunkLink ? i.road[0] != 'A' : true;
     for (SV z = s.ref; !z.empty();) { size_t const c = z.find(';'); if (digits(z.substr(0, c)) == digits(i.road)) return true; z = c == SV::npos ? SV{} : z.substr(c + 1); } return false;
   };
   for (uint32_t n = 0; n < t.list.size(); ++n) {
     auto const& in = t.list[n]; double lo = 1e18, hi = -1;
     for (auto const& l : in.lines) {
+      if (l.empty()) continue;
       if (l.size() == 1) { double const at = find(l[0], in.reach, in.heading); if (at >= 0 && sameRoad(in, at)) { lo = std::min(lo, at); hi = std::max(hi, at); } continue; }
       double all = 0; std::vector<double> len{0}; for (size_t i = 1; i < l.size(); ++i) { all += std::hypot((l[i].first - l[i - 1].first) * 111200, (l[i].second - l[i - 1].second) * 111200 * std::cos(l[i].first / 57.29578)); len.push_back(all); }
+      if (!std::isfinite(all)) continue;
       if (l.size() == 2 && all > 150) {  // only the ends are known
         double const a = find(l[0], in.reach, -1), e = find(l[1], in.reach, -1); if (a < 0 || e < 0) continue; double const x = std::min(a, e), y = std::max(a, e); if ((e < a && !in.both) || y - x > all * 1.7 + 500 || !sameRoad(in, (x + y) / 2)) continue;
         lo = std::min(lo, x); hi = std::max(hi, y); continue; }
