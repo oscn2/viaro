@@ -27,7 +27,7 @@ class ViaroApp : Application() {
         if (health.safeMode) MapLibre.getInstance(this, null, WellKnownTileServer.MapLibre, RenderingEngine.Type.OPENGL)
         else MapLibre.getInstance(this, null, WellKnownTileServer.MapLibre)
         MapLibre.setConnected(true)  // tiles are local: never wait for a network
-        HttpRequestUtil.setOkHttpClient(MapSource(assets, regions).client())
+        val source = MapSource(assets, regions); HttpRequestUtil.setOkHttpClient(source.client()); thread(name = "fonts") { source.warm() }
         thread(name = "startup") { health.collectSystemReports(); if (!health.safeMode) regions.refresh() }
     }
 

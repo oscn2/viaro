@@ -3,6 +3,8 @@
 #include "api.h"
 #include "importer.h"
 #include "tiles.h"
+#include <list>
+#include <unordered_map>
 #include <algorithm>
 #include <cmath>
 #include <ctime>
@@ -34,6 +36,20 @@ std::shared_ptr<Atlas const> atlas(JNIEnv* e, jlongArray hs) {
   std::vector<std::shared_ptr<Region const>> rs; for (jlong h : ids) if (auto p = get(h)) rs.push_back(std::move(p));
   gAtlas.reset(); gAtlas = std::make_shared<Atlas const>(std::move(rs)); gJoined = ids; return gAtlas;
 }
+// Finished tiles of the last places and zoom levels: the map view asks for the same one again at each zoom level above 14 and when coming back.
+class TileMemory {
+public:
+  bool get(std::vector<jlong> const& of, uint64_t key, std::string& out) { std::lock_guard l(m_m); if (of != m_of) return false; auto i = m_at.find(key); if (i == m_at.end()) return false; m_l.splice(m_l.begin(), m_l, i->second); out = i->second->second; return true; }
+  void put(std::vector<jlong> const& of, uint64_t key, std::string const& t) {
+    std::lock_guard l(m_m); if (of != m_of) { m_l.clear(); m_at.clear(); m_size = 0; m_of = of; }
+    if (m_at.count(key)) return;
+    m_l.emplace_front(key, t); m_at[key] = m_l.begin(); m_size += t.size();
+    while (m_size > kMost) { m_size -= m_l.back().second.size(); m_at.erase(m_l.back().first); m_l.pop_back(); }
+  }
+private:
+  static constexpr size_t kMost = 24u << 20;
+  std::mutex m_m; std::vector<jlong> m_of; std::list<std::pair<uint64_t, std::string>> m_l; std::unordered_map<uint64_t, std::list<std::pair<uint64_t, std::string>>::iterator> m_at; size_t m_size = 0;
+} gTiles;
 }  // namespace
 extern "C" {
 JNIEXPORT jlong JNICALL Java_app_viaro_Engine_open(JNIEnv* e, jobject, jstring path) {
@@ -47,8 +63,9 @@ JNIEXPORT jbyteArray JNICALL Java_app_viaro_Engine_tile(JNIEnv* e, jobject, jlon
     std::vector<jlong> ids(size_t(hs ? e->GetArrayLength(hs) : 0)); if (!ids.empty()) e->GetLongArrayRegion(hs, 0, jsize(ids.size()), ids.data());
     std::vector<std::shared_ptr<Region const>> rs; for (jlong h : ids) if (auto p = get(h)) rs.push_back(std::move(p)); std::string t;
     if (world) { auto w = get(world); if (!w || !w->pack.tile(z, uint32_t(x), uint32_t(y), t)) return nullptr; return bytes(e, z < 5 || rs.empty() ? t : withoutCovered(t, z, uint32_t(x), uint32_t(y), [&](Pt p) { return std::any_of(rs.begin(), rs.end(), [&](auto const& r) { return r->covers(p); }); })); }
+    auto const key = tileKey(z, uint32_t(x), uint32_t(y)); if (gTiles.get(ids, key, t)) return bytes(e, t);
     std::vector<std::string> all; for (auto const& r : rs) if (r->pack.tile(z, uint32_t(x), uint32_t(y), t)) all.push_back(std::move(t));
-    return bytes(e, mergeTiles(all));
+    t = joinLines(mergeTiles(all), z >= 14 ? 0 : 4); gTiles.put(ids, key, t); return bytes(e, t);
   });
 }
 JNIEXPORT jboolean JNICALL Java_app_viaro_Engine_covers(JNIEnv*, jobject, jlong h, jdouble la, jdouble lo) { auto p = get(h); return p && p->covers(la, lo); }

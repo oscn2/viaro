@@ -24,11 +24,11 @@ class MapSource(private val assets: AssetManager, private val regions: Regions) 
     override fun intercept(chain: Interceptor.Chain): Response {
         val url = chain.request().url
         if (url.host != HOST) throw IOException("offline map: ${url.host} refused")
-        val p = url.pathSegments
+        val p = url.pathSegments; if (asked == 0L) asked = android.os.SystemClock.elapsedRealtime()
         val data: ByteArray? = when (p.firstOrNull()) {
             "tile" -> regions.all.value.let { l -> if (l.isEmpty()) null else Engine.tile(0, handles(l), p[2].toInt(), p[3].toInt(), p[4].toInt()) }
             "world" -> if (regions.world == 0L) null else Engine.tile(regions.world, handles(regions.all.value), p[2].toInt(), p[3].toInt(), p[4].toInt())
-            "font" -> try { assets.open("fonts/${p[1]}/${p[2]}").use { it.readBytes() } } catch (_: IOException) { ByteArray(0) }
+            "font" -> font(p[1], p[2])
             else -> null
         }
         return Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
@@ -36,7 +36,16 @@ class MapSource(private val assets: AssetManager, private val regions: Regions) 
             .body((data ?: ByteArray(0)).toResponseBody(binary)).build()
     }
 
+    private val fonts = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()  // under 3 MB when all are used
+    private fun font(name: String, range: String) = fonts.getOrPut("$name/$range") { try { assets.open("fonts/$name/$range").use { it.readBytes() } } catch (_: IOException) { ByteArray(0) } }
+    /** The letters every map needs, read while the map view is still being made. */
+    fun warm() { for (n in listOf("Medium", "Regular", "Italic")) font("Noto Sans $n", "0-255.pbf") }
+
     private fun handles(l: List<Regions.Open>) = LongArray(l.size) { l[it].handle }
 
-    companion object { const val HOST = "map.viaro.invalid" }
+    companion object {
+        const val HOST = "map.viaro.invalid"
+        /** When the first piece of the map was asked for since it was last complete. */
+        @Volatile var asked = 0L
+    }
 }

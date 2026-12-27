@@ -58,7 +58,7 @@ class MapDriver(private val c: Context, private val session: Session, private va
     private val tmp = DoubleArray(3)
 
     fun attach(m: MapLibreMap, mapView: View) {
-        map = m; view = mapView; var x = 0f; var y = 0f; val slop = ViewConfiguration.get(c).scaledTouchSlop
+        map = m; view = mapView; m.addOnCameraMoveListener { buildings(false) }; var x = 0f; var y = 0f; val slop = ViewConfiguration.get(c).scaledTouchSlop
         mapView.setOnTouchListener { _, e ->
             touched()
             when (e.actionMasked) { MotionEvent.ACTION_DOWN -> { x = e.x; y = e.y }
@@ -87,7 +87,7 @@ class MapDriver(private val c: Context, private val session: Session, private va
         s.addLayer(SymbolLayer("marks", "marks").withProperties(iconImage(Expression.get("i")), iconAnchor(Property.ICON_ANCHOR_BOTTOM), iconAllowOverlap(true), textField(Expression.get("n")), textFont(arrayOf("Noto Sans Medium")), textSize(13f), textAnchor(Property.TEXT_ANCHOR_TOP), textOptional(true), textColor(if (night) "#FFB068" else "#8A4200"), textHaloColor(if (night) "#14171C" else "#FFFFFF"), textHaloWidth(1.5f)).apply { minZoom = 11f })
         s.addLayer(SymbolLayer("pins", "pins").withProperties(iconImage("pin"), iconAnchor(Property.ICON_ANCHOR_BOTTOM), iconAllowOverlap(true), iconIgnorePlacement(true), iconSize(1.25f)))
         s.addLayer(SymbolLayer("puck", "puck").withProperties(iconImage("puck"), iconRotate(Expression.get("b")), iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP), iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_MAP), iconAllowOverlap(true), iconIgnorePlacement(true)))
-        setCalm(calm); drawTrip(); drawPins(); drawMarks(); puckDrawn = 0; passedDrawn = -1e9; turnDrawn = -1; dirty = true
+        buildings(true); setCalm(calm); drawTrip(); drawPins(); drawMarks(); puckDrawn = 0; passedDrawn = -1e9; turnDrawn = -1; dirty = true
     }
     private fun src(id: String): GeoJsonSource? = try { style?.takeIf { it.isFullyLoaded }?.getSourceAs(id) } catch (_: IllegalStateException) { null }
     private fun line(l: List<DoubleArray>) = LineString.fromLngLats(l.map { Point.fromLngLat(it[1], it[0]) })
@@ -101,6 +101,13 @@ class MapDriver(private val c: Context, private val session: Session, private va
     /** While driving the map stays calm: no shops, restaurants and house numbers. */
     fun setCalm(yes: Boolean) { calm = yes; val s = style?.takeIf { it.isFullyLoaded } ?: return; for (id in listOf("poi_mid", "poi_minor", "housenumber")) s.getLayer(id)?.setProperties(visibility(if (yes) Property.NONE else Property.VISIBLE)) }
     private var calm = false
+    /** Buildings in 3D take more than half the time a piece of the map needs, and from straight above nobody sees it: only while the map is tilted. */
+    private fun buildings(fresh: Boolean) {
+        val tilt = map?.cameraPosition?.tilt ?: return; val yes = tilt > if (solid) 3.0 else 8.0; if (yes == solid && !fresh) return
+        val s = style?.takeIf { it.isFullyLoaded } ?: return; solid = yes
+        s.getLayer("building")?.setProperties(visibility(if (yes) Property.VISIBLE else Property.NONE)); s.getLayer("building_flat")?.maxZoom = if (yes) 15f else 25.5f
+    }
+    private var solid = false
     fun setPins(l: List<Place>) { if (l != pins) { pins = l; drawPins() } }
     private fun drawPins() { src("pins")?.setGeoJson(FeatureCollection.fromFeatures(pins.map { Feature.fromGeometry(Point.fromLngLat(it.lon, it.lat)) })) }
     fun setMarks(l: List<Bookmark>) { if (l != marks) { marks = l; drawMarks() } }
@@ -145,11 +152,13 @@ class MapDriver(private val c: Context, private val session: Session, private va
         val moved = dirty || metresBetween(oldLat, oldLon, lat, lon) > .02 || abs(oldBrg - brg) > .05; val h = view?.height ?: 0; val wd = view?.width ?: 0
         if (session.follow.value && h > 0) {
             gliding = (gliding + (dt / .7).toFloat()).coerceAtMost(1f); val cam = m.cameraPosition
-            if (gliding <= dt / .7) { zoom = cam.zoom; tilt = cam.tilt; camBrg = cam.bearing }
+            val begins = gliding <= dt / .7; if (begins) { zoom = cam.zoom; tilt = cam.tilt; camBrg = cam.bearing }
             val fast = driving || f.speed > 4; val toTurn = if (driving) s?.toNext ?: 1e9 else 1e9; val k = f.speed.coerceAtLeast(0.0) * 3.6
             var z = when { !fast -> if (zoom < 14.5) 16.0 else zoom; k < 35 -> 17.0; k < 60 -> 17.0 - (k - 35) * .024; k < 100 -> 16.4 - (k - 60) * .022; else -> (15.5 - (k - 100) * .022).coerceAtLeast(14.7) }
             if (fast && toTurn < 350 && k > 35) z = maxOf(z, 16.6)
             val wantTilt = if (driving) 56.0 else if (fast) 45.0 else tilt; val wantBrg = if (fast) brg else camBrg
+            // From far away straight there: a flight would load every place and zoom level on the way.
+            if (begins && (abs(z - zoom) > 2.5 || (cam.target?.let { metresBetween(it.latitude, it.longitude, lat, lon) } ?: 1e9) > 3 * wd / den * 78_271.5 * cos(Math.toRadians(lat)) / Math.pow(2.0, zoom))) { zoom = z; tilt = wantTilt; camBrg = wantBrg; gliding = 1f }
             val ez = 1 - exp(-dt / 1.1); zoom += (z - zoom) * ez; tilt += (wantTilt - tilt) * ez; camBrg = near(camBrg, wantBrg, if (gliding < 1) .12 else 1 - exp(-dt / .3))
             if (moved || abs(z - zoom) > .002 || abs(wantTilt - tilt) > .05 || gliding < 1) {
                 dirty = false; val g = gliding * gliding * (3 - 2 * gliding); val from = cam.target

@@ -1,7 +1,9 @@
 #include "tiles.h"
+#include "geom.h"
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 namespace viaro {
@@ -66,5 +68,72 @@ std::string withoutCovered(std::string_view tile, int z, uint32_t x, uint32_t y,
     }
   }
   return finish(all);
+}
+
+namespace {
+// Joins lines that meet at their ends, straight on where there is a choice.
+std::vector<Line> chain(std::vector<Line>& in, bool turnable) {
+  struct End { uint64_t at; uint32_t line; bool tail; };
+  auto const key = [](Pt p) { return uint64_t(uint32_t(p.x)) << 32 | uint32_t(p.y); };
+  std::vector<End> ends; ends.reserve(in.size() * 2);
+  for (uint32_t i = 0; i < in.size(); ++i) { ends.push_back({key(in[i].front()), i, false}); ends.push_back({key(in[i].back()), i, true}); }
+  std::sort(ends.begin(), ends.end(), [](End const& a, End const& b) { return std::tie(a.at, a.line, a.tail) < std::tie(b.at, b.line, b.tail); });
+  std::vector<char> used(in.size(), 0); std::vector<Line> out;
+  auto const grow = [&](Line& l, bool forward) {  // adds to the back of l; forward: in the direction of the lines
+    while (true) {
+      Pt const e = l.back(), before = l[l.size() - 2]; double const dx = double(e.x) - before.x, dy = double(e.y) - before.y; double best = -2; End const* next = nullptr;
+      for (auto i = std::lower_bound(ends.begin(), ends.end(), key(e), [](End const& a, uint64_t k) { return a.at < k; }); i != ends.end() && i->at == key(e); ++i) {
+        if (used[i->line] || (!turnable && i->tail == forward)) continue;
+        Line const& c = in[i->line]; Pt const n = i->tail ? c[c.size() - 2] : c[1]; double const ex = double(n.x) - e.x, ey = double(n.y) - e.y;
+        double const straight = (dx * ex + dy * ey) / std::max(1e-9, std::hypot(dx, dy) * std::hypot(ex, ey)); if (straight > best) { best = straight; next = &*i; }
+      }
+      if (!next) return;
+      used[next->line] = 1; Line const& c = in[next->line]; if (next->tail) l.insert(l.end(), c.rbegin() + 1, c.rend()); else l.insert(l.end(), c.begin() + 1, c.end());
+    }
+  };
+  for (uint32_t i = 0; i < in.size(); ++i) {
+    if (used[i]) continue;
+    used[i] = 1; Line l = std::move(in[i]); in[i] = {l.front(), l.back()};
+    grow(l, true); std::reverse(l.begin(), l.end()); grow(l, false); std::reverse(l.begin(), l.end()); out.push_back(std::move(l));
+  }
+  return out;
+}
+}  // namespace
+
+std::string joinLines(std::string_view tile, double tolerance) {
+  std::string out; out.reserve(tile.size()); auto const un = [](uint64_t v) { return int32_t(uint32_t(v >> 1) ^ -uint32_t(v & 1)); };
+  auto const zz = [](int32_t v) { return uint64_t((uint32_t(v) << 1) ^ uint32_t(v >> 31)); };
+  fields(tile, [&](uint32_t n, uint64_t, std::string_view raw) {
+    if (n != 3) return;
+    struct Group { std::string_view tags; uint64_t id; std::vector<Line> lines; };
+    std::vector<Group> groups; std::unordered_map<std::string_view, size_t> known; std::string o, rest; o.reserve(raw.size()); uint32_t keys = 0, oneway = ~0u; bool lines = false;
+    fields(raw, [&](uint32_t k, uint64_t v, std::string_view d) {
+      if (k == 3) { if (d == "oneway") oneway = keys; ++keys; }
+      if (k != 2) { if (d.data()) put(rest, k, d); else { putVarint(rest, k << 3); putVarint(rest, v); } return; }
+      auto f = feature(d); if (f.type != 2) { put(o, 2, d); return; }
+      auto [g, fresh] = known.try_emplace(f.tags, groups.size()); if (fresh) groups.push_back({f.tags, f.id, {}});
+      auto& to = groups[g->second].lines; Reader r(f.geom); Pt p{0, 0}; Line l; lines = true; auto const done = [&] { if (l.size() > 1) to.push_back(std::move(l)); l.clear(); };
+      while (r.more()) {
+        uint64_t const c = r.varint(); if ((c & 7) == 7) continue;
+        if ((c & 7) != 1 && (c & 7) != 2) throw Error("damaged tile");
+        for (uint64_t m = c >> 3; m--;) { p.x = int32_t(uint32_t(p.x) + uint32_t(un(r.varint()))); p.y = int32_t(uint32_t(p.y) + uint32_t(un(r.varint()))); if ((c & 7) == 1) done(); if (l.empty() || l.back().x != p.x || l.back().y != p.y) l.push_back(p); }
+      }
+      done();
+    });
+    if (!lines) { put(out, 3, raw); return; }
+    Line thin; std::string f, geom;
+    for (auto& g : groups) {
+      bool directed = false; { Reader r(g.tags); while (r.more()) { auto k = r.varint(); r.varint(); directed |= k == oneway; } }
+      auto all = chain(g.lines, !directed); if (all.empty()) continue;
+      Pt at{0, 0}; geom.clear(); auto const to = [&](Pt p) { putVarint(geom, zz(int32_t(uint32_t(p.x) - uint32_t(at.x)))); putVarint(geom, zz(int32_t(uint32_t(p.y) - uint32_t(at.y)))); at = p; };
+      for (auto const& l : all) {
+        Line const* s = &l; if (tolerance > 0 && l.size() > 2) { simplify(l, tolerance, thin); s = &thin; } if (s->size() < 2) continue;
+        putVarint(geom, 1 << 3 | 1); to((*s)[0]); putVarint(geom, (s->size() - 1) << 3 | 2); for (size_t i = 1; i < s->size(); ++i) to((*s)[i]);
+      }
+      f.clear(); putVarint(f, 1 << 3); putVarint(f, g.id); if (!g.tags.empty()) put(f, 2, g.tags); putVarint(f, 3 << 3); putVarint(f, 2); put(f, 4, geom); put(o, 2, f);
+    }
+    o += rest; put(out, 3, o);
+  });
+  return out;
 }
 }  // namespace viaro

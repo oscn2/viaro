@@ -65,8 +65,8 @@ for part, flt in (("tunnel", ["has", "tunnel"]), ("road", ["all", ["!", ["has", 
         add(part + "_rail_ties", "line", "rail", {"line-color": "@rail", "line-width": zoom(13, 3, 18, 13), "line-dasharray": [.15, 1.6]}, filter=["all", rl, isin("rail")], minzoom=14)
 add("aerial", "line", "rail", {"line-color": "@rail", "line-width": zoom(9, .5, 14, 1.1), "line-opacity": cls("ferry", .45, .8), "line-dasharray": [6, 3]}, filter=isin("aerialway", "ferry"), minzoom=10)
 add("boundary", "line", "boundary", {"line-color": "@boundary", "line-width": zoom(5, ["match", ["get", "level"], 2, 1.4, .5], 12, ["match", ["get", "level"], 2, 3.5, 1.6]), "line-dasharray": [4, 2]}, {"line-join": "round"})
-add("building_flat", "fill", "building", {"fill-color": "@building", "fill-outline-color": "@building_line"}, minzoom=13, maxzoom=15)
-add("building", "fill-extrusion", "building", {"fill-extrusion-color": "@building", "fill-extrusion-height": ["interpolate", ["linear"], ["zoom"], 15, 0, 15.6, ["coalesce", ["get", "h"], 6]], "fill-extrusion-base": ["interpolate", ["linear"], ["zoom"], 15, 0, 15.6, ["coalesce", ["get", "mh"], 0]], "fill-extrusion-opacity": .88}, minzoom=15)
+add("building_flat", "fill", "building", {"fill-color": "@building", "fill-outline-color": "@building_line"}, minzoom=13)  # the app switches between the two: the second one, in 3D, only while the map is tilted
+add("building", "fill-extrusion", "building", {"fill-extrusion-color": "@building", "fill-extrusion-height": ["interpolate", ["linear"], ["zoom"], 15, 0, 15.6, ["coalesce", ["get", "h"], 6]], "fill-extrusion-base": ["interpolate", ["linear"], ["zoom"], 15, 0, 15.6, ["coalesce", ["get", "mh"], 0]], "fill-extrusion-opacity": 1}, {"visibility": "none"}, minzoom=15)
 
 halo = {"text-halo-color": "@halo", "text-halo-width": 1.6}
 add("waterway_name", "symbol", "waterway", {"text-color": "@water_text"} | halo, {"symbol-placement": "line", "text-field": ["get", "name"], "text-font": I, "text-size": 12, "symbol-spacing": 400}, minzoom=12)

@@ -119,6 +119,21 @@ int main(int c, char** v) {
   { Pack p(out); std::string a, b; size_t mid = p.tileCount() / 2; for (size_t k = 0; k < 40; ++k) { auto e = p.entry(mid + k).key; p.tile(int(e >> 56), uint32_t(e >> 28) & 0xfffffff, uint32_t(e) & 0xfffffff, a); auto twice = mergeTiles({a, a}); CHECK(twice.size() <= a.size() + 64 && mergeTiles({twice, a}) == twice);
       CHECK(withoutCovered(a, 14, 0, 0, [](Pt) { return true; }).empty()); CHECK(withoutCovered(a, 14, 0, 0, [](Pt) { return false; }).size() == a.size()); 
       for (int q = 0; q < 20; ++q) { b = a; for (int w = 0; w < 5; ++w) b[rnd() % b.size()] ^= char(1 + rnd() % 255); throws([&] { mergeTiles({b, a}); }); throws([&] { withoutCovered(b, 14, 1, 1, [](Pt) { return true; }); }); } } }
+  // short ways joined to long lines: every metre is still there, one-way roads keep their direction, damage noticed or harmless
+  { auto parts = [](std::string_view t) {  // per tile: features with lines, length, sum of the steps of one-way roads, everything else
+      struct { size_t lines = 0, others = 0; double metres = 0; int64_t dx = 0, dy = 0; } o; auto un = [](uint64_t v) { return int64_t(v >> 1) ^ -int64_t(v & 1); }; Reader a(t);
+      while (a.more()) { a.varint(); auto const layer = a.lenBytes(); std::vector<std::string_view> keys, fs; Reader l(layer); while (l.more()) { auto k = l.varint(); if ((k & 7) == 2) { auto d = l.lenBytes(); if (k >> 3 == 2) fs.push_back(d); if (k >> 3 == 3) keys.push_back(d); } else l.varint(); }
+        for (auto d : fs) { Reader f(d); uint64_t type = 0; std::string_view tags, geom; while (f.more()) { auto k = f.varint(); if ((k & 7) == 2) (k >> 3 == 2 ? tags : geom) = f.lenBytes(); else { auto v = f.varint(); if (k >> 3 == 3) type = v; } }
+          if (type != 2) { o.others += d.size(); continue; }
+          ++o.lines; bool one = false; Reader g(tags); while (g.more()) { auto k = g.varint(); g.varint(); one |= keys[k] == "oneway"; }
+          Reader r(geom); while (r.more()) { auto c = r.varint(); for (auto n = c >> 3; n--;) { auto x = un(r.varint()), y = un(r.varint()); if ((c & 7) == 2) { o.metres += std::hypot(double(x), double(y)); if (one) { o.dx += x; o.dy += y; } } } } } }
+      return o; };
+    Pack p(out); std::string a, b; size_t before = 0, after = 0;
+    for (size_t k = 0; k < p.tileCount(); k += std::max<size_t>(1, p.tileCount() / 300)) { auto e = p.entry(k).key; p.tile(int(e >> 56), uint32_t(e >> 28) & 0xfffffff, uint32_t(e) & 0xfffffff, a);
+      auto j = joinLines(a, 0); auto x = parts(a), y = parts(j); before += x.lines; after += y.lines; CHECK(std::abs(x.metres - y.metres) < 1e-6 * (1 + x.metres)); CHECK(x.dx == y.dx && x.dy == y.dy && x.others == y.others && y.lines <= x.lines); CHECK(parts(joinLines(j, 0)).lines == y.lines);
+      auto thin = parts(joinLines(a, 4)); CHECK(thin.metres <= y.metres + 1e-6 && thin.others == x.others);
+      for (int q = 0; q < 6 && !a.empty(); ++q) { b = a; for (int w = 0; w < 5; ++w) b[rnd() % b.size()] ^= char(1 + rnd() % 255); throws([&] { joinLines(b, 4); }); } }
+    CHECK(after < before); }
   // damaged downloads
   std::string const src = slurp(pbf); noticed = 0;
   for (int i = 0; i < 25; ++i) {

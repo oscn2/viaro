@@ -47,19 +47,24 @@ class Regions(private val context: Context) {
     @Synchronized fun refresh() {
         if (world == 0L) world()
         val files = dir.listFiles { f -> f.name.endsWith(".viaro") }.orEmpty().associateWith { it.lastModified() }; val old = _all.value; val now = ArrayList<Open>()
-        for ((f, stamp) in files) {
-            val s = source(f); val before = old.firstOrNull { it.source.file == s.file }
-            if (before?.stamp == stamp) { now.add(before); continue }
-            try {
-                val h = Engine.open(f.path)
-                try { if (prefs.getLong(s.file, 0) != stamp) { Engine.verify(h); prefs.edit().putLong(s.file, stamp).apply() } } catch (e: Exception) { Engine.close(h); throw e }
-                now.add(Open(s, h, stamp, f.length(), Engine.hasRoads(h), Engine.hasCameras(h)))
-            } catch (e: Exception) {
-                Log.e("viaro", "region ${s.id} cannot be opened", e)
-                File(dir, "${s.file}.damaged").let { d -> d.delete(); f.renameTo(d) }  // offer a new download, do not fail again
-            }
-        }
-        now.sortWith(compareBy({ -it.size }, { it.source.id }))
+        val (known, fresh) = files.toList().partition { (f, stamp) -> prefs.getLong(source(f).file, 0) == stamp }
+        for ((f, stamp) in known) { val s = source(f); now.add(old.firstOrNull { it.source.file == s.file && it.stamp == stamp } ?: open(f, s, stamp, false) ?: continue) }
+        // A new file is read completely once, which takes seconds: meanwhile the others, or its older version, are shown.
+        if (fresh.isNotEmpty() && known.isNotEmpty()) show(now + old.filter { o -> o.source.file in fresh.map { source(it.first).file } && now.none { it.source.file == o.source.file } })
+        for ((f, stamp) in fresh) open(f, source(f), stamp, true)?.let { now.add(it) }
+        show(now)
+    }
+    private fun open(f: File, s: RegionSource, stamp: Long, check: Boolean): Open? = try {
+        val h = Engine.open(f.path)
+        try { if (check) { Engine.verify(h); prefs.edit().putLong(s.file, stamp).apply() } } catch (e: Exception) { Engine.close(h); throw e }
+        Open(s, h, stamp, f.length(), Engine.hasRoads(h), Engine.hasCameras(h))
+    } catch (e: Exception) {
+        Log.e("viaro", "region ${s.id} cannot be opened", e)
+        File(dir, "${s.file}.damaged").let { d -> d.delete(); f.renameTo(d) }  // offer a new download, do not fail again
+        null
+    }
+    private fun show(l: List<Open>) {
+        val now = l.sortedWith(compareBy({ -it.size }, { it.source.id })); val old = _all.value
         if (now != old) { _all.value = now; old.filter { o -> now.none { it.handle == o.handle } }.forEach { Engine.close(it.handle) }; prepare() }
         looked.value = true
     }
