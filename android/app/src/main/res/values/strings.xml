@@ -120,7 +120,7 @@
     <string name="k_worship">Church</string>
     <string name="update_mobile">Update also over mobile data</string>
     <string name="traffic">Traffic</string>
-    <string name="traffic_text">Jams, accidents and closures in Switzerland, straight from the Federal Roads Office. It is free but needs your own key: register, choose “Traffic Information” (FEDRO TDP), copy the key and paste it here. The key usually works for six months.</string>
+    <string name="traffic_text">For sudden jams and accidents in Switzerland you need your own free key: register, choose “Traffic Information” (FEDRO TDP), copy the key and paste it here. It usually works for six months.</string>
     <string name="traffic_get_key">Get a free key</string>
     <string name="traffic_key">Your key</string>
     <string name="traffic_check">Save and check</string>
@@ -128,7 +128,7 @@
     <string name="traffic_bad_key">The key is not accepted.</string>
     <string name="traffic_no_net">No answer. It is tried again by itself.</string>
     <string name="traffic_loading">Checking…</string>
-    <string name="traffic_source">Data source: Federal Roads Office (FEDRO) Traffic Data Platform (TDP). Only the key is sent, never your position or route.</string>
+    <string name="traffic_source">Sources: FEDRO (truckinfo.ch, TDP), Autobahn GmbH, Bison Futé, DGT, NDW, Verkeerscentrum. Your position is never sent; in Germany the numbers of the motorways on your route are.</string>
     <string name="forget_recent">Forget the places chosen last</string>
     <string name="here">here</string>
     <string name="avoiding_closure">Avoiding a road closure</string>
@@ -194,4 +194,6 @@
     <string name="paused">Paused. Goes on by itself. Maps still to go: %1$d</string>
     <string name="go_on">Go on now</string>
     <string name="tap_go_on">Tap to go on now</string>
+    <string name="traffic_show">Show traffic messages</string>
+    <string name="traffic_open">Without a key: Germany (motorways), France, Spain, the Netherlands, Belgium (Flanders), and roadworks and closures in Switzerland.</string>
 </resources>

@@ -14,7 +14,7 @@ class ViaroApp : Application() {
     val bookmarks by lazy { Bookmarks(this) }
     val locator by lazy { Locator(this) }
     val voice by lazy { Voice(this, settings) }
-    val traffic by lazy { Traffic(this, settings) }
+    val traffic by lazy { Traffic(this, settings, regions) }
     val session by lazy { Session(this) }
 
     override fun onCreate() {

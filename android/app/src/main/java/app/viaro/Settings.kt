@@ -29,6 +29,8 @@ class Settings(private val c: Context) {
         override fun getValue(thisRef: Any?, property: KProperty<*>) = v
         override fun setValue(thisRef: Any?, property: KProperty<*>, value: String) { v = value; p.edit().putString(key, value).apply() }
     }
+    /** Traffic messages of the countries a route runs through. */
+    var traffic by flag("traffic", true)
     /** The user's own key for opentransportdata.swiss; stays on the phone. */
     var trafficKey by text("trafficKey", "")
     val trafficEvery get() = if (BuildConfig.DEBUG) p.getString("trafficEvery", null)?.toLong() ?: 150_000L else 150_000L

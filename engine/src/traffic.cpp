@@ -155,6 +155,104 @@ std::vector<ParsedSituation> parseSituations(SV xml) {
   return out;
 }
 
+namespace {
+double toDouble(SV s) { double v = 0; if (!s.empty() && s[0] == '+') s.remove_prefix(1); std::from_chars(s.data(), s.data() + s.size(), v); return std::isfinite(v) ? v : 0; }
+bool placeOk(double la, double lo) { return std::abs(la) <= 85 && std::abs(lo) <= 180 && (la != 0 || lo != 0); }
+// Belgian Lambert 72 to WGS 84: conic projection on the ellipsoid of 1924, then a shift between the two ellipsoids. Good to a few metres.
+std::pair<double, double> fromLambert72(double x, double y) {
+  double const n = .7716421928, f = 1.81329763, a = 6378388, e = .08199188998, x0 = 150000.01256, y0 = 5400088.4378, lon0 = 4.367486666666666 / 57.29577951308232;
+  double const dx = x - x0, dy = y0 - y, r = std::hypot(dx, dy), t = std::pow(r / (a * f), 1 / n), lon = std::atan2(dx, dy) / n + lon0; double lat = 1.5707963267948966 - 2 * std::atan(t);
+  for (int i = 0; i < 6; ++i) lat = 1.5707963267948966 - 2 * std::atan(t * std::pow((1 - e * std::sin(lat)) / (1 + e * std::sin(lat)), e / 2));
+  double const h = 100, da = -251, df = -.000014192702, ee = e * e, f0 = 1 / 297., sla = std::sin(lat), cla = std::cos(lat), slo = std::sin(lon), clo = std::cos(lon), rn = a / std::sqrt(1 - ee * sla * sla), rm = a * (1 - ee) / std::pow(1 - ee * sla * sla, 1.5), X = -125.8, Y = 79.9, Z = -100.5;
+  double const dla = (-X * sla * clo - Y * sla * slo + Z * cla + da * (rn * ee * sla * cla) / a + df * (rm / (1 - f0) + rn * (1 - f0)) * sla * cla) / (rm + h), dlo = (-X * slo + Y * clo) / ((rn + h) * cla);
+  return {(lat + dla) * 57.29577951308232, (lon + dlo) * 57.29577951308232};
+}
+}  // namespace
+
+// Every record stands for itself: in these countries one situation has records at different places.
+std::vector<Incident> parsePlaced(SV xml, bool lambert) {
+  std::vector<Incident> out; Xml x(xml); std::string sit, lang; Incident i; int rank = 0; size_t firstOf = 0; std::vector<int> ranks;
+  bool car = true, vehicles = false, limits = false, closed = false, ramp = false, open = false, seenDir = false, off = false; double from = 0, la = 0; std::pair<double, double> a{}, b{}, one{}; std::vector<std::pair<double, double>> line;
+  auto is = [&](Trouble t, int r) { if (r > rank) { rank = r; i.kind = t; } };
+  auto fix = [&](double p, double q) { return lambert ? fromLambert72(p, q) : std::pair{p, q}; };
+  for (;;) {
+    auto w = x.next(); if (w == Xml::End) break;
+    if (w == Xml::Open) {
+      if (x.name == "Fault") throw Error("the traffic service answered with an error");
+      if (x.name == "situation") { sit = x.attr("id"); firstOf = out.size(); ranks.clear(); }
+      else if (x.name == "situationRecord") {
+        i = {}; i.id = x.attr("id"); if (i.id.empty()) i.id = sit; rank = 0; car = true; vehicles = limits = closed = ramp = open = seenDir = off = false; from = 0; a = b = one = {}; line.clear();
+        std::string const t = x.attr("type");
+        if (t == "Accident") is(Trouble::Accident, 80); else if (any(t, {"MaintenanceWorks", "ConstructionWorks", "Roadworks"})) is(Trouble::Roadworks, 40); else if (t == "AnimalPresenceObstruction") is(Trouble::Animals, 75);
+        else if (any(t, {"GeneralObstruction", "VehicleObstruction", "EnvironmentalObstruction", "InfrastructureDamageObstruction"})) is(Trouble::Obstacle, 60);
+        else if (any(t, {"WeatherRelatedRoadConditions", "NonWeatherRelatedRoadConditions"})) is(Trouble::Slippery, 45);
+      }
+      else if (x.name == "value") lang = x.attr("lang");
+      continue;
+    }
+    std::string const v = x.value(); SV const n = x.name; x.text.clear();
+    if (n == "situationRecord") {
+      if (off || (vehicles && !car) || (limits && !vehicles)) continue;  // over, or only for lorries
+      if (closed) { if (ramp) continue; is(Trouble::Closure, 100); }
+      if (!rank) continue; if (open) i.periods.clear(); if (!seenDir && line.size() < 2) i.both = true;
+      if (line.size() > 1) i.lines.push_back(line); else if (placeOk(a.first, a.second) && placeOk(b.first, b.second) && a != b) { i.lines.push_back({a, b}); i.reach = 60; }
+      else { auto const p = placeOk(one.first, one.second) ? one : placeOk(b.first, b.second) ? b : a; if (!placeOk(p.first, p.second)) continue; i.lines.push_back({p}); i.reach = 45; }
+      // Several records say the same about one place: the strongest stays.
+      auto const p = i.lines[0][0]; bool less = false; for (size_t k = firstOf; k < out.size() && !less;) { auto const q = out[k].lines[0][0]; if (std::hypot((p.first - q.first) * 111200, (p.second - q.second) * 111200 * std::cos(p.first / 57.3)) > 600) { ++k; continue; }
+        if (ranks[k - firstOf] >= rank) less = true; else { out.erase(out.begin() + long(k)); ranks.erase(ranks.begin() + long(k - firstOf)); } }
+      if (!less) { out.push_back(std::move(i)); ranks.push_back(rank); }
+      continue;
+    }
+    if (!x.in("situationRecord")) continue;
+    if (n == "latitude") la = toDouble(v);
+    else if (n == "longitude") { auto const p = fix(la, toDouble(v)); (x.in("to") ? b : x.in("from") ? a : one) = p; }
+    else if (n == "posList") { if (line.empty()) { SV s = v; double k = 0; bool half = false; while (!s.empty() && line.size() < 5000) { size_t const e = s.find_first_of(" \t\r\n"); if (e != 0) { double const d = toDouble(s.substr(0, e)); if (half) { auto const p = fix(k, d); if (placeOk(p.first, p.second)) line.push_back(p); } k = d; half = !half; } if (e == SV::npos) break; s.remove_prefix(e + 1); } } }
+    else if (n == "tpegDirection" || n == "alertCDirectionCoded" || n == "directionOnLinearSection") {
+      static constexpr std::pair<SV, int> kDir[] = {{"northBound", 0}, {"northEastBound", 45}, {"eastBound", 90}, {"southEastBound", 135}, {"southBound", 180}, {"southWestBound", 225}, {"westBound", 270}, {"northWestBound", 315}};
+      seenDir = true; if (v == "both" || v == "bothWays" || v == "allDirections" || (v == "unknown" && line.empty())) i.both = true; for (auto [k, d] : kDir) if (v == k) i.heading = d;
+    }
+    else if (n == "carriageway") { if (any(v, {"exitSlipRoad", "entrySlipRoad", "slipRoads", "connectingCarriageway", "parallelCarriageway", "serviceRoad", "leftHandParallelCarriageway", "rightHandParallelCarriageway", "roundabout"})) ramp = true; }
+    else if ((n == "roadNumber" || n == "roadName") && i.road.empty()) i.road = v;
+    else if (n == "cancel" || n == "end") off |= v == "true";
+    else if (n == "validityStatus") off |= v == "suspended" || v == "planned";
+    else if (n == "overallStartTime") i.start = parseIsoTime(v);
+    else if (n == "overallEndTime") i.end = parseIsoTime(v);
+    else if (n == "startOfPeriod") from = parseIsoTime(v);
+    else if (n == "endOfPeriod") { if (from) i.periods.push_back({from, parseIsoTime(v)}); from = 0; }
+    else if (n == "value" && x.in("generalPublicComment") && i.text.empty() && v.size() > 25) i.text = v.substr(0, 600);
+    else if (n == "delayTimeValue") { double const d = toDouble(v); if (d > 0 && d <= 6 * 3600) i.delay = std::max(i.delay, int(d)); }
+    else if (n == "abnormalTrafficType") { if (any(v, {"stationaryTraffic", "queuingTraffic", "stopAndGo"})) is(Trouble::Jam, 70); else if (any(v, {"slowTraffic", "heavyTraffic"})) is(Trouble::Slow, 50); }
+    else if (n == "roadOrCarriagewayOrLaneManagementType") { if (any(v, {"roadClosed", "carriagewayClosures", "closedPermanentlyForTheWinter"})) closed = true; else if (any(v, {"laneClosures", "narrowLanes", "singleAlternateLineTraffic", "contraflow"})) is(Trouble::LaneClosed, 42); }
+    else if (n == "vehicleType") { if (!vehicles) car = false; vehicles = true; car |= any(v, {"car", "anyVehicle", "motorVehicle", "allVehicles"}); }
+    else if (n == "grossVehicleWeight" || n == "vehicleHeight" || n == "vehicleWidth" || n == "vehicleLength" || n == "vehicleUsage" || n == "loadType") limits = true;
+    else if (n == "causeType" && v == "accident") is(Trouble::Accident, 65);
+    else if (n == "obstructionType" || n == "poorEnvironmentType" || n == "vehicleObstructionType" || n == "abnormalTrafficExtensionType") {
+      if (any(v, {"peopleOnRoadway", "childrenOnRoadway", "cyclistsOnRoadway"})) is(Trouble::People, 78); else if (any(v, {"animalsOnTheRoad", "largeAnimalsOnTheRoad"})) is(Trouble::Animals, 75);
+      else if (v.find("fog") != std::string::npos || v.find("Fog") != std::string::npos) is(Trouble::Fog, 46); else if (any(v, {"vehicleOnWrongCarriageway", "wrongWayDriver", "vehiclesOnWrongCarriageway"})) is(Trouble::WrongWay, 120);
+    }
+  }
+  return out;
+}
+std::vector<Incident> parseLines(SV s) {
+  std::vector<Incident> out;
+  while (!s.empty()) {
+    size_t const e = s.find('\n'); SV l = s.substr(0, e); s = e == SV::npos ? SV{} : s.substr(e + 1); SV c[11]; int n = 0; while (n < 11) { size_t const t = l.find('\t'); c[n++] = l.substr(0, t); if (t == SV::npos) break; l = l.substr(t + 1); }
+    if (n < 11) continue; Incident i; i.id = c[0]; auto k = std::find(std::begin(kTroubleNames), std::end(kTroubleNames), c[1]); if (k == std::end(kTroubleNames)) continue; i.kind = Trouble(k - std::begin(kTroubleNames));
+    i.start = toDouble(c[2]); i.end = toDouble(c[3]); i.delay = std::clamp(toInt(c[4]), 0, 6 * 3600); i.both = c[5] == "1"; i.whole = c[5] == "2"; i.road = c[7]; i.text = c[8]; i.reach = std::clamp(toDouble(c[9]), 20.0, 200.0);
+    for (SV p = c[6]; !p.empty();) { size_t const t = p.find(','); SV q = p.substr(0, t); p = t == SV::npos ? SV{} : p.substr(t + 1); if (size_t const m = q.find('-'); m != SV::npos) i.periods.push_back({toDouble(q.substr(0, m)), toDouble(q.substr(m + 1))}); }
+    for (SV g = c[10]; !g.empty();) { size_t const t = g.find(';'); SV one = g.substr(0, t); g = t == SV::npos ? SV{} : g.substr(t + 1); i.lines.emplace_back();
+      while (!one.empty()) { size_t const b = one.find(' '); SV q = one.substr(0, b); one = b == SV::npos ? SV{} : one.substr(b + 1); if (size_t const m = q.find(','); m != SV::npos) { double const la = toDouble(q.substr(0, m)), lo = toDouble(q.substr(m + 1)); if (placeOk(la, lo)) i.lines.back().push_back({la, lo}); } }
+      if (i.lines.back().empty()) i.lines.pop_back(); }
+    if (!i.id.empty() && !i.lines.empty()) out.push_back(std::move(i));
+  }
+  return out;
+}
+size_t Traffic::put(std::string const& source, std::vector<Incident> l) {
+  for (auto& i : l) { i.source = source; i.id = source + ":" + i.id; } std::lock_guard g(m_m); std::erase_if(m_placed, [&](auto const& i) { return i.source == source; }); size_t const n = l.size(); for (auto& i : l) m_placed.push_back(std::move(i)); return n;
+}
+size_t Traffic::feedDatex(std::string const& source, SV xml, bool lambert) { return put(source, parsePlaced(xml, lambert)); }
+size_t Traffic::feedLines(std::string const& source, SV text) { return put(source, parseLines(text)); }
+
 bool Incident::active(double now) const {
   if (start && start > now + 900) return false;
   if (end && end < now) return false;
@@ -170,8 +268,9 @@ size_t Traffic::feed(SV xml, bool full) {
   return m_all.size();
 }
 std::shared_ptr<TrafficNow const> Traffic::now(double time) const {
-  std::lock_guard g(m_m); if (!m_table) return nullptr;
+  std::lock_guard g(m_m); if (!m_table && m_placed.empty()) return nullptr;
   auto t = std::make_shared<TrafficNow>(); t->table = m_table; t->time = time; for (auto const& [id, i] : m_all) if (i.active(time)) t->list.push_back(i);
+  for (auto const& i : m_placed) if (i.active(time)) t->list.push_back(i);
   std::sort(t->list.begin(), t->list.end(), [](auto& a, auto& b) { return a.id < b.id; }); return t;
 }
 
@@ -184,8 +283,52 @@ int lostSeconds(Incident const& i, double metres) {
   return 0;
 }
 
+namespace {
+// Messages with coordinates: where their line runs along the route, in its direction.
+void placed(TrafficNow const& t, Guide const& g, std::vector<OnRoute>& out) {
+  if (std::none_of(t.list.begin(), t.list.end(), [](auto const& i) { return !i.lines.empty(); })) return;
+  double const mpu = metresPerUnit(g.pts[g.pts.size() / 2].y); int32_t const cell = std::max(1, int32_t(250 / mpu)); auto key = [&](int32_t x, int32_t y) { return uint64_t(uint32_t(x)) << 32 | uint32_t(y); };
+  std::unordered_map<uint64_t, std::vector<uint32_t>> grid;  // pieces of the route by place
+  for (uint32_t i = 1; i < g.pts.size(); ++i) { double const dx = double(g.pts[i].x) - g.pts[i - 1].x, dy = double(g.pts[i].y) - g.pts[i - 1].y; int const n = 1 + int(std::hypot(dx, dy) / cell * 2); uint64_t last = 0;
+    for (int k = 0; k <= n; ++k) { uint64_t const c = key(int32_t(g.pts[i - 1].x + dx * k / n) / cell, int32_t(g.pts[i - 1].y + dy * k / n) / cell); if (k && c == last) continue; last = c; grid[c].push_back(i); } }
+  auto find = [&](std::pair<double, double> const& q, double reach, int heading) {
+    Pt const p = project(q.first, q.second); double best = reach * reach / (metresPerUnit(p.y) * metresPerUnit(p.y)), at = -1;
+    for (int dx = -1; dx <= 1; ++dx) for (int dy = -1; dy <= 1; ++dy) if (auto c = grid.find(key(p.x / cell + dx, p.y / cell + dy)); c != grid.end()) for (uint32_t i : c->second) {
+      double const ax = g.pts[i - 1].x, ay = g.pts[i - 1].y, vx = g.pts[i].x - ax, vy = g.pts[i].y - ay, l = vx * vx + vy * vy, u = l > 0 ? std::clamp(((p.x - ax) * vx + (p.y - ay) * vy) / l, 0.0, 1.0) : 0, ex = p.x - ax - u * vx, ey = p.y - ay - u * vy, d = ex * ex + ey * ey;
+      if (d >= best || (heading >= 0 && l > 0 && std::abs(std::remainder(std::atan2(vx, -vy) * 57.29578 - heading, 360)) > 100)) continue;
+      best = d; at = g.dist[i - 1] + u * (g.dist[i] - g.dist[i - 1]); }
+    return at;
+  };
+  auto digits = [](SV v) { while (!v.empty() && (v[0] < '0' || v[0] > '9')) v.remove_prefix(1); return v; };
+  auto sameRoad = [&](Incident const& i, double at) {  // another road close by does not count
+    if (digits(i.road).empty()) return true; auto const& s = g.stretch(at); if (s.ref.empty()) return s.cls > TrunkLink ? i.road[0] != 'A' || i.lines[0].size() > 2 : true;
+    for (SV z = s.ref; !z.empty();) { size_t const c = z.find(';'); if (digits(z.substr(0, c)) == digits(i.road)) return true; z = c == SV::npos ? SV{} : z.substr(c + 1); } return false;
+  };
+  for (uint32_t n = 0; n < t.list.size(); ++n) {
+    auto const& in = t.list[n]; double lo = 1e18, hi = -1;
+    for (auto const& l : in.lines) {
+      if (l.size() == 1) { double const at = find(l[0], in.reach, in.heading); if (at >= 0 && sameRoad(in, at)) { lo = std::min(lo, at); hi = std::max(hi, at); } continue; }
+      double all = 0; std::vector<double> len{0}; for (size_t i = 1; i < l.size(); ++i) { all += std::hypot((l[i].first - l[i - 1].first) * 111200, (l[i].second - l[i - 1].second) * 111200 * std::cos(l[i].first / 57.29578)); len.push_back(all); }
+      if (l.size() == 2 && all > 150) {  // only the ends are known
+        double const a = find(l[0], in.reach, -1), e = find(l[1], in.reach, -1); if (a < 0 || e < 0) continue; double const x = std::min(a, e), y = std::max(a, e); if ((e < a && !in.both) || y - x > all * 1.7 + 500 || !sameRoad(in, (x + y) / 2)) continue;
+        lo = std::min(lo, x); hi = std::max(hi, y); continue; }
+      int const steps = std::clamp(int(all / 100), 4, 80); int up = 0, down = 0, hits = 0, first = -1, last = -1; double was = -1, x = 1e18, y = -1; size_t k = 1;
+      for (int j = 0; j <= steps; ++j) { double const w = all * j / steps; while (k + 1 < len.size() && len[k] < w) ++k; double const q = len[k] > len[k - 1] ? std::clamp((w - len[k - 1]) / (len[k] - len[k - 1]), 0., 1.) : 0;
+        double const at = find({l[k - 1].first + (l[k].first - l[k - 1].first) * q, l[k - 1].second + (l[k].second - l[k - 1].second) * q}, in.reach, -1); if (at < 0) continue;
+        ++hits; if (first < 0) first = j; last = j; if (was >= 0) { up += at > was; down += at < was; } was = at; x = std::min(x, at); y = std::max(y, at); }
+      if (hits < 2 || (in.whole && (first > 0 || last < steps))) continue; double const part = all * (last - first) / steps;  // so much of the line lies on the route
+      if (part < std::min(all * .5, 200.0) || hits * 10 < (last - first + 1) * 7 || y - x > part * 1.4 + 200 || y - x < part * .6 - 60) continue;
+      if ((down > up && !in.both) || !sameRoad(in, (x + y) / 2)) continue;
+      lo = std::min(lo, x); hi = std::max(hi, y);
+    }
+    if (hi >= 0) out.push_back({n, lo, hi});
+  }
+}
+}  // namespace
+
 std::vector<OnRoute> onRoute(TrafficNow const& t, Guide const& g) {
   std::vector<OnRoute> out; if (g.pts.size() < 2) return out;
+  placed(t, g, out); auto const sorted = [&] { std::sort(out.begin(), out.end(), [](auto& a, auto& b) { return a.from < b.from; }); return out; }; if (!t.table) return sorted();
   double const mpu = metresPerUnit(g.pts[g.pts.size() / 2].y), reach = 450 / mpu; Box b{INT32_MAX, INT32_MAX, INT32_MIN, INT32_MIN};
   for (Pt p : g.pts) { b.x0 = std::min(b.x0, p.x); b.y0 = std::min(b.y0, p.y); b.x1 = std::max(b.x1, p.x); b.y1 = std::max(b.y1, p.y); }
   std::unordered_map<int, double> known;  // code -> metres on the route, -1 when it is not near
@@ -212,7 +355,7 @@ std::vector<OnRoute> onRoute(TrafficNow const& t, Guide const& g) {
     return hit >= 5;
   };
   for (uint32_t n = 0; n < t.list.size(); ++n) {
-    auto const& in = t.list[n]; if (!t.table->find(in.from) || !t.table->find(in.to)) continue;
+    auto const& in = t.list[n]; if (!in.lines.empty() || !t.table->find(in.from) || !t.table->find(in.to)) continue;
     double lo = 1e18, hi = -1;
     auto chain = [&](int from, int to, bool positive) {
       double a, e; auto step = [&](int c) { auto const* p = t.table->find(c); return !p ? 0 : positive ? p->ahead : p->back; }; auto prev = [&](int c) { auto const* p = t.table->find(c); return !p ? 0 : positive ? p->back : p->ahead; };
@@ -224,6 +367,6 @@ std::vector<OnRoute> onRoute(TrafficNow const& t, Guide const& g) {
     chain(in.from, in.to, in.positive); if (in.both) chain(in.to, in.from, !in.positive);
     if (hi >= 0) out.push_back({n, lo, hi});
   }
-  std::sort(out.begin(), out.end(), [](auto& a, auto& b) { return a.from < b.from; }); return out;
+  return sorted();
 }
 }  // namespace viaro

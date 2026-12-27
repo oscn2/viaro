@@ -22,7 +22,7 @@ data class NavState(val lat: Double, val lon: Double, val bearing: Double, val a
 
 /** A calculated route. Owns its engine handle; [close] once when it is replaced. */
 class Trip(val handle: Long, val targets: List<Place>) {
-    val metres: Double; val seconds: Double; val turns: List<Maneuver>; val hints: List<Hint>; val cams: List<Cam>
+    val metres: Double; val seconds: Double; val turns: List<Maneuver>; val hints: List<Hint>; val cams: List<Cam>; /** Like "A 1". */ val motorways: List<String>
     /** lat, lon, metres, ... */
     val line: DoubleArray = Engine.tripLine(handle) ?: throw java.io.IOException("route is gone")
     val points get() = line.size / 3
@@ -33,6 +33,7 @@ class Trip(val handle: Long, val targets: List<Place>) {
         fun <T> JSONArray.each(f: (JSONObject) -> T) = List(length()) { f(getJSONObject(it)) }
         turns = o.getJSONArray("turns").each { Maneuver(it.getString("t"), it.getDouble("at"), it.getDouble("lane"), it.getInt("exit"), it.getInt("angle"), it.getString("name"), it.getString("ref"), it.getString("nr"), it.getString("junction"), lanes(it), sign(it, "sign"), sign(it, "other")) }
         cams = o.getJSONArray("cams").let { a -> List(a.length()) { i -> a.getJSONArray(i).let { Cam(it.getDouble(0), it.getInt(1), it.getInt(2)) } } }
+        motorways = o.optString("motorways").split(';').map { it.trim() }.filter { it.isNotEmpty() }
         hints = o.getJSONArray("hints").each { Hint(it.getDouble("at"), it.getString("nr"), it.getString("junction"), lanes(it), sign(it, "sign"), sign(it, "other")) }
     }
     /** Index of the last point at or before [m]. */

@@ -117,7 +117,7 @@
     <string name="k_worship">Kirche</string>
     <string name="update_mobile">Auch über mobile Daten aktualisieren</string>
     <string name="traffic">Verkehr</string>
-    <string name="traffic_text">Staus, Unfälle und Sperrungen in der Schweiz, direkt vom Bundesamt für Strassen. Kostenlos, braucht aber einen eigenen Schlüssel: registrieren, «Verkehrsmeldungen» (ASTRA VDP) wählen, Schlüssel kopieren und hier einfügen. Er gilt normalerweise sechs Monate.</string>
+    <string name="traffic_text">Für plötzliche Staus und Unfälle in der Schweiz braucht es einen eigenen, kostenlosen Schlüssel: registrieren, «Verkehrsmeldungen» (ASTRA VDP) wählen, Schlüssel kopieren und hier einfügen. Er gilt normalerweise sechs Monate.</string>
     <string name="traffic_get_key">Kostenlosen Schlüssel holen</string>
     <string name="traffic_key">Ihr Schlüssel</string>
     <string name="traffic_check">Speichern und prüfen</string>
@@ -125,7 +125,7 @@
     <string name="traffic_bad_key">Der Schlüssel wird nicht angenommen.</string>
     <string name="traffic_no_net">Keine Antwort. Es wird von selbst erneut versucht.</string>
     <string name="traffic_loading">Wird geprüft …</string>
-    <string name="traffic_source">Datenquelle: Bundesamt für Strassen (ASTRA), Verkehrsdatenplattform (VDP). Gesendet wird nur der Schlüssel, nie Position oder Route.</string>
+    <string name="traffic_source">Quellen: ASTRA (truckinfo.ch, VDP), Autobahn GmbH, Bison Futé, DGT, NDW, Verkeerscentrum. Die Position wird nie gesendet; in Deutschland die Nummern der Autobahnen auf der Route.</string>
     <string name="forget_recent">Zuletzt gewählte Orte vergessen</string>
     <string name="here">hier</string>
     <string name="avoiding_closure">Eine Sperrung wird umfahren</string>
@@ -191,4 +191,6 @@
     <string name="paused">Pausiert. Geht von selbst weiter. Noch offene Karten: %1$d</string>
     <string name="go_on">Jetzt weiter</string>
     <string name="tap_go_on">Antippen, um jetzt weiterzumachen</string>
+    <string name="traffic_show">Verkehrsmeldungen anzeigen</string>
+    <string name="traffic_open">Ohne Schlüssel: Deutschland (Autobahnen), Frankreich, Spanien, Niederlande, Belgien (Flandern) sowie Baustellen und Sperrungen in der Schweiz.</string>
 </resources>

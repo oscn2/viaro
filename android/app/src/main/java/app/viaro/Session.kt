@@ -55,13 +55,19 @@ class Session(private val app: ViaroApp) {
         scope.launch { app.traffic.version.collect { if (it > 0) look(true) } }
         scope.launch { _mode.collect { m -> app.traffic.run(m is Mode.Driving || m is Mode.Preview || m is Mode.Calculating); if (m !is Mode.Driving && m !is Mode.Preview) { _troubles.value = emptyList(); avoided.value = ""; warned.clear(); camera.value = null } } } }
 
+    private suspend fun messages(t: Trip, at: Double) = withContext(engine) { try { Trouble.list(Engine.tripTroubles(t.handle, at), java.util.Locale.getDefault().language) } catch (e: Exception) { Log.w("viaro", "traffic: ${e.message}"); "" to emptyList() } }
+    /** Worth looking for another route. */
+    private fun serious(l: List<Trouble>, at: Double) = l.any { it.fresh && it.from > at + 300 && (it.kind == "closure" || it.lost >= 300) }
+    /** Straight from place to place: enough to know the countries before there is a route. */
+    private fun sketch(f: Fix, targets: List<Place>): List<DoubleArray> { val l = listOf(doubleArrayOf(f.lat, f.lon)) + targets.map { doubleArrayOf(it.lat, it.lon) }
+        return l.zipWithNext().flatMap { (a, b) -> List(11) { i -> doubleArrayOf(a[0] + (b[0] - a[0]) * i / 10, a[1] + (b[1] - a[1]) * i / 10) } } }
     /** Which messages lie ahead on the route. A new closure or long delay leads to a new route. */
     private suspend fun look(news: Boolean) {
         val t = (_mode.value as? Mode.Driving)?.trip ?: (_mode.value as? Mode.Preview)?.trip ?: return; val at = _nav.value?.at ?: 0.0
-        val (gone, l) = withContext(engine) { try { Trouble.list(Engine.tripTroubles(t.handle, at), java.util.Locale.getDefault().language) } catch (e: Exception) { Log.w("viaro", "traffic: ${e.message}"); "" to emptyList() } }
+        val (gone, l) = messages(t, at)
         if ((_mode.value as? Mode.Driving)?.trip !== t && (_mode.value as? Mode.Preview)?.trip !== t) return
         _troubles.value = l; avoided.value = gone
-        if (news && driving && l.any { it.fresh && it.from > at + 300 && (it.kind == "closure" || it.lost >= 300) }) { reroute(remaining(t), true); return }
+        if (news && driving && serious(l, at)) { reroute(remaining(t), true); return }
         if (driving && gone.isNotEmpty() && warned.add("avoided $gone ${t.targets.hashCode()}")) { app.voice.avoided(gone); message.value = if ("closure" in gone) R.string.avoiding_closure else R.string.avoiding_jam }
     }
     private fun warn(at: Double) { val x = _troubles.value.firstOrNull { it.to > at && it.from - at < 5500 && warned.add(it.id) } ?: return; app.voice.trouble(x, (x.from - at).coerceAtLeast(0.0)) }
@@ -100,13 +106,17 @@ class Session(private val app: ViaroApp) {
             while (app.locator.fix.value == null && waited++ < 40) { if (waited == 4) message.value = if (app.locator.allowed && app.locator.switchedOn) R.string.waiting_gps else R.string.no_position; delay(500) }
             val f = app.locator.fix.value
             if (f == null) { _mode.value = Mode.Show(targets.last()); message.value = R.string.no_position; return@launch }
-            kotlinx.coroutines.withTimeoutOrNull(3500) { app.traffic.refresh() }  // a slow network must not hold up the route
-            val t = calculate(f, targets)
+            app.traffic.way(sketch(f, targets), emptyList(), true); app.traffic.wait(3500)  // a slow network must not hold up the route
+            var t = calculate(f, targets)
+            if (t != null && isActive) {  // now the countries and motorways are certain
+                app.traffic.way(t); val before = app.traffic.version.value; app.traffic.wait(2500)
+                if (app.traffic.version.value != before && serious(messages(t, 0.0).second, 0.0)) calculate(f, targets)?.let { t!!.close(); t = it; app.traffic.way(it) }
+            }
             if (!isActive) { t?.close(); return@launch }
-            if (t == null) { _mode.value = Mode.Show(targets.last()); missing.value = Missing(f, targets); return@launch }
-            message.value = null; app.settings.visited(targets.last()); _mode.value = Mode.Preview(t, if (atOnce) null else COUNTDOWN); look(false)
-            for (s in (if (atOnce) 0 else COUNTDOWN) downTo 1) { _mode.value = Mode.Preview(t, s); delay(1000) }
-            if (atOnce) _mode.value = Mode.Preview(t, null)
+            val trip = t; if (trip == null) { _mode.value = Mode.Show(targets.last()); missing.value = Missing(f, targets); return@launch }
+            message.value = null; app.settings.visited(targets.last()); _mode.value = Mode.Preview(trip, if (atOnce) null else COUNTDOWN); look(false)
+            for (s in (if (atOnce) 0 else COUNTDOWN) downTo 1) { _mode.value = Mode.Preview(trip, s); delay(1000) }
+            if (atOnce) _mode.value = Mode.Preview(trip, null)
             start()
         }
     }
@@ -117,7 +127,7 @@ class Session(private val app: ViaroApp) {
         val old = work; begin(m.trip); old?.cancel()
     }
     private fun begin(t: Trip) {
-        _nav.value = null; rerouting.value = false; follow.value = true; _mode.value = Mode.Driving(t); remember(t.targets); scope.launch { look(false) }; lastFix = SystemClock.elapsedRealtimeNanos() / 1e9
+        _nav.value = null; rerouting.value = false; follow.value = true; _mode.value = Mode.Driving(t); remember(t.targets); scope.launch { look(true) }; lastFix = SystemClock.elapsedRealtimeNanos() / 1e9
         app.locator.need("trip", true); NavService.start(app)
         clock?.cancel(); clock = scope.launch { while (isActive) { delay(500); val now = SystemClock.elapsedRealtimeNanos() / 1e9; if (now - lastFix > 2.2) step { Engine.tripTick(it.handle, now) } } }
         app.locator.fix.value?.let { onFix(it) }
@@ -171,7 +181,7 @@ class Session(private val app: ViaroApp) {
             val t = calculate(f, targets); rerouting.value = false
             val old = (_mode.value as? Mode.Driving)?.trip; if (old == null) { t?.close(); return@launch }
             if (t == null) { if (wanted) message.value = why; return@launch }
-            _mode.value = Mode.Driving(t); _nav.value = null; _troubles.value = emptyList(); scope.launch { look(false) }; remember(targets); withContext(engine) { old.close() }
+            app.traffic.way(t); _mode.value = Mode.Driving(t); _nav.value = null; _troubles.value = emptyList(); scope.launch { look(false) }; remember(targets); withContext(engine) { old.close() }
             app.locator.fix.value?.let { onFix(it) }
         }
     }

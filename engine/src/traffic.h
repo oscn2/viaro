@@ -24,6 +24,8 @@ struct Incident {
   bool both = false, positive = true; int delay = 0;                      // seconds, 0 unknown
   double start = 0, end = 0; std::vector<std::pair<double, double>> periods;  // times in seconds since 1970; 0 open
   std::string de, fr, it;
+  // Messages of other sources lie on coordinates instead of numbered places.
+  std::string source, road, text; std::vector<std::vector<std::pair<double, double>>> lines; int heading = -1; bool whole = false; double reach = 35;  // lat, lon in driving direction; one point: a single place; whole: only for who drives all of it, like a closed ramp
   bool active(double now) const;
 };
 struct TrafficNow {  // never changed after it was handed out
@@ -35,12 +37,21 @@ public:
   bool loaded() const { std::lock_guard l(m_m); return m_table != nullptr; }
   // Adds, replaces and revokes messages; full: forget what the answer does not mention. Returns how many are known. Throws on damaged data and then changes nothing.
   size_t feed(std::string_view xml, bool full);
-  std::shared_ptr<TrafficNow const> now(double time) const;  // null without a table
+  // All messages of another country: DATEX II with coordinates, or lines of our own form (see parseLines). Replaces what this source said before.
+  size_t feedDatex(std::string const& source, std::string_view xml, bool lambert72 = false);
+  size_t feedLines(std::string const& source, std::string_view text);
+  void drop(std::string const& source) { put(source, {}); }
+  std::shared_ptr<TrafficNow const> now(double time) const;  // null when nothing was ever loaded
 private:
+  size_t put(std::string const& source, std::vector<Incident> l);
+  std::vector<Incident> m_placed;
   mutable std::mutex m_m; std::shared_ptr<TmcTable const> m_table; std::unordered_map<std::string, Incident> m_all;
 };
 struct ParsedSituation { Incident incident; bool revoked = false; };
 std::vector<ParsedSituation> parseSituations(std::string_view xml);
+std::vector<Incident> parsePlaced(std::string_view xml, bool lambert72);
+// One message per line, separated by tabs: id, kind, start, end, delay, direction (0 as drawn, 1 both, 2 as drawn and only all of it), periods "a-b,a-b", road, text, reach, "lat,lon lat,lon;lat,lon ..."
+std::vector<Incident> parseLines(std::string_view text);
 double parseIsoTime(std::string_view s);  // 0 when unreadable
 
 struct OnRoute { uint32_t incident; double from, to; };  // metres from the start

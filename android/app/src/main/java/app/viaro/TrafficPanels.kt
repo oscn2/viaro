@@ -43,6 +43,9 @@ private fun where(x: Trouble) = listOf(x.road, listOf(x.a, x.b).filter { it.isNo
 
 @Composable fun TrafficSettings(app: ViaroApp) {
     val s = app.settings; val st by app.traffic.state.collectAsStateWithLifecycle(); var key by remember { mutableStateOf(s.trafficKey) }; val scope = rememberCoroutineScope(); val c = LocalContext.current
+    var on by remember { mutableStateOf(s.traffic) }
+    Row(Modifier.fillMaxWidth().clickable { on = !on; s.traffic = on }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) { Text(stringResource(R.string.traffic_show), Modifier.weight(1f)); Switch(on, { on = it; s.traffic = it }) }
+    Text(stringResource(R.string.traffic_open), style = MaterialTheme.typography.bodyMedium)
     Text(stringResource(R.string.traffic_text), style = MaterialTheme.typography.bodyMedium)
     OutlinedButton({ try { c.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://api-manager.opentransportdata.swiss/"))) } catch (_: Exception) {} }) { Text(stringResource(R.string.traffic_get_key)) }
     OutlinedTextField(key, { key = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(stringResource(R.string.traffic_key)) }, visualTransformation = PasswordVisualTransformation())

@@ -58,7 +58,7 @@ Trip::Trip(std::shared_ptr<Atlas const> all_, std::vector<double> const& p, doub
       for (auto const& x : here) {
         auto const& in = traffic->list[x.incident]; int const lost = lostSeconds(in, x.to - x.from); if (!met.try_emplace(in.id, &in).second || !lost) continue;
         fresh = true; double at = 0; double const len = std::max(x.to - x.from, 1.0);
-        for (auto const& q : all.parts) { Roads const& r = *roads[q.layer]; double const m = r.length(q.half) * (q.to - q.from), mid = at + m / 2; at += m; if (mid < x.from - 1 || mid > x.to + 1) continue; if (r.attr(q.half).cls == Ferry) continue;
+        for (auto const& q : all.parts) { Roads const& r = *roads[q.layer]; double const m = r.length(q.half) * (q.to - q.from), mid = at + m / 2, a = at; at += m; if ((mid < x.from - 1 || mid > x.to + 1) && (a > x.from || at < x.to)) continue; if (r.attr(q.half).cls == Ferry) continue;
           uint32_t const c = uint32_t(std::min(in.kind == Trouble::Closure ? 1800.0 : lost * m / len, 7200.0) * 100); cost[{q.layer, q.half}] += c; net.alike(q.layer, q.half, [&](uint32_t k, Half g) { cost[{k, g}] += c; }); }
       }
       if (fresh && round < 6) { for (auto& e : extra) e.clear(); for (auto const& [k, c] : cost) extra[k.first].push_back({k.second, c}); continue; }
@@ -76,15 +76,16 @@ Trip::Trip(std::shared_ptr<Atlas const> all_, std::vector<double> const& p, doub
 std::string Trip::json() const {
   std::string o = m_guide->json(); o.pop_back(); o += ",\"cams\":["; bool f = true;
   for (auto const& c : m_cams) { if (!f) o += ','; f = false; o += "[" + std::to_string(int(c.at)) + "," + std::to_string(c.limit) + "," + std::to_string(c.index) + "]"; }
-  return o + "]}";
+  o += "],\"motorways\":"; std::string all; for (auto const& s : m_guide->stretches) if (s.cls <= MotorwayLink && !s.ref.empty() && (";" + all + ";").find(";" + std::string(s.ref) + ";") == std::string::npos) { if (!all.empty()) all += ';'; all += s.ref; }
+  quote(o, all); return o + "}";
 }
 std::string Trip::troubles(TrafficNow const& t, double from) const {
   std::string o = "{\"avoided\":"; quote(o, m_avoided); o += ",\"list\":["; bool f = true;
   for (auto const& x : onRoute(t, *m_guide)) {
-    if (x.to < from) continue; auto const& i = t.list[x.incident]; auto name = [&](int c) { auto const* q = t.table->find(c); return q ? t.table->text(q->name) : std::string(); }; auto const* q = t.table->find(i.to); double const lost = i.kind == Trouble::Closure ? 0 : lostSeconds(i, x.to - x.from);
+    if (x.to < from) continue; auto const& i = t.list[x.incident]; auto name = [&](int c) { auto const* q = t.table && c ? t.table->find(c) : nullptr; return q ? t.table->text(q->name) : std::string(); }; auto const* q = t.table && i.to ? t.table->find(i.to) : nullptr; double const lost = i.kind == Trouble::Closure ? 0 : lostSeconds(i, x.to - x.from);
     bool const known = std::find(m_known.begin(), m_known.end(), i.id) != m_known.end();
     if (!f) o += ','; f = false; o += "{\"id\":"; quote(o, i.id); o += ",\"kind\":\""; o += kTroubleNames[size_t(i.kind)]; o += "\",\"from\":" + std::to_string(int(x.from)) + ",\"to\":" + std::to_string(int(x.to)) + ",\"lost\":" + std::to_string(int(lost)) + ",\"stated\":" + (i.delay ? "1" : "0") + ",\"new\":" + (known ? "0" : "1");
-    o += ",\"road\":"; quote(o, q ? t.table->text(q->road) : ""); o += ",\"a\":"; quote(o, name(i.from)); o += ",\"b\":"; quote(o, name(i.to)); o += ",\"de\":"; quote(o, i.de); o += ",\"fr\":"; quote(o, i.fr); o += ",\"it\":"; quote(o, i.it); o += '}';
+    o += ",\"road\":"; quote(o, q ? t.table->text(q->road) : i.road); o += ",\"a\":"; quote(o, name(i.from)); o += ",\"b\":"; quote(o, name(i.to)); o += ",\"de\":"; quote(o, i.de); o += ",\"fr\":"; quote(o, i.fr); o += ",\"it\":"; quote(o, i.it); o += ",\"text\":"; quote(o, i.text); o += '}';
   }
   return o + "]}";
 }

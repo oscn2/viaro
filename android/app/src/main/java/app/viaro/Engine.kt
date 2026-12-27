@@ -31,6 +31,9 @@ object Engine {
     @Throws(IOException::class) external fun trafficTables(dir: String)
     @Throws(IOException::class) external fun trafficFeed(xml: ByteArray, full: Boolean): Int
     external fun trafficClear()
+    /** Messages with coordinates. [form] 0: our own lines (see parseLines in traffic.h), 1: DATEX II, 2: the same with Belgian coordinates. Replaces all of [source]. */
+    @Throws(java.io.IOException::class) external fun trafficPlaced(source: String, data: ByteArray, form: Int): Int
+    external fun trafficDrop(source: String)
     @Throws(IOException::class) external fun tripTroubles(trip: Long, at: Double): ByteArray?
     @Throws(IOException::class) external fun tripJson(trip: Long): ByteArray?
     /** lat, lon, metres from the start, ... */

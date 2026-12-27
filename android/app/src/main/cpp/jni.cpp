@@ -92,6 +92,8 @@ JNIEXPORT jbyteArray JNICALL Java_app_viaro_Engine_tripTick(JNIEnv* e, jobject, 
 JNIEXPORT jbyteArray JNICALL Java_app_viaro_Engine_tripAlong(JNIEnv* e, jobject, jlong t, jbyteArray c, jdouble from, jint n) { return guarded<jbyteArray>(e, nullptr, [&]() -> jbyteArray { auto p = trip(t); return p ? bytes(e, p->along(bytes(e, c), from, size_t(n))) : nullptr; }); }
 JNIEXPORT void JNICALL Java_app_viaro_Engine_trafficTables(JNIEnv* e, jobject, jstring d) { guarded<int>(e, 0, [&] { gTraffic.load(str(e, d)); return 0; }); }
 JNIEXPORT jint JNICALL Java_app_viaro_Engine_trafficFeed(JNIEnv* e, jobject, jbyteArray x, jboolean full) { return guarded<jint>(e, 0, [&] { return jint(gTraffic.feed(bytes(e, x), full)); }); }
+JNIEXPORT jint JNICALL Java_app_viaro_Engine_trafficPlaced(JNIEnv* e, jobject, jstring source, jbyteArray x, jint form) { return guarded<jint>(e, 0, [&] { auto const b = bytes(e, x); return jint(form ? gTraffic.feedDatex(str(e, source), b, form == 2) : gTraffic.feedLines(str(e, source), b)); }); }
+JNIEXPORT void JNICALL Java_app_viaro_Engine_trafficDrop(JNIEnv* e, jobject, jstring source) { guarded<int>(e, 0, [&] { gTraffic.drop(str(e, source)); return 0; }); }
 JNIEXPORT void JNICALL Java_app_viaro_Engine_trafficClear(JNIEnv* e, jobject) { guarded<int>(e, 0, [&] { gTraffic.feed("", true); return 0; }); }
 JNIEXPORT jbyteArray JNICALL Java_app_viaro_Engine_tripTroubles(JNIEnv* e, jobject, jlong t, jdouble at) { return guarded<jbyteArray>(e, nullptr, [&]() -> jbyteArray { auto p = trip(t); auto n = gTraffic.now(double(std::time(nullptr))); return p && n ? bytes(e, p->troubles(*n, at)) : nullptr; }); }
 // Progress is polled by the caller from its own thread, so workers never enter Java.
