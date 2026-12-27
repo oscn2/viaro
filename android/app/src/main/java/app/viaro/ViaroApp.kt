@@ -27,8 +27,8 @@ class ViaroApp : Application() {
         if (health.safeMode) MapLibre.getInstance(this, null, WellKnownTileServer.MapLibre, RenderingEngine.Type.OPENGL)
         else MapLibre.getInstance(this, null, WellKnownTileServer.MapLibre)
         MapLibre.setConnected(true)  // tiles are local: never wait for a network
-        val source = MapSource(assets, regions); HttpRequestUtil.setOkHttpClient(source.client()); thread(name = "fonts") { source.warm() }
-        thread(name = "startup") { health.collectSystemReports(); if (!health.safeMode) regions.refresh() }
+        val source = MapSource(assets, regions); HttpRequestUtil.setOkHttpClient(source.client()); HttpRequestUtil.setLogEnabled(false); thread(name = "fonts") { source.warm() }
+        thread(name = "startup") { if (!health.safeMode) regions.refresh(); health.collectSystemReports() }
     }
 
     private fun getProcessNameCompat(): String =

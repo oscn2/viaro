@@ -58,7 +58,7 @@ Pack::Pack(std::string const& path) : m_f(path) {
   Reader r(t);
   for (uint32_t i = 0; i < h.sections; ++i) { auto s = r.raw<PackSection>(); s.name[7] = 0; m_f.view(s.offset, s.size); m_s[s.name] = s; }
   auto d = m_s.find("tiledir"); if (d == m_s.end()) throw Error("region file has no tiles");
-  m_dir = m_f.view(d->second.offset, d->second.size);
+  m_dir = m_f.view(d->second.offset, d->second.size); m_f.soon(m_dir);
   if (crcOf(m_dir) != d->second.crc) throw Error("damaged region file");
   m_count = m_dir.size() / sizeof(TileEntry);
 }
@@ -75,7 +75,7 @@ bool Pack::tile(int z, uint32_t x, uint32_t y, std::string& out) const {
   while (lo < hi) { size_t m = (lo + hi) / 2; if (entry(m).key < key) lo = m + 1; else hi = m; }
   if (lo == m_count) return false;
   auto e = entry(lo); if (e.key != key) return false;
-  auto d = m_f.view(e.offset, e.size);
+  auto d = m_f.view(e.offset, e.size); m_f.soon(d);
   if (crcOf(d) != e.crc) throw Error("damaged tile");
   out = inflate(d); return true;
 }

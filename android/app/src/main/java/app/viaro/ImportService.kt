@@ -69,7 +69,7 @@ class Importer private constructor(private val c: ViaroApp) {
 
     /** Works until the queue is empty or [r] is stopped; [end] gets true when something is left that should go on later. */
     fun start(r: Run, end: (Boolean) -> Unit) { runs.add(r); thread(name = "import") { var left = true
-        try { synchronized(one) { run = r; if (r.stop == Stop.NO) left = work() } } catch (e: Throwable) { Log.e("viaro", "import", e) } finally { runs.remove(r); end(left) } } }
+        try { synchronized(one) { run = r; left = if (r.stop == Stop.NO) work() else r.stop == Stop.PAUSE } } catch (e: Throwable) { Log.e("viaro", "import", e) } finally { runs.remove(r); end(left) } } }
     fun stop(r: Run, how: Stop) { r.stop = how; if (run === r) halt() }
     fun cancel() { runs.forEach { it.stop = Stop.CANCEL }; if (busy) halt() else cleared() }
     private fun halt() { call?.cancel(); Engine.cancelImport() }
@@ -113,7 +113,8 @@ class Importer private constructor(private val c: ViaroApp) {
             if (temp.usableSpace < need) throw IOException(c.getString(R.string.no_space, need / 1_000_000_000.0))
             // Android stops an app without a word when memory runs out. Then try once more with less at a time, not for ever.
             val tries = File(raw, "${src.file}.tries"); val before = try { tries.readText().toInt() } catch (_: Exception) { 0 }; val n = if (before > 0 && !outOfMemory(tries.lastModified())) before - 1 else before
-            if (n >= 3) { tries.delete(); pbf.delete(); throw IOException(c.getString(R.string.no_memory)) }
+            // The download stays: a new try does not have to fetch it again. Older Androids do not tell why they stopped us, so more tries there.
+            if (n >= if (Build.VERSION.SDK_INT < 30) 6 else 3) { tries.delete(); throw IOException(c.getString(R.string.no_memory)) }
             tries.writeText("${n + 1}")
             val done = AtomicBoolean(false)
             val ticker = thread(name = "progress") { while (!done.get()) { status(ImportStatus.Phase.PROCESS, Engine.importPercent()); try { Thread.sleep(500) } catch (_: InterruptedException) {} } }

@@ -33,6 +33,7 @@ data class Road(val name: String, val ref: String, val limit: Int)
 class Session(private val app: ViaroApp) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + CoroutineExceptionHandler { _, e -> Log.e("viaro", "session", e) })
     private val engine = Dispatchers.Default.limitedParallelism(1)
+    private val finder = Dispatchers.Default.limitedParallelism(1)  // looking for a route takes seconds on a slow phone: guidance goes on meanwhile
     private val prefs = app.getSharedPreferences("trip", Context.MODE_PRIVATE)
     private val _mode = MutableStateFlow<Mode>(Mode.Browse); val mode: StateFlow<Mode> = _mode
     private val _nav = MutableStateFlow<NavState?>(null); val nav: StateFlow<NavState?> = _nav
@@ -77,7 +78,7 @@ class Session(private val app: ViaroApp) {
     private fun drop() { work?.cancel(); (_mode.value as? Mode.Preview)?.trip?.close() }
 
     @Volatile private var why = R.string.no_route
-    private suspend fun calculate(from: Fix, targets: List<Place>): Trip? = withContext(engine) {
+    private suspend fun calculate(from: Fix, targets: List<Place>): Trip? = withContext(finder) {
         val p = DoubleArray(2 + targets.size * 2); p[0] = from.lat; p[1] = from.lon; targets.forEachIndexed { i, t -> p[2 + i * 2] = t.lat; p[3 + i * 2] = t.lon }
         val dark = (p.indices step 2).any { !app.regions.known(p[it], p[it + 1]) }; why = if (dark) R.string.no_map_there else R.string.no_route
         if (dark) return@withContext null  // the engine would take the nearest road it knows, which may be far off
@@ -139,7 +140,7 @@ class Session(private val app: ViaroApp) {
         lastFix = f.time.coerceAtLeast(lastFix)
         if (driving) step { Engine.tripUpdate(it.handle, f.lat, f.lon, f.speed, f.bearing, f.accuracy, f.time) }
         else if (f.speed > 3) scope.launch {
-            val r = app.regions.at(f.lat, f.lon) ?: run { _road.value = null; return@launch }; app.regions.prepare()
+            val r = withContext(engine) { app.regions.at(f.lat, f.lon) } ?: run { _road.value = null; return@launch }; app.regions.prepare()
             val o = withContext(engine) { try { Engine.roadAt(r.handle, f.lat, f.lon, f.bearing)?.let { org.json.JSONObject(String(it)) } } catch (_: Exception) { null } }
             _road.value = o?.let { Road(it.getString("name"), it.getString("ref"), it.getInt("limit")) }; if (!driving) speed(f.speed, _road.value?.limit ?: 0)
         } else if (f.speed in 0.0..1.0) _road.value = null

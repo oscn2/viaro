@@ -18,7 +18,7 @@ class MapSource(private val assets: AssetManager, private val regions: Regions) 
     private val binary = "application/x-protobuf".toMediaType()
 
     fun client(): OkHttpClient = OkHttpClient.Builder()
-        .dispatcher(Dispatcher().apply { maxRequests = 32; maxRequestsPerHost = 32 })
+        .dispatcher(Dispatcher().apply { val n = Runtime.getRuntime().availableProcessors().coerceIn(4, 8); maxRequests = n; maxRequestsPerHost = n })
         .addInterceptor(this).build()
 
     override fun intercept(chain: Interceptor.Chain): Response {

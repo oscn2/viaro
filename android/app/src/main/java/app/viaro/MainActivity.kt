@@ -124,7 +124,7 @@ class MainActivity : ComponentActivity() {
         }
         // Drawing everything anew empties the map for a moment: only when a new or deleted map can be seen.
         LaunchedEffect(maps) { if (!drawn) shown = maps else { val new = maps.filter { it !in shown }; val less = shown.any { o -> maps.none { it.source.id == o.source.id } }
-            while (shown != maps) { if (less || driver.sees { la, lo -> new.any { Engine.detailed(it.handle, la, lo) } }) shown = maps else delay(700) } } }
+            while (shown != maps) { if (less || lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) && driver.sees { la, lo -> new.any { Engine.detailed(it.handle, la, lo) } }) shown = maps else delay(700) } } }
         val driving = mode is Mode.Driving
         LaunchedEffect(driving, drawn) { driver.setCalm(driving); driver.map?.uiSettings?.isCompassEnabled = !driving }
         LaunchedEffect(driving) {
@@ -148,8 +148,7 @@ class MainActivity : ComponentActivity() {
                     val f = mark ?: withContext(Dispatchers.Default) { try { app.regions.at(p.latitude, p.longitude)?.let { r -> Engine.describe(r.handle, p.latitude, p.longitude, reach)?.let { Place.of(org.json.JSONObject(String(it))) } } } catch (_: Exception) { null } }
                     if (f != null) session.show(f.copy(metres = -1.0)) else session.browse() }
             }, onHold = { p -> if (!session.driving) session.show(Place(getString(R.string.dropped_pin), p.latitude, p.longitude, "%.5f, %.5f".format(java.util.Locale.ROOT, p.latitude, p.longitude))) }, onDrawn = { drawn = true })
-            driver.puck?.let { k -> val s = 46.dp; val h = with(den) { s.toPx() / 2 }
-                Image(arrow, null, Modifier.offset { IntOffset((k.x - h).toInt(), (k.y - h).toInt()) }.size(s).graphicsLayer { rotationX = k.tilt * .8f; rotationZ = k.turn; cameraDistance = 20f }) }
+            Puck(driver)
 
             val area = Modifier.safeDrawingPadding().padding(10.dp).then(if (wide) Modifier.width(370.dp) else Modifier.fillMaxWidth())
             // Top: search or the next turn
@@ -189,6 +188,9 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** The arrow moves with every frame: its place is only read while drawing, so that nothing else is worked out again. */
+    @Composable private fun Puck(driver: MapDriver) = Image(arrow, null, Modifier.size(46.dp).graphicsLayer { val k = driver.puck
+        if (k == null) alpha = 0f else { translationX = k.x - size.width / 2; translationY = k.y - size.height / 2; rotationX = k.tilt * .8f; rotationZ = k.turn; cameraDistance = 20f } })
     private val arrow by lazy { MapDriver.arrow(this, 46f).asImageBitmap() }
     private fun locked() = session().driving && getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked
     private fun session() = app.session

@@ -21,9 +21,13 @@ MappedFile::MappedFile(std::string const& path, bool sequential) {
     void* p = ::mmap(nullptr, m_size, PROT_READ, MAP_SHARED, fd, 0);
     if (p == MAP_FAILED) { auto e = ioError("cannot map " + path); ::close(fd); m_size = 0; throw e; }
     m_data = static_cast<uint8_t const*>(p);
-    ::madvise(p, m_size, sequential ? MADV_SEQUENTIAL : MADV_RANDOM);
+    if (sequential) ::madvise(p, m_size, MADV_SEQUENTIAL);  // else as usual, with reading ahead: MADV_RANDOM made the first use up to six times slower
   }
   ::close(fd);
+}
+void MappedFile::soon(std::string_view d) const {
+  if (d.empty()) return;
+  auto const page = uintptr_t(::sysconf(_SC_PAGESIZE)), from = reinterpret_cast<uintptr_t>(d.data()) & ~(page - 1), to = reinterpret_cast<uintptr_t>(d.data()) + d.size(); ::madvise(reinterpret_cast<void*>(from), to - from, MADV_WILLNEED);
 }
 MappedFile::~MappedFile() { if (m_data) ::munmap(const_cast<uint8_t*>(m_data), m_size); }
 

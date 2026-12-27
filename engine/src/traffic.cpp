@@ -1,6 +1,7 @@
 #include "traffic.h"
 #include "geom.h"
 #include <algorithm>
+#include <ctime>
 #include <charconv>
 #include <cmath>
 #include <map>
@@ -165,6 +166,7 @@ bool Incident::active(double now) const {
 size_t Traffic::feed(SV xml, bool full) {
   auto l = parseSituations(xml); std::lock_guard g(m_m); if (full) m_all.clear();
   for (auto& s : l) { std::string id = s.incident.id; if (s.revoked) m_all.erase(id); else m_all[id] = std::move(s.incident); }
+  double const old = double(std::time(nullptr)) - 86400; std::erase_if(m_all, [&](auto const& x) { return x.second.end > 0 && x.second.end < old; });  // over for a day
   return m_all.size();
 }
 std::shared_ptr<TrafficNow const> Traffic::now(double time) const {

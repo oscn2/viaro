@@ -45,7 +45,7 @@ class Regions(private val context: Context) {
 
     /** Opens new regions and newer versions, closes deleted ones. Cheap when nothing changed. Not for the main thread. */
     @Synchronized fun refresh() {
-        if (world == 0L) world()
+        if (world == 0L) { world(); dir.listFiles { f -> f.name.endsWith(".damaged") }?.forEach { it.delete() } }  // kept by older versions
         val files = dir.listFiles { f -> f.name.endsWith(".viaro") }.orEmpty().associateWith { it.lastModified() }; val old = _all.value; val now = ArrayList<Open>()
         val (known, fresh) = files.toList().partition { (f, stamp) -> prefs.getLong(source(f).file, 0) == stamp }
         for ((f, stamp) in known) { val s = source(f); now.add(old.firstOrNull { it.source.file == s.file && it.stamp == stamp } ?: open(f, s, stamp, false) ?: continue) }
@@ -60,7 +60,8 @@ class Regions(private val context: Context) {
         Open(s, h, stamp, f.length(), Engine.hasRoads(h), Engine.hasCameras(h))
     } catch (e: Exception) {
         Log.e("viaro", "region ${s.id} cannot be opened", e)
-        File(dir, "${s.file}.damaged").let { d -> d.delete(); f.renameTo(d) }  // offer a new download, do not fail again
+        // Really broken: offer a new download, do not fail again. Anything else, like too little memory just now, may work the next time.
+        if (e.message.orEmpty().let { m -> BROKEN.any { it in m } }) f.delete()
         null
     }
     private fun show(l: List<Open>) {
@@ -80,6 +81,8 @@ class Regions(private val context: Context) {
     } catch (e: Exception) { Log.e("viaro", "world map", e) }
 
     companion object {
+        /** What the engine says about files that will never open. */
+        private val BROKEN = listOf("damaged", "not a region file", "another version", "incomplete", "has no tiles")
         /** Raised when newer versions take more out of the raw data: older regions are then renewed like those that are two weeks old. */
         const val RULES = 1
         fun switzerland(c: Context) = RegionSource("switzerland", c.getString(R.string.switzerland), "https://download.geofabrik.de/europe/switzerland-latest.osm.pbf")

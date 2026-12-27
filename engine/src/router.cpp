@@ -1,5 +1,6 @@
 #include "router.h"
 #include <algorithm>
+#include <unordered_set>
 #include <cmath>
 #include <queue>
 namespace viaro {
@@ -63,19 +64,20 @@ uint32_t Router::turnCost(Half a, Half b) const {
 }
 
 std::vector<Snap> Router::snap(Pt p, double maxM, size_t count) const {
-  double const mpu = metresPerUnit(p.y); int const reach = int(maxM / mpu) >> kCellShift; std::vector<Snap> found; std::vector<Pt> pts; std::vector<uint32_t> seen;
+  double const mpu = metresPerUnit(p.y); int const reach = int(maxM / mpu) >> kCellShift; std::vector<Snap> found; std::vector<Pt> pts; std::unordered_set<uint32_t> seen;
   int const cx = p.x >> kCellShift, cy = p.y >> kCellShift, rings = std::min(reach + 1, 40);
   for (int r = 0; r <= rings; ++r) {
     // Everything in ring r is at least (r - 1) cells away: stop once enough is closer than that.
     if (found.size() >= count && r > 1) { std::sort(found.begin(), found.end(), [](auto& a, auto& b) { return a.metres < b.metres; }); if (found[count - 1].metres < (r - 1) * (1 << kCellShift) * mpu) break; }
     for (int x = cx - r; x <= cx + r; ++x) for (int y = cy - r; y <= cy + r; ++y) {
       if (std::max(std::abs(x - cx), std::abs(y - cy)) != r || x < 0 || y < 0) continue;
+      auto gap = [](int32_t v, int c) { double const lo = double(c) * (1 << kCellShift); return std::max({0.0, lo - v, v - lo - (1 << kCellShift)}); };
+      if (std::hypot(gap(p.x, x), gap(p.y, y)) * mpu > maxM) continue;  // the whole cell is too far away
       uint32_t cell = uint32_t(x) << 15 | uint32_t(y);
       for (auto it = std::lower_bound(m_r.cells.begin(), m_r.cells.end(), CellEdge{cell, 0}); it != m_r.cells.end() && it->cell == cell; ++it) {
         auto const& e = m_r.edges[it->edge]; if (e.flags & Island) continue;
         auto const& a = m_r.attrs[e.attr]; if (a.cls == Ferry || a.cls == CarTrain) continue;
-        if (std::find(seen.begin(), seen.end(), it->edge) != seen.end()) continue;
-        seen.push_back(it->edge);
+        if (!seen.insert(it->edge).second) continue;
         pts.clear(); m_r.shape(it->edge * 2, pts); double best = 1e18, at = 0, len = 0; Pt bp{};
         for (size_t i = 1; i < pts.size(); ++i) {
           double ax = pts[i - 1].x, ay = pts[i - 1].y, dx = pts[i].x - ax, dy = pts[i].y - ay, l = dx * dx + dy * dy, t = l > 0 ? std::clamp(((p.x - ax) * dx + (p.y - ay) * dy) / l, 0.0, 1.0) : 0;

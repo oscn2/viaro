@@ -4,7 +4,6 @@
 #include "importer.h"
 #include "tiles.h"
 #include <list>
-#include <unordered_map>
 #include <algorithm>
 #include <cmath>
 #include <ctime>
@@ -29,12 +28,13 @@ template <class R, class F> R guarded(JNIEnv* e, R fail, F&& f) {
   return fail;
 }
 // All these regions as one road network; kept until another set is asked for or one of them is closed.
-std::mutex gJoin; std::vector<jlong> gJoined; std::shared_ptr<Atlas const> gAtlas;
+std::mutex gBuild, gJoin; std::vector<jlong> gJoined; std::shared_ptr<Atlas const> gAtlas;
 std::shared_ptr<Atlas const> atlas(JNIEnv* e, jlongArray hs) {
   std::vector<jlong> ids(size_t(hs ? e->GetArrayLength(hs) : 0)); if (!ids.empty()) e->GetLongArrayRegion(hs, 0, jsize(ids.size()), ids.data());
-  std::lock_guard l(gJoin); if (gAtlas && ids == gJoined) return gAtlas;
+  std::lock_guard one(gBuild); { std::lock_guard l(gJoin); if (gAtlas && ids == gJoined) return gAtlas; gAtlas.reset(); gJoined.clear(); }
   std::vector<std::shared_ptr<Region const>> rs; for (jlong h : ids) if (auto p = get(h)) rs.push_back(std::move(p));
-  gAtlas.reset(); gAtlas = std::make_shared<Atlas const>(std::move(rs)); gJoined = ids; return gAtlas;
+  auto made = std::make_shared<Atlas const>(std::move(rs));  // takes seconds with many regions: closing one must not wait for it
+  std::lock_guard l(gJoin); if (std::all_of(ids.begin(), ids.end(), [](jlong h) { return get(h) != nullptr; })) { gAtlas = made; gJoined = ids; } return made;
 }
 // Finished tiles of the last places and zoom levels: the map view asks for the same one again at each zoom level above 14 and when coming back.
 class TileMemory {
@@ -43,11 +43,11 @@ public:
   void put(std::vector<jlong> const& of, uint64_t key, std::string const& t) {
     std::lock_guard l(m_m); if (of != m_of) { m_l.clear(); m_at.clear(); m_size = 0; m_of = of; }
     if (m_at.count(key)) return;
-    m_l.emplace_front(key, t); m_at[key] = m_l.begin(); m_size += t.size();
-    while (m_size > kMost) { m_size -= m_l.back().second.size(); m_at.erase(m_l.back().first); m_l.pop_back(); }
+    m_l.emplace_front(key, t); m_at[key] = m_l.begin(); m_size += t.size() + kEach;
+    while (m_size > kMost) { m_size -= m_l.back().second.size() + kEach; m_at.erase(m_l.back().first); m_l.pop_back(); }
   }
 private:
-  static constexpr size_t kMost = 24u << 20;
+  static constexpr size_t kMost = 24u << 20, kEach = 150;  // empty tiles take room too
   std::mutex m_m; std::vector<jlong> m_of; std::list<std::pair<uint64_t, std::string>> m_l; std::unordered_map<uint64_t, std::list<std::pair<uint64_t, std::string>>::iterator> m_at; size_t m_size = 0;
 } gTiles;
 }  // namespace
@@ -55,11 +55,11 @@ extern "C" {
 JNIEXPORT jlong JNICALL Java_app_viaro_Engine_open(JNIEnv* e, jobject, jstring path) {
   return guarded<jlong>(e, 0, [&] { auto p = std::make_shared<Region const>(str(e, path)); std::unique_lock l(gLock); gPacks[gNext] = std::move(p); return gNext++; });
 }
-JNIEXPORT void JNICALL Java_app_viaro_Engine_close(JNIEnv*, jobject, jlong h) { { std::lock_guard l(gJoin); if (std::find(gJoined.begin(), gJoined.end(), h) != gJoined.end()) { gAtlas.reset(); gJoined.clear(); } } std::unique_lock l(gLock); gPacks.erase(h); }
+JNIEXPORT void JNICALL Java_app_viaro_Engine_close(JNIEnv*, jobject, jlong h) { { std::unique_lock l(gLock); gPacks.erase(h); } std::lock_guard l(gJoin); if (std::find(gJoined.begin(), gJoined.end(), h) != gJoined.end()) { gAtlas.reset(); gJoined.clear(); } }
 // The tile of all these regions together. With a world map: its tile, without what the regions show better themselves.
 JNIEXPORT jbyteArray JNICALL Java_app_viaro_Engine_tile(JNIEnv* e, jobject, jlong world, jlongArray hs, jint z, jint x, jint y) {
   return guarded<jbyteArray>(e, nullptr, [&]() -> jbyteArray {
-    if (z < 0 || x < 0 || y < 0 || z > 20) return nullptr;
+    if (z < 0 || x < 0 || y < 0 || z > 20 || x >> z || y >> z) return nullptr;
     std::vector<jlong> ids(size_t(hs ? e->GetArrayLength(hs) : 0)); if (!ids.empty()) e->GetLongArrayRegion(hs, 0, jsize(ids.size()), ids.data());
     std::vector<std::shared_ptr<Region const>> rs; for (jlong h : ids) if (auto p = get(h)) rs.push_back(std::move(p)); std::string t;
     if (world) { auto w = get(world); if (!w || !w->pack.tile(z, uint32_t(x), uint32_t(y), t)) return nullptr; return bytes(e, z < 5 || rs.empty() ? t : withoutCovered(t, z, uint32_t(x), uint32_t(y), [&](Pt p) { return std::any_of(rs.begin(), rs.end(), [&](auto const& r) { return r->covers(p); }); })); }

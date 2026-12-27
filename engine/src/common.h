@@ -82,6 +82,7 @@ public:
     if (off > m_size || len > m_size - off) throw Error("read outside file");
     return {reinterpret_cast<char const*>(m_data + off), size_t(len)};
   }
+  void soon(std::string_view part) const;  // this part of the file is needed now: read it in one go
 private:
   uint8_t const* m_data = nullptr;
   size_t m_size = 0;

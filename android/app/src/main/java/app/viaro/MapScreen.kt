@@ -21,6 +21,9 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapLibreMap
@@ -77,11 +80,12 @@ fun MapScreen(stamp: Long?, driver: MapDriver, modifier: Modifier = Modifier, on
     LaunchedEffect(map, stamp, dark) {
         val m = map ?: return@LaunchedEffect; if (stamp == null) return@LaunchedEffect  // not looked yet which maps there are
         try {
+            val icons = withContext(Dispatchers.Default) { PoiIcons.all(context, dark).map { android.util.Pair(it.key, it.value) }.toTypedArray() }
             val style = Style.Builder().fromJson(MapStyle.json(context, dark, stamp))
-                .withImage("dot", MapStyle.symbol(context, false), true).withImage("triangle", MapStyle.symbol(context, true), true).withBitmapImages(*PoiIcons.all(context, dark).map { android.util.Pair(it.key, it.value) }.toTypedArray())
+                .withImage("dot", MapStyle.symbol(context, false), true).withImage("triangle", MapStyle.symbol(context, true), true).withBitmapImages(*icons)
             m.setStyle(style) { driver.styled(it, dark); onDrawn() }
         }
-        catch (e: Exception) { Log.e("viaro", "style", e) }
+        catch (e: CancellationException) { throw e } catch (e: Exception) { Log.e("viaro", "style", e) }
     }
     AndroidView({ view }, modifier)
 }

@@ -18,6 +18,7 @@ import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.layers.CircleLayer
@@ -57,8 +58,8 @@ class MapDriver(private val c: Context, private val session: Session, private va
     private var frame = 0L; private var puckDrawn = 0L; private var passedDrawn = -1e9; private var turnDrawn = -1; private var gliding = 0f; private var state: NavState? = null; private var stateAt = 0.0; private var v = 0.0
     private val tmp = DoubleArray(3)
 
-    fun attach(m: MapLibreMap, mapView: View) {
-        map = m; view = mapView; m.addOnCameraMoveListener { buildings(false) }; var x = 0f; var y = 0f; val slop = ViewConfiguration.get(c).scaledTouchSlop
+    fun attach(m: MapLibreMap, mapView: MapView) {
+        map = m; view = mapView; m.addOnCameraMoveListener { buildings(false) }; mapView.addOnDidFinishRenderingFrameListener(MapView.OnDidFinishRenderingFrameListener { _, _, _ -> drawnFrames++ }); var x = 0f; var y = 0f; val slop = ViewConfiguration.get(c).scaledTouchSlop
         mapView.setOnTouchListener { _, e ->
             touched()
             when (e.actionMasked) { MotionEvent.ACTION_DOWN -> { x = e.x; y = e.y }
@@ -68,7 +69,7 @@ class MapDriver(private val c: Context, private val session: Session, private va
         }
     }
     fun touched() { lastTouch = SystemClock.elapsedRealtime() }
-    fun run(yes: Boolean) { if (yes && !running) { running = true; frame = 0; dirty = true; Choreographer.getInstance().postFrameCallback(this) } else if (!yes) running = false }
+    fun run(yes: Boolean) { if (yes && !running) { running = true; frame = 0; dirty = true; Choreographer.getInstance().postFrameCallback(this) } else if (!yes) { running = false; Choreographer.getInstance().removeFrameCallback(this) } }
     fun detach() { run(false); map = null; view = null; style = null }
 
     // ---- layers ----
@@ -103,11 +104,24 @@ class MapDriver(private val c: Context, private val session: Session, private va
     private var calm = false
     /** Buildings in 3D take more than half the time a piece of the map needs, and from straight above nobody sees it: only while the map is tilted. */
     private fun buildings(fresh: Boolean) {
-        val tilt = map?.cameraPosition?.tilt ?: return; val yes = tilt > if (solid) 3.0 else 8.0; if (yes == solid && !fresh) return
+        val tilt = map?.cameraPosition?.tilt ?: return; val yes = tilt > (if (solid) 3.0 else 8.0) && !(weak && following); if (yes == solid && !fresh) return
         val s = style?.takeIf { it.isFullyLoaded } ?: return; solid = yes
         s.getLayer("building")?.setProperties(visibility(if (yes) Property.VISIBLE else Property.NONE)); s.getLayer("building_flat")?.maxZoom = if (yes) 15f else 25.5f
     }
     private var solid = false
+    /** This phone cannot draw 3D buildings quickly enough while the map follows the driver; then they stay flat there. Measured, and again after each update. */
+    private val prefs = c.getSharedPreferences("map", Context.MODE_PRIVATE); private var weak = prefs.getInt("weak", 0) == BuildConfig.VERSION_CODE
+    private var drawnFrames = 0; private var countedFrom = 0L; private var slowTimes = 0; private var following = false
+    /** Called for each frame that moves the map. Three times 4 seconds with less than 18 pictures a second: too slow. */
+    private fun pace() {
+        if (weak || !solid) { countedFrom = 0; return }
+        if (countedFrom == 0L || frame - lastMoved > 400_000_000L) { countedFrom = frame; drawnFrames = 0 }
+        else if (frame - countedFrom > 4_000_000_000L) { val rate = drawnFrames / ((frame - countedFrom) / 1e9); countedFrom = frame; drawnFrames = 0; if (rate < 18) slowTimes++ else slowTimes = 0
+            if (slowTimes >= 3) { weak = true; if (ImportStatus.read(c)?.running != true) prefs.edit().putInt("weak", BuildConfig.VERSION_CODE).apply();  // while a map is prepared any phone is slow: only for this time
+                android.util.Log.i("viaro", "buildings stay flat: %.0f pictures a second".format(java.util.Locale.ROOT, rate)) } }
+        lastMoved = frame
+    }
+    private var lastMoved = 0L
     fun setPins(l: List<Place>) { if (l != pins) { pins = l; drawPins() } }
     private fun drawPins() { src("pins")?.setGeoJson(FeatureCollection.fromFeatures(pins.map { Feature.fromGeometry(Point.fromLngLat(it.lon, it.lat)) })) }
     fun setMarks(l: List<Bookmark>) { if (l != marks) { marks = l; drawMarks() } }
@@ -151,8 +165,8 @@ class MapDriver(private val c: Context, private val session: Session, private va
         known = true
         val moved = dirty || metresBetween(oldLat, oldLon, lat, lon) > .02 || abs(oldBrg - brg) > .05; val h = view?.height ?: 0; val wd = view?.width ?: 0
         if (session.follow.value && h > 0) {
-            gliding = (gliding + (dt / .7).toFloat()).coerceAtMost(1f); val cam = m.cameraPosition
-            val begins = gliding <= dt / .7; if (begins) { zoom = cam.zoom; tilt = cam.tilt; camBrg = cam.bearing }
+            val begins = !following; following = true; gliding = (gliding + (dt / .7).toFloat()).coerceAtMost(1f); val cam = m.cameraPosition
+            if (begins) { zoom = cam.zoom; tilt = cam.tilt; camBrg = cam.bearing }
             val fast = driving || f.speed > 4; val toTurn = if (driving) s?.toNext ?: 1e9 else 1e9; val k = f.speed.coerceAtLeast(0.0) * 3.6
             var z = when { !fast -> if (zoom < 14.5) 16.0 else zoom; k < 35 -> 17.0; k < 60 -> 17.0 - (k - 35) * .024; k < 100 -> 16.4 - (k - 60) * .022; else -> (15.5 - (k - 100) * .022).coerceAtLeast(14.7) }
             if (fast && toTurn < 350 && k > 35) z = maxOf(z, 16.6)
@@ -161,7 +175,7 @@ class MapDriver(private val c: Context, private val session: Session, private va
             if (begins && (abs(z - zoom) > 2.5 || (cam.target?.let { metresBetween(it.latitude, it.longitude, lat, lon) } ?: 1e9) > 3 * wd / den * 78_271.5 * cos(Math.toRadians(lat)) / Math.pow(2.0, zoom))) { zoom = z; tilt = wantTilt; camBrg = wantBrg; gliding = 1f }
             val ez = 1 - exp(-dt / 1.1); zoom += (z - zoom) * ez; tilt += (wantTilt - tilt) * ez; camBrg = near(camBrg, wantBrg, if (gliding < 1) .12 else 1 - exp(-dt / .3))
             if (moved || abs(z - zoom) > .002 || abs(wantTilt - tilt) > .05 || gliding < 1) {
-                dirty = false; val g = gliding * gliding * (3 - 2 * gliding); val from = cam.target
+                dirty = false; pace(); val g = gliding * gliding * (3 - 2 * gliding); val from = cam.target
                 val target = if (g >= 1 || from == null) LatLng(lat, lon) else LatLng(from.latitude + (lat - from.latitude) * g, from.longitude + (lon - from.longitude) * g)
                 // The arrow sits in the lower part of the free area, so more of the way ahead is visible.
                 val p = padding; val free = (h - p[1] - p[3]).coerceAtLeast(100.0); val top = if (fast) p[1] + free * .45 else p[1]
@@ -171,7 +185,7 @@ class MapDriver(private val c: Context, private val session: Session, private va
                 if (g >= 1) { if (puckDrawn >= 0) { src("puck")?.setGeoJson(nothing); puckDrawn = -1 } } else drawPuck()
             }
         } else {
-            gliding = 0f; if (puck != null) { puck = null; puckDrawn = 0; dirty = true }
+            gliding = 0f; following = false; if (puck != null) { puck = null; puckDrawn = 0; dirty = true }
             if ((moved || puckDrawn <= 0) && frame - puckDrawn > 90_000_000L) { dirty = false; drawPuck() }
         }
     }
