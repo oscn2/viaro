@@ -265,4 +265,24 @@
     <string name="paths_text">Die Karte %1$s hat noch keine Wege für Velo und zu Fuss. Sie wird neu geladen und etwa %2$s grösser.</string>
     <string name="paths_loading">Die Wege für %s werden geladen. Sie können Viaro weiter benutzen.</string>
     <string name="paths_setting">Karten bekommen die Wege mit der nächsten Aktualisierung und sind dann etwa 40 % grösser.</string>
+    <string name="by_train">Zug und Bus</string>
+    <string name="ride_there">Verbindungen</string>
+    <string name="ride_notice">Braucht Internet. Start und Ziel gehen an den Fahrplandienst.</string>
+    <string name="ride_now">Jetzt</string>
+    <string name="ride_from">Ab %s</string>
+    <string name="ride_later">Spätere Verbindungen</string>
+    <string name="ride_none">Keine Verbindung gefunden.</string>
+    <string name="ride_failed">Der Fahrplan ist nicht erreichbar.</string>
+    <string name="again">Nochmals</string>
+    <string name="ride_track">Gleis %s</string>
+    <string name="ride_direct">Direkt</string>
+    <string name="ride_changes">Umsteigen: %d</string>
+    <string name="ride_cancelled">Fällt aus</string>
+    <string name="ride_missed">Umsteigen in %s klappt vielleicht nicht</string>
+    <string name="ride_walk">Zu Fuss</string>
+    <string name="ride_stops">Halte: %d</string>
+    <string name="ride_go">Los</string>
+    <string name="ride_dir">nach %s</string>
+    <string name="ride_source_ch">Fahrplandaten: opentransportdata.swiss</string>
+    <string name="ride_source_world">Fahrplandaten: transitous.org/sources</string>
 </resources>

@@ -125,11 +125,11 @@ class MainActivity : ComponentActivity() {
         val flags by app.flags.all.collectAsStateWithLifecycle(); var flagId by rememberSaveable { mutableLongStateOf(0L) }; var flagShort by rememberSaveable { mutableStateOf(false) }; var flagMore by remember { mutableStateOf(false) }  // details open: someone is writing
         val flag = flags.firstOrNull { it.id == flagId }
         var trace by remember { mutableStateOf<Pair<Logged, List<Moment>>?>(null) }
-        LaunchedEffect(trace, drawn, flag?.way?.size, flagId, driving0) { val old = if (trace == null && !driving0) flag?.way.orEmpty().map { doubleArrayOf(it.lat, it.lon) } else emptyList(); val l = trace?.second.orEmpty().map { doubleArrayOf(it.lat, it.lon) }; driver.setTrace(l.ifEmpty { old }); if (l.size > 1) { session.follow.value = false; delay(100); driver.showAll(l) } }
+        val rail = (mode as? Mode.Ride)?.chosen; LaunchedEffect(trace, drawn, flag?.way?.size, flagId, driving0, rail?.key) { val old = if (trace == null && !driving0) flag?.way.orEmpty().map { doubleArrayOf(it.lat, it.lon) } else emptyList(); val l = rail?.line ?: trace?.second.orEmpty().map { doubleArrayOf(it.lat, it.lon) }; driver.setTrace(l.ifEmpty { old }); if (l.size > 1) { session.follow.value = false; delay(200); driver.showAll(l) } }
         LaunchedEffect(mode) { if (mode !is Mode.Browse) trace = null }
         LaunchedEffect(flagId) { val f = app.flags.all.value.firstOrNull { it.id == flagId }; if (f != null && !session.driving && !flagShort) { trace = null; delay(120); driver.goTo(f.lat, f.lon, 17.0) } }
         LaunchedEffect(mode, flag?.lat, flag?.lon) {
-            driver.setPins(listOfNotNull(flag?.let { Place("", it.lat, it.lon) }) + when (val m = mode) { is Mode.Show -> listOf(m.place); is Mode.Calculating -> m.targets; is Mode.Preview -> m.trip.targets; is Mode.Driving -> m.trip.targets; else -> emptyList() })
+            driver.setPins(listOfNotNull(flag?.let { Place("", it.lat, it.lon) }) + when (val m = mode) { is Mode.Show -> listOf(m.place); is Mode.Calculating -> m.targets; is Mode.Preview -> m.trip.targets; is Mode.Driving -> m.trip.targets; is Mode.Ride -> listOf(m.place); else -> emptyList() })
         }
         LaunchedEffect(mode) {
             (mode as? Mode.Show)?.place?.let { delay(60); driver.goTo(it.lat, it.lon, (driver.map?.cameraPosition?.zoom ?: 15.0).coerceIn(14.5, 17.5)) }
@@ -144,9 +144,9 @@ class MainActivity : ComponentActivity() {
             if (driving) { page = ""; window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) } else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
         // Nobody touched anything for 15 s while driving: close menus and follow again.
-        LaunchedEffect(driving) { while (true) { delay(1000); if ((driving || (app.locator.fix.value?.speed ?: 0.0) > 4 && mode is Mode.Browse) && android.os.SystemClock.elapsedRealtime() - driver.lastTouch > (if (session.way == 2) 600_000 else if (flagMore) 90_000 else 15_000)) { if (flagId != 0L && (driving || flagShort)) flagId = 0; if (page == "along" || driving) page = ""; if (page.isEmpty()) session.follow.value = true } } }
+        LaunchedEffect(driving) { while (true) { delay(1000); if ((driving || (app.locator.fix.value?.speed ?: 0.0) > 4 && mode is Mode.Browse) && android.os.SystemClock.elapsedRealtime() - driver.lastTouch > (if (session.way == 2 || mode is Mode.Ride) 600_000 else if (flagMore) 90_000 else 15_000)) { if (flagId != 0L && (driving || flagShort)) flagId = 0; if (page == "along" || driving) page = ""; if (page.isEmpty()) session.follow.value = true } } }
         LaunchedEffect(message) { if (message != null) { delay(6000); session.message.value = null } }
-        BackHandler(flag != null || trace != null || page.isNotEmpty() || (mode !is Mode.Browse && !driving)) { if (page.isNotEmpty()) page = "" else if (flag != null) flagId = 0 else if (trace != null) trace = null else session.browse() }
+        BackHandler(flag != null || trace != null || page.isNotEmpty() || (mode !is Mode.Browse && !driving)) { if (page.isNotEmpty()) page = "" else if (flag != null) flagId = 0 else if (trace != null) trace = null else session.back() }
 
         var topH by remember { mutableIntStateOf(0) }; var bottomH by remember { mutableIntStateOf(0) }; val wide = LocalConfiguration.current.screenWidthDp > LocalConfiguration.current.screenHeightDp
         val den = LocalDensity.current; val side = with(den) { if (wide) 390.dp.toPx().toDouble() else 0.0 }
@@ -160,7 +160,7 @@ class MainActivity : ComponentActivity() {
                     if (mark == null && app.regions.looked.value && !app.health.safeMode && !app.regions.known(p.latitude, p.longitude)) { wish = Wish(p.latitude, p.longitude); return@launch }
                     val f = mark ?: withContext(Dispatchers.Default) { try { app.regions.at(p.latitude, p.longitude)?.let { r -> Engine.describe(r.handle, p.latitude, p.longitude, reach)?.let { Place.of(org.json.JSONObject(String(it))) } } } catch (_: Exception) { null } }
                     if (f != null) session.show(f.copy(metres = -1.0)) else session.browse() }
-            }, onHold = { p -> if (!session.driving) session.show(Place(getString(R.string.dropped_pin), p.latitude, p.longitude, "%.5f, %.5f".format(java.util.Locale.ROOT, p.latitude, p.longitude))) }, onDrawn = { drawn = true })
+            }, onHold = { p -> if (!session.driving && session.mode.value !is Mode.Ride) session.show(Place(getString(R.string.dropped_pin), p.latitude, p.longitude, "%.5f, %.5f".format(java.util.Locale.ROOT, p.latitude, p.longitude))) }, onDrawn = { drawn = true })
             Puck(driver)
 
             val area = Modifier.safeDrawingPadding().padding(10.dp).then(if (wide) Modifier.width(370.dp) else Modifier.fillMaxWidth())
@@ -173,7 +173,7 @@ class MainActivity : ComponentActivity() {
             }
             // Bottom: what belongs to the current step
             Column(Modifier.align(Alignment.BottomStart).then(area).onSizeChanged { bottomH = it.height + 20 }, Arrangement.spacedBy(8.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+                Row(Modifier.fillMaxWidth().onSizeChanged { driver.buttons = it.height }, verticalAlignment = Alignment.Bottom) {
                     val onRoad = driving || (fix?.speed ?: 0.0) > 3
                     if (onRoad && session.way != 2 && !(flagMore && WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0)) SpeedBadge(fix?.speed ?: 0.0, road?.limit ?: 0, driving && nav?.estimated == true)
                     Spacer(Modifier.weight(1f))
@@ -192,6 +192,7 @@ class MainActivity : ComponentActivity() {
                     is Mode.Driving -> TripBar(m.trip, nav, session, app.settings, Modifier.fillMaxWidth()) { page = "along" }
                     is Mode.Preview -> PreviewPanel(app, m, Modifier.fillMaxWidth())
                     is Mode.Calculating -> Panel { Text(stringResource(R.string.calculating)); LinearProgressIndicator(Modifier.fillMaxWidth()) }
+                    is Mode.Ride -> RidePanel(app, m, Modifier.fillMaxWidth())
                     is Mode.Show -> PlacePanel(app, m.place, Modifier.fillMaxWidth()) { f -> session.browse(); flagShort = false; flagId = f.id }
                     Mode.Browse -> if (trace != null) trace?.let { (x, l) -> LoggedPanel(app, x, l, Modifier.fillMaxWidth()) { trace = null } } else if (checked && looked && (maps.none { it.routable } || status?.running == true || interrupted || status?.phase == ImportStatus.Phase.FAILED)) DataPanel(status, maps.any { it.routable }, maps.isNotEmpty()) { page = "maps" }
                 }

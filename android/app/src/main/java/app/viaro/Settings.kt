@@ -32,9 +32,13 @@ class Settings(private val c: Context) {
     /** Maps with the network for bicycle and foot. A file, because the process that prepares maps must see it too. */
     private val pathFile = java.io.File(c.filesDir, "paths"); private var _paths by mutableStateOf(pathFile.exists())
     var paths: Boolean get() = _paths; set(v) { _paths = v; if (v) pathFile.createNewFile() else pathFile.delete() }
-    /** 0 car, 1 bicycle, 2 foot. After some hours it is the car again: nobody should get a footpath by surprise. */
+    /** 0 car, 1 bicycle, 2 foot, 3 train and bus. After some hours it is the car again: nobody should get a footpath by surprise. */
     private var _way by mutableStateOf(if (System.currentTimeMillis() - p.getLong("wayAt", 0) < 3 * 3_600_000L) p.getInt("way", 0) else 0)
     var way: Int get() = _way; set(v) { _way = v; p.edit().putInt("way", v).putLong("wayAt", System.currentTimeMillis()).apply() }
+    /** How the engine looks for a way: beside trains and buses one walks. */
+    val move get() = if (way == 3) 2 else way
+    /** The user has seen that start and destination go to a timetable service. */
+    var transitKnown by flag("transitKnown", false)
     /** Driven trips are kept on the phone. Off until the user wants it. */
     var logTrips by flag("logTrips", false)
     /** How much of the way is kept with a flag. 0: none, 1: 20 s and 400 m each way, 2: 60 s and 1200 m. */
@@ -46,12 +50,13 @@ class Settings(private val c: Context) {
     /** The user's own key for opentransportdata.swiss; stays on the phone. */
     var trafficKey by text("trafficKey", "")
     val trafficEvery get() = if (BuildConfig.DEBUG) p.getString("trafficEvery", null)?.toLong() ?: 150_000L else 150_000L
+    val transitUrl get() = if (BuildConfig.DEBUG) p.getString("transitUrl", null) else null
     val trafficUrl get() = if (BuildConfig.DEBUG) p.getString("trafficUrl", null) ?: Traffic.URL else Traffic.URL
     var noMotorway by flag("noMotorway", false)
     var noToll by flag("noToll", false)
     var noFerry by flag("noFerry", false)
     var noUnpaved by flag("noUnpaved", false)
-    val avoid get() = (if (noMotorway) 1 else 0) or (if (noToll) 2 else 0) or (if (noFerry) 4 else 0) or (if (noUnpaved) 8 else 0) or (way shl 4)
+    val avoid get() = (if (noMotorway) 1 else 0) or (if (noToll) 2 else 0) or (if (noFerry) 4 else 0) or (if (noUnpaved) 8 else 0) or (move shl 4)
 
     private var _voice by mutableStateOf(p.getString("voiceId", null))
     var voice: String

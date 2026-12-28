@@ -268,4 +268,24 @@
     <string name="paths_text">The map %1$s has no paths for bicycle and walking yet. It is loaded again and gets about %2$s bigger.</string>
     <string name="paths_loading">The paths for %s are being loaded. You can go on using Viaro.</string>
     <string name="paths_setting">Maps get the paths with their next update and are then about 40 % bigger.</string>
+    <string name="by_train">Train and bus</string>
+    <string name="ride_there">Connections</string>
+    <string name="ride_notice">Needs internet. Start and destination are sent to the timetable service.</string>
+    <string name="ride_now">Leave now</string>
+    <string name="ride_from">Leave at %s</string>
+    <string name="ride_later">Later connections</string>
+    <string name="ride_none">No connection found.</string>
+    <string name="ride_failed">The timetable cannot be reached.</string>
+    <string name="again">Try again</string>
+    <string name="ride_track">Platform %s</string>
+    <string name="ride_direct">Direct</string>
+    <string name="ride_changes">Changes: %d</string>
+    <string name="ride_cancelled">Cancelled</string>
+    <string name="ride_missed">The change in %s may not work</string>
+    <string name="ride_walk">On foot</string>
+    <string name="ride_stops">Stops: %d</string>
+    <string name="ride_go">Go</string>
+    <string name="ride_dir">to %s</string>
+    <string name="ride_source_ch">Timetable data: opentransportdata.swiss</string>
+    <string name="ride_source_world">Timetable data: transitous.org/sources</string>
 </resources>

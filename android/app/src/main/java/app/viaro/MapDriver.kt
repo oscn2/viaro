@@ -16,7 +16,6 @@ import androidx.compose.runtime.setValue
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
-import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
@@ -53,6 +52,8 @@ class MapDriver(private val c: Context, private val session: Session, private va
     data class Puck(val x: Float, val y: Float, val turn: Float, val tilt: Float)
     /** Space covered by panels: left, top, right, bottom. */
     var padding = doubleArrayOf(0.0, 0.0, 0.0, 0.0); set(v) { if (!v.contentEquals(field)) { field = v; dirty = true } }
+    /** Height of the round buttons above the bottom panel: a whole route may lie beside them. */
+    var buttons = 0
     var lastTouch = 0L; private set
     private var trip: Trip? = null; private var pins: List<Place> = emptyList(); private var marks: List<Bookmark> = emptyList(); private var dark = false
     private val den = c.resources.displayMetrics.density
@@ -227,10 +228,15 @@ class MapDriver(private val c: Context, private val session: Session, private va
 
     fun showAll(points: List<DoubleArray>) {
         val m = map ?: return; if (points.isEmpty()) return; session.follow.value = false
-        val a = points.minOf { it[0] }; val b = points.maxOf { it[0] }; val x = points.minOf { it[1] }; val y = points.maxOf { it[1] }; val e = (30 * den).toInt(); val p = padding
+        val a = points.minOf { it[0] }; val b = points.maxOf { it[0] }; val x = points.minOf { it[1] }; val y = points.maxOf { it[1] }; val p = padding.copyOf().also { it[1] += 36.0 * den; it[3] += 24.0 * den }; val v = view ?: return
         if (b - a < 1e-3 && y - x < 1e-3) { goTo(a, x, 16.0); return }
-        try { val cam = m.getCameraForLatLngBounds(LatLngBounds.from(b, y, a, x), intArrayOf(p[0].toInt() + e, p[1].toInt() + e, p[2].toInt() + e, p[3].toInt() + e), 0.0, 0.0) ?: return
-            m.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(cam).padding(0.0, 0.0, 0.0, 0.0).build()), 700) } catch (e2: Exception) { android.util.Log.w("viaro", "bounds: ${e2.message}") }
+        // Worked out here: the map's own function counts the space of the panels twice when the camera already has it.
+        fun north(la: Double) = Math.log(Math.tan(Math.PI / 4 + Math.toRadians(la) / 2)) / (2 * Math.PI)
+        val e = 48 * den; val top = north(b); val low = north(a)
+        fun zoom(q: DoubleArray): Double { val w = (v.width - q[0] - q[2] - e).coerceAtLeast(80.0 * den); val h = (v.height - q[1] - q[3] - e).coerceAtLeast(80.0 * den); return Math.log(minOf(w / maxOf((y - x) / 360, 1e-9), h / maxOf(top - low, 1e-9)) / (512 * den)) / Math.log(2.0) }
+        // The round buttons cover a corner: the route lies above them or beside them, whichever shows it larger.
+        val beside = doubleArrayOf(p[0], p[1], p[2] + 60 * den, p[3] - buttons); val q = if (zoom(beside) > zoom(p)) beside else p; val z = zoom(q); val mid = Math.toDegrees(2 * Math.atan(Math.exp((top + low) * Math.PI)) - Math.PI / 2)
+        m.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(LatLng(mid, (x + y) / 2)).zoom(z.coerceIn(2.0, 17.0)).tilt(0.0).bearing(0.0).padding(q[0], q[1], q[2], q[3]).build()), 700)
     }
     /** Is there a place in view, or just outside, for which [at] holds? */
     fun sees(at: (Double, Double) -> Boolean): Boolean { val b = try { map?.projection?.visibleRegion?.latLngBounds } catch (_: Exception) { null } ?: return true; val h = b.latitudeSpan; val w = b.longitudeSpan

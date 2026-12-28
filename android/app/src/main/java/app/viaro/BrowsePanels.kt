@@ -95,7 +95,7 @@ app.regions.all.value.flatMap { r -> try { Place.answers(Engine.find(r.handle, t
         if (p.hours.isNotEmpty()) SignText("clock", p.hours, style = MaterialTheme.typography.bodySmall, lines = 2)
         val ready = Ways(app, p.lat, p.lon) {}
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Button({ s.plan(listOf(saved?.place ?: p)) }, Modifier.weight(1f).height(54.dp), enabled = ready) { Text(stringResource(listOf(R.string.drive_there, R.string.cycle_there, R.string.walk_there)[app.settings.way]), fontSize = 18.sp) }
+            Button({ if (app.settings.way == 3) s.ride(saved?.place ?: p) else s.plan(listOf(saved?.place ?: p)) }, Modifier.weight(1f).height(54.dp), enabled = ready) { Text(stringResource(listOf(R.string.drive_there, R.string.cycle_there, R.string.walk_there, R.string.ride_there)[app.settings.way]), fontSize = 18.sp) }
             FilledTonalIconButton({ if (saved == null) app.bookmarks.add(p) else app.bookmarks.remove(p) }, Modifier.size(54.dp)) { Icon(if (saved != null) Icons.starFull else Icons.star, stringResource(R.string.save), tint = if (saved != null) MaterialTheme.colorScheme.primary else LocalContentColor.current) }
         }
         @OptIn(ExperimentalLayoutApi::class) FlowRow { if (saved != null) TextButton({ moving = true }) { SignText("folder", app.bookmarks.topic(saved)) }; if (saved != null) TextButton({ naming = true }) { Text(stringResource(R.string.rename)) }; if (saved?.home != true) TextButton({ app.bookmarks.setHome(p) }) { Text(stringResource(R.string.set_home)) }
@@ -108,8 +108,14 @@ app.regions.all.value.flatMap { r -> try { Place.answers(Engine.find(r.handle, t
 /** Car, bicycle or foot. False when the maps lack the paths for that; then it offers to load them. */
 @Composable fun Ways(app: ViaroApp, lat: Double, lon: Double, changed: (Boolean) -> Unit): Boolean {
     val s = app.settings; val maps by app.regions.all.collectAsStateWithLifecycle(); val here = remember(maps, lat, lon) { maps.any { it.paths && Engine.detailed(it.handle, lat, lon) } }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf("car" to R.string.by_car, "bike" to R.string.by_bike, "walk" to R.string.by_foot).forEachIndexed { i, (icon, name) -> FilterChip(s.way == i, { if (s.way != i) { s.way = i; changed(i == 0 || here) } }, { Sign(icon, 28.dp, Modifier.padding(horizontal = 0.dp), says = app.getString(name)) }) } }
-    if (s.way == 0 || here) return true
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf("car" to R.string.by_car, "bike" to R.string.by_bike, "walk" to R.string.by_foot, "train" to R.string.by_train).forEachIndexed { i, (icon, name) -> FilterChip(s.way == i, { if (s.way != i) { s.way = i; changed(i == 0 || i == 3 || here) } }, { Sign(icon, 28.dp, Modifier.padding(horizontal = 0.dp), says = app.getString(name)) }) } }
+    if (s.way == 3) { Text(stringResource(R.string.ride_notice), style = MaterialTheme.typography.bodySmall); return true }
+    return s.way == 0 || PathsHere(app, lat, lon)
+}
+
+/** True when the map there has paths; otherwise it offers to load them. */
+@Composable fun PathsHere(app: ViaroApp, lat: Double, lon: Double): Boolean {
+    val s = app.settings; val maps by app.regions.all.collectAsStateWithLifecycle(); if (remember(maps, lat, lon) { maps.any { it.paths && Engine.detailed(it.handle, lat, lon) } }) return true
     // Only the map of this place now; the others get their paths with the next update.
     val map = remember(maps, lat, lon) { app.regions.at(lat, lon) }; var asked by remember(map) { mutableIntStateOf(0) }
     val coming by produceState(true, map, asked) { while (true) { value = s.paths && withContext(Dispatchers.IO) { ImportQueue(app).all().any { it.second.id == map?.source?.id } }; delay(2000) } }
@@ -127,7 +133,7 @@ app.regions.all.value.flatMap { r -> try { Place.answers(Engine.find(r.handle, t
         IconButton({ s.browse() }) { Icon(Icons.close, stringResource(R.string.close)) } }
     val troubles by s.troubles.collectAsStateWithLifecycle(); TroubleSummary(s, troubles)
     if (t.way != 0 && (t.up > 5 || t.down > 5)) Climb(t.up, t.down)
-    val end = t.targets.last(); Ways(app, end.lat, end.lon) { if (it) s.plan(t.targets) else s.stopCountdown() }
+    val end = t.targets.last(); Ways(app, end.lat, end.lon) { if (!it) s.stopCountdown() else if (app.settings.way != 3) s.plan(t.targets) else if (app.settings.transitKnown) s.ride(end) else s.show(end) }
     if (m.countdown == null && t.way == 0) Avoid(app.settings) { s.plan(t.targets) }
     Button({ s.start() }, Modifier.fillMaxWidth().height(58.dp)) { Text(stringResource(R.string.start) + (m.countdown?.let { "  ($it)" } ?: ""), fontSize = 20.sp) }
     m.countdown?.let { LinearProgressIndicator({ it / Session.COUNTDOWN.toFloat() }, Modifier.fillMaxWidth()) }
