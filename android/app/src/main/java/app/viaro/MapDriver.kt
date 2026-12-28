@@ -22,11 +22,15 @@ import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.HillshadeLayer
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory.*
 import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.sources.GeoJsonSource
+import org.maplibre.android.style.sources.RasterDemSource
+import org.maplibre.android.style.sources.TileSet
+import org.maplibre.android.style.sources.VectorSource
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.LineString
@@ -76,7 +80,7 @@ class MapDriver(private val c: Context, private val session: Session, private va
     fun styled(s: Style, night: Boolean) {
         style = s; dark = night
         s.addImage("puck", arrow(c, 34f)); s.addImage("pin", pin(c, 0xFFD32F2F.toInt())); s.addImage("mark", pin(c, 0xFFF57C00.toInt())); s.addImage("home", pin(c, 0xFF1565C0.toInt())); s.addImage("head", head(c))
-        for (id in listOf("trace", "route", "trouble", "passed", "turn", "turnhead", "pins", "marks", "puck")) s.addSource(GeoJsonSource(id))
+        for (id in listOf("ghost", "trace", "route", "trouble", "passed", "turn", "turnhead", "pins", "marks", "puck")) s.addSource(GeoJsonSource(id))
         val below = "waterway_name"; val w = { extra: Float -> Expression.interpolate(Expression.exponential(1.4f), Expression.zoom(), Expression.stop(6, 3f + extra), Expression.stop(13, 6f + extra), Expression.stop(17, 14f + extra * 1.5f), Expression.stop(19, 26f + extra * 2)) }
         fun line(id: String, src: String, colour: String, extra: Float) = s.addLayerBelow(LineLayer(id, src).withProperties(lineColor(colour), lineWidth(w(extra)), lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND)), below)
         line("trace_case", "trace", if (night) "#3A1E5C" else "#5B2A91", 2f); line("trace", "trace", if (night) "#B98AF0" else "#9355DB", 0f)
@@ -88,8 +92,9 @@ class MapDriver(private val c: Context, private val session: Session, private va
         s.addLayer(CircleLayer("marks_far", "marks").withProperties(circleColor("#F57C00"), circleRadius(5f), circleStrokeColor("#FFFFFF"), circleStrokeWidth(2f)).apply { maxZoom = 11f })
         s.addLayer(SymbolLayer("marks", "marks").withProperties(iconImage(Expression.get("i")), iconAnchor(Property.ICON_ANCHOR_BOTTOM), iconAllowOverlap(true), textField(Expression.get("n")), textFont(arrayOf("Noto Sans Medium")), textSize(13f), textAnchor(Property.TEXT_ANCHOR_TOP), textOptional(true), textColor(if (night) "#FFB068" else "#8A4200"), textHaloColor(if (night) "#14171C" else "#FFFFFF"), textHaloWidth(1.5f)).apply { minZoom = 11f })
         s.addLayer(SymbolLayer("pins", "pins").withProperties(iconImage("pin"), iconAnchor(Property.ICON_ANCHOR_BOTTOM), iconAllowOverlap(true), iconIgnorePlacement(true), iconSize(1.25f)))
+        s.addLayer(SymbolLayer("ghost", "ghost").withProperties(iconImage("puck"), iconRotate(Expression.get("b")), iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP), iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_MAP), iconAllowOverlap(true), iconIgnorePlacement(true)))
         s.addLayer(SymbolLayer("puck", "puck").withProperties(iconImage("puck"), iconRotate(Expression.get("b")), iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP), iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_MAP), iconAllowOverlap(true), iconIgnorePlacement(true)))
-        buildings(true); setCalm(calm); drawTrace(); drawTrip(); drawPins(); drawMarks(); puckDrawn = 0; passedDrawn = -1e9; turnDrawn = -1; dirty = true
+        drawRelief(); buildings(true); setCalm(calm); drawTrace(); drawTrip(); drawPins(); drawMarks(); puckDrawn = 0; passedDrawn = -1e9; turnDrawn = -1; dirty = true
     }
     private fun src(id: String): GeoJsonSource? = try { style?.takeIf { it.isFullyLoaded }?.getSourceAs(id) } catch (_: IllegalStateException) { null }
     private fun line(l: List<DoubleArray>) = LineString.fromLngLats(l.map { Point.fromLngLat(it[1], it[0]) })
@@ -101,17 +106,34 @@ class MapDriver(private val c: Context, private val session: Session, private va
     /** The line of a trip driven before. */
     fun setTrace(l: List<DoubleArray>) { trace = l; drawTrace() }
     private fun drawTrace() { if (trace.size < 2) src("trace")?.setGeoJson(nothing) else src("trace")?.setGeoJson(line(trace)) }
+    /** Shows a moment of an earlier drive the way it looked from the car; [move]: the map goes along. */
+    fun replay(x: Seen?, move: Boolean) { if (x == null) { src("ghost")?.setGeoJson(nothing); return }
+        src("ghost")?.setGeoJson(Feature.fromGeometry(Point.fromLngLat(x.lon, x.lat)).apply { addNumberProperty("b", x.bearing) })
+        if (move) { session.follow.value = false; map?.easeCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(LatLng(x.lat, x.lon)).zoom(17.0).tilt(45.0).bearing(x.bearing).padding(padding[0], padding[1], padding[2], padding[3]).build()), 700, false) } }
     private var troubles: List<Trouble> = emptyList()
     fun setTroubles(l: List<Trouble>) { troubles = l; drawTroubles() }
     private fun drawTroubles() { val t = trip; src("trouble")?.setGeoJson(if (t == null || troubles.isEmpty()) nothing else FeatureCollection.fromFeatures(troubles.map { x -> val mid = maxOf(x.to - x.from, 120.0); Feature.fromGeometry(line(t.piece(x.from, x.from + mid))).apply { addStringProperty("c", if (x.kind in listOf("jam", "closure", "accident")) "#C62828" else "#E08A00") } })) }
     /** While driving the map stays calm: no shops, restaurants and house numbers. */
-    fun setCalm(yes: Boolean) { calm = yes; val s = style?.takeIf { it.isFullyLoaded } ?: return; for (id in listOf("poi_mid", "poi_minor", "housenumber")) s.getLayer(id)?.setProperties(visibility(if (yes) Property.NONE else Property.VISIBLE)) }
+    fun setCalm(yes: Boolean) { calm = yes; val s = style?.takeIf { it.isFullyLoaded } ?: return; for (id in listOf("poi_mid", "poi_minor", "housenumber", "contour", "contour_text")) s.getLayer(id)?.setProperties(visibility(if (yes) Property.NONE else Property.VISIBLE)) }
     private var calm = false
-    private var hilly = true
+    /** Which state of the mountains to show; 0: none. New pieces come in without drawing the whole map anew. */
+    fun setRelief(v: Int) { if (v != relief) { relief = v; drawRelief() } }
+    private var relief = 0; private var hilly = true
+    private fun drawRelief() { val s = style?.takeIf { it.isFullyLoaded } ?: return; hilly = true
+        for (l in listOf("contour_text", "contour", "relief")) s.removeLayer(l); for (l in listOf("contour", "relief")) s.removeSource(l); if (relief == 0) return
+        s.addSource(RasterDemSource("relief", TileSet("2.2.0", "https://${MapSource.HOST}/relief/$relief/{z}/{x}/{y}").apply { encoding = "terrarium"; minZoom = 6f; maxZoom = 11f; attribution = "<a href=\"https://mapterhorn.com/attribution\">© Mapterhorn</a>" }, 512).apply { isVolatile = true })
+        s.addSource(VectorSource("contour", TileSet("2.2.0", "https://${MapSource.HOST}/contour/$relief/{z}/{x}/{y}").apply { minZoom = 11f; maxZoom = 13f }).apply { isVolatile = true })
+        fun colour(n: String) = MapStyle.colour(n, dark)
+        val zoom = Expression.zoom(); val line = Expression.linear()
+        s.addLayerBelow(HillshadeLayer("relief", "relief").withProperties(hillshadeShadowColor(arrayOf(colour("shade"))), hillshadeHighlightColor(arrayOf(colour("light"))), hillshadeAccentColor(colour("slope")), hillshadeIlluminationAnchor(Property.HILLSHADE_ILLUMINATION_ANCHOR_MAP), hillshadeIlluminationDirection(arrayOf(315f)),
+            hillshadeExaggeration(Expression.interpolate(line, zoom, Expression.stop(6, .25f), Expression.stop(9, .36f), Expression.stop(11, .5f), Expression.stop(14, .45f), Expression.stop(17, .3f), Expression.stop(19, .1f)))).apply { minZoom = 6f }, "water")
+        val main = Expression.has("main")
+        s.addLayerBelow(LineLayer("contour", "contour").apply { sourceLayer = "contour"; minZoom = 11.5f }.withProperties(lineColor(colour("contour")), lineWidth(Expression.switchCase(main, Expression.literal(1.3f), Expression.literal(.6f))),
+            lineOpacity(Expression.interpolate(line, zoom, Expression.stop(11.5f, 0f), Expression.stop(12.5f, .5f), Expression.stop(18, .5f)))), "water")
+        s.addLayerBelow(SymbolLayer("contour_text", "contour").apply { sourceLayer = "contour"; minZoom = 13f; setFilter(main) }.withProperties(symbolPlacement(Property.SYMBOL_PLACEMENT_LINE), textField(Expression.toString(Expression.get("ele"))), textFont(arrayOf("Noto Sans Regular")), textSize(10.5f), textColor(colour("contour")), textHaloColor(colour("halo")), textHaloWidth(1.2f), symbolSpacing(420f)), "peak")
+        setCalm(calm); hills(true) }
     /** Light and shadow of the mountains cost a slow phone too much while driving. */
-    private fun hills(fresh: Boolean) { val yes = !(weak && following); if (yes == hilly && !fresh) return; val s = style?.takeIf { it.isFullyLoaded } ?: return; hilly = yes; if (relief) s.getLayer("relief")?.setProperties(visibility(if (yes) Property.VISIBLE else Property.NONE)) }
-    /** Whether there is relief to show at all. */
-    var relief = false
+    private fun hills(fresh: Boolean) { val yes = !(weak && following); if (yes == hilly && !fresh) return; val s = style?.takeIf { it.isFullyLoaded } ?: return; hilly = yes; s.getLayer("relief")?.setProperties(visibility(if (yes) Property.VISIBLE else Property.NONE)) }
     /** Buildings in 3D take more than half the time a piece of the map needs, and from straight above nobody sees it: only while the map is tilted. */
     private fun buildings(fresh: Boolean) {
         hills(fresh)

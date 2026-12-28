@@ -17,6 +17,8 @@ class ViaroApp : Application() {
     val traffic by lazy { Traffic(this, settings, regions) }
     lateinit var relief: Relief; private set
     val trips by lazy { TripLog(this, settings) }
+    val flags by lazy { Flags(this, settings) }
+    val memo by lazy { Memo(this) }
     val session by lazy { Session(this) }
 
     override fun onCreate() {

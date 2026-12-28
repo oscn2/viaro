@@ -15,7 +15,7 @@ object MapStyle {
         "motorway" to "#FBD27B", "motorway_case" to "#E5AC48", "trunk" to "#FDE3A3", "trunk_case" to "#E0BD6C", "primary" to "#FFF3D1", "primary_case" to "#DCC795",
         "secondary" to "#FFFFFF", "secondary_case" to "#D5CFC2", "minor" to "#FFFFFF", "minor_case" to "#E0DBD0", "track" to "#E3DAC4", "pedestrian" to "#F3EDF3", "path" to "#C2AE8C",
         "rail" to "#B4B3B8", "boundary" to "#A99BB5", "building" to "#EBE6DB", "building_line" to "#DBD4C6", "text" to "#3A3A3C", "text_soft" to "#77777C", "halo" to "#FFFFFF",
-        "shade" to "#5B5347", "light" to "#FFFFFF", "slope" to "#8C8069", "number" to "#A39D92", "ref_text" to "#FFFFFF", "ref_halo" to "#8E8A7E", "peak" to "#8A6B4A",
+        "shade" to "#5B5347", "light" to "#FFFFFF", "slope" to "#8C8069", "contour" to "#B08D5E", "number" to "#A39D92", "ref_text" to "#FFFFFF", "ref_halo" to "#8E8A7E", "peak" to "#8A6B4A",
         "poi_drive" to "#2C67D4", "poi_transit" to "#4A5BC9", "poi_health" to "#CC423D", "poi_food" to "#C46F1A", "poi_shop" to "#A87408", "poi_other" to "#6B7079")
     private val night = mapOf(
         "land" to "#22252C", "residential" to "#262930", "commercial" to "#2A2B31", "industrial" to "#282A31", "park" to "#23382C", "pitch" to "#274032",
@@ -24,14 +24,15 @@ object MapStyle {
         "motorway" to "#8F733C", "motorway_case" to "#4A3C22", "trunk" to "#75633F", "trunk_case" to "#3E3626", "primary" to "#5F5847", "primary_case" to "#33312B",
         "secondary" to "#4E525C", "secondary_case" to "#1B1D23", "minor" to "#414550", "minor_case" to "#1B1D23", "track" to "#45433D", "pedestrian" to "#3A3C47", "path" to "#6B6252",
         "rail" to "#5C606B", "boundary" to "#7C708A", "building" to "#30343D", "building_line" to "#3B404A", "text" to "#EBEBF0", "text_soft" to "#9C9FA8", "halo" to "#1B1D23",
-        "shade" to "#05070B", "light" to "#7C8698", "slope" to "#10131A", "number" to "#7F838D", "ref_text" to "#FFFFFF", "ref_halo" to "#5E5A50", "peak" to "#BDA283",
+        "shade" to "#05070B", "light" to "#7C8698", "slope" to "#10131A", "contour" to "#6E5F49", "number" to "#7F838D", "ref_text" to "#FFFFFF", "ref_halo" to "#5E5A50", "peak" to "#BDA283",
         "poi_drive" to "#7FB2F2", "poi_transit" to "#9AA8F0", "poi_health" to "#F0908B", "poi_food" to "#EBA766", "poi_shop" to "#C79BE6", "poi_other" to "#A4C2A4")
+    fun colour(name: String, dark: Boolean) = (if (dark) night else day).getValue(name)
     private val token = Regex("@([a-z_]+)")
 
-    fun json(c: Context, dark: Boolean, stamp: Long, relief: Int): String {  // relief 0: none
+    fun json(c: Context, dark: Boolean, stamp: Long): String {
         val colours = if (dark) night else day
         return c.assets.open("style.json").bufferedReader().use { it.readText() }
-            .replace(token) { if (it.groupValues[1] == "stamp") stamp.toString() else if (it.groupValues[1] == "relief") relief.toString() else if (it.groupValues[1] == "relief_shown") (if (relief > 0) "visible" else "none") else if (it.groupValues[1] == "wname") (if (java.util.Locale.getDefault().language == "de") "name_de" else "name") else colours.getValue(it.groupValues[1]) }
+            .replace(token) { if (it.groupValues[1] == "stamp") stamp.toString() else if (it.groupValues[1] == "wname") (if (java.util.Locale.getDefault().language == "de") "name_de" else "name") else colours.getValue(it.groupValues[1]) }
     }
 
     /** A one-colour shape; the style tints it. */

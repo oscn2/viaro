@@ -99,6 +99,7 @@ class Catalogue(private val items: List<Item>) {
                 TextButton({ remove = r.source }) { Text(stringResource(R.string.delete)) } } }
             item { Text(stringResource(R.string.space_used, Formatter.formatShortFileSize(c, mine.sumOf { it.size }), Formatter.formatShortFileSize(c, free)), Modifier.padding(horizontal = 16.dp, vertical = 6.dp), style = MaterialTheme.typography.bodyMedium) }
             item { if (mine.isNotEmpty()) OutlinedButton({ onUpdate(mine.map { it.source }.filter { it.url.isNotEmpty() }) }, Modifier.padding(horizontal = 16.dp), enabled = status?.running != true) { Text(stringResource(R.string.update_now)) } }
+            item { MapUpdates(app) }
             item { HorizontalDivider(Modifier.padding(vertical = 10.dp)); Text(stringResource(R.string.add_map), Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary); Text(stringResource(R.string.add_map_text), Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall) }
             }
             val l = list

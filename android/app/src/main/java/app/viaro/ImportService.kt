@@ -188,7 +188,7 @@ class Importer private constructor(private val c: ViaroApp) {
         if (key != lastShown && phase <= ImportStatus.Phase.PROCESS) { lastShown = key; run.show(notification(percent, phase == ImportStatus.Phase.DOWNLOAD)) }
     }
     fun notification(percent: Int, downloading: Boolean): Notification {
-        c.getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("import", c.getString(R.string.map_data), NotificationManager.IMPORTANCE_LOW))
+        c.getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("import", c.getString(R.string.set_maps), NotificationManager.IMPORTANCE_LOW))
         val open = PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(c, "import").setSmallIcon(android.R.drawable.stat_sys_download).setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
             .setContentTitle(c.getString(if (downloading) R.string.downloading else R.string.preparing)).setContentText(now).setProgress(100, percent, false).build()

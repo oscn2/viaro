@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="switzerland">Schweiz</string>
-    <string name="map_data">Kartendaten</string>
     <string name="no_map_title">Karte: %s</string>
     <string name="no_map_text">OpenStreetMap-Rohdaten (etwa 550 MB) werden geladen und auf diesem Telefon aufbereitet. Danach funktioniert alles offline.</string>
     <string name="download">Herunterladen</string>
@@ -195,11 +194,10 @@
     <string name="traffic_open">Ohne Schlüssel: Deutschland (Autobahnen), Frankreich, Spanien, Niederlande, Belgien (Flandern) sowie Baustellen und Sperrungen in der Schweiz.</string>
     <string name="map_look">Karte</string>
     <string name="relief">Berge zeigen</string>
-    <string name="relief_text">Licht und Schatten zeigen die Form der Landschaft. Braucht etwa 5 % mehr Platz als die Karten allein.</string>
+    <string name="relief_text">Licht, Schatten und Höhenlinien zeigen die Form der Landschaft. Braucht etwa 5 % mehr Platz als die Karten allein.</string>
     <string name="relief_loading">Berge werden geladen … %d %%</string>
     <string name="height">%s m ü. M.</string>
     <string name="trips">Meine Fahrten</string>
-    <string name="trips_open">Meine Fahrten zeigen</string>
     <string name="trips_log">Fahrten aufzeichnen</string>
     <string name="trips_text">Wo und wie lange Sie gefahren sind. Bleibt auf diesem Telefon.</string>
     <string name="trips_sum">Fahrten: %1$d · %2$s · %3$s</string>
@@ -209,7 +207,6 @@
     <string name="trip_average">Schnitt</string>
     <string name="trip_top">Höchst</string>
     <string name="trip_save">Als GPX speichern</string>
-    <string name="places_manage">Meine Orte verwalten (%d)</string>
     <string name="topic_new">Neues Thema</string>
     <string name="topic_standard">neue Orte kommen hierhin</string>
     <string name="topic_hidden">ausgeblendet</string>
@@ -219,4 +216,42 @@
     <string name="move_to">Verschieben nach …</string>
     <string name="pick_all">Alle</string>
     <plurals name="places"><item quantity="one">%d Ort</item><item quantity="other">%d Orte</item></plurals>
+    <string name="on">Ein</string>
+    <string name="off">Aus</string>
+    <string name="set_route">Route</string>
+    <string name="set_voice">Stimme und Warnungen</string>
+    <string name="set_maps">Karten</string>
+    <string name="set_flags">Markieren</string>
+    <string name="flag">Markieren</string>
+    <string name="flags">Meine Markierungen</string>
+    <string name="flags_text">Stellen für später. Sie bleiben auf diesem Telefon, bis Sie eine senden.</string>
+    <string name="flag_limit">Tempolimit</string>
+    <string name="flag_lanes">Fahrspuren</string>
+    <string name="flag_sign">Wegweiser</string>
+    <string name="flag_turn">Abbiegen, Einbahn</string>
+    <string name="flag_road">Strasse neu oder zu</string>
+    <string name="flag_place">Ort</string>
+    <string name="flag_other">Anderes</string>
+    <string name="flag_sent">gesendet</string>
+    <string name="flag_speak">Notiz sprechen</string>
+    <string name="flag_details">Details</string>
+    <string name="flag_here">Markierung hierhin setzen</string>
+    <string name="flag_what">Was stimmt nicht?</string>
+    <string name="flag_move">Karte berühren, um die Markierung zu verschieben.</string>
+    <string name="flag_show">Auf OpenStreetMap zeigen</string>
+    <string name="flag_send">An OpenStreetMap senden</string>
+    <string name="flag_send_now">Senden</string>
+    <string name="flag_public">Freiwillige lesen das und korrigieren die Karte. Text und Stelle sind für alle und dauerhaft sichtbar. Der aufgezeichnete Weg und die gesprochene Notiz werden nicht gesendet. Kein Konto nötig.</string>
+    <string name="flag_failed">Nicht gesendet. Später nochmals versuchen.</string>
+    <string name="flag_place_save">Als Ort speichern</string>
+    <string name="flag_way">Weg zur Markierung aufbewahren</string>
+    <string name="flag_way_text">Damit Sie den Moment später nochmals abspielen können: Weg, Tempo, und welche Spuren und welches Limit Viaro zeigte.</string>
+    <string name="flag_way_off">Aus, nur die Stelle</string>
+    <string name="flag_way_short">20 s und 400 m davor und danach</string>
+    <string name="flag_way_long">60 s und 1200 m davor und danach</string>
+    <string name="relief_space">Zu wenig Platz für die Berge: %s mehr nötig.</string>
+    <string name="relief_net">Keine Antwort. Es wird von selbst erneut versucht.</string>
+    <string name="relief_wifi">Wartet auf WLAN.</string>
+    <string name="flag_refused">Hier braucht eine Notiz ein Konto. Sie können sie auf der Website schreiben.</string>
+    <string name="flag_home">Das ist nahe bei Ihrem Zuhause.</string>
 </resources>

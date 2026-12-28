@@ -104,7 +104,7 @@ private val mainRoad = Color(0xFF1450A0)
 }
 
 /** Fuel, parking, food ... ahead on the route; one tap adds a stop. */
-@Composable fun AlongPanel(session: Session, modifier: Modifier = Modifier, onTouch: () -> Unit, onClose: () -> Unit) {
+@Composable fun AlongPanel(session: Session, modifier: Modifier = Modifier, onTouch: () -> Unit, flags: Int, onFlags: () -> Unit, onClose: () -> Unit) {
     val kinds = listOf("fuel" to R.string.k_fuel, "charging" to R.string.k_charging, "rest_area,services" to R.string.k_rest, "parking" to R.string.k_parking, "restaurant,fast_food,cafe" to R.string.k_food, "toilets" to R.string.k_toilets, "supermarket" to R.string.k_supermarket)
     var kind by remember { mutableStateOf<String?>(null) }; var found by remember { mutableStateOf<List<Place>?>(null) }
     LaunchedEffect(kind) { found = null; kind?.let { found = session.along(it) } }
@@ -113,6 +113,8 @@ private val mainRoad = Color(0xFF1450A0)
         val mode by session.mode.collectAsStateWithLifecycle(); val trip = (mode as? Mode.Driving)?.trip
         if (trip != null && session.remaining(trip).size > 1) TextButton({ session.skipStop(); onClose() }) { Text(stringResource(R.string.skip_stop, session.remaining(trip)[0].name)) }
         if (kind == null) @OptIn(ExperimentalLayoutApi::class) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { kinds.forEach { (k, r) -> FilledTonalButton({ onTouch(); kind = k }, Modifier.height(52.dp)) { Text(Words.icon(k.substringBefore(',')) + "  " + stringResource(r), fontSize = 16.sp) } } }
+        if (kind == null && flags > 0) TextButton({ onTouch(); onFlags() }) { Text("⚑ " + stringResource(R.string.flags) + " ($flags)") }
+        if (kind == null) Unit
         else if (found == null) LinearProgressIndicator(Modifier.fillMaxWidth())
         else if (found!!.isEmpty()) Text(stringResource(R.string.nothing_ahead), Modifier.padding(12.dp))
         else LazyColumn(Modifier.heightIn(max = 300.dp)) { items(found!!) { p -> Row(Modifier.fillMaxWidth().clickable { session.addStop(p); onClose() }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -1,6 +1,7 @@
 // The only bridge between app and engine. No C++ exception crosses it; regions are shared_ptr behind
 // a number, so a late call for a closed region returns null and never touches freed memory.
 #include "api.h"
+#include "contours.h"
 #include "importer.h"
 #include "tiles.h"
 #include <list>
@@ -67,6 +68,9 @@ JNIEXPORT jbyteArray JNICALL Java_app_viaro_Engine_tile(JNIEnv* e, jobject, jlon
     std::vector<std::string> all; for (auto const& r : rs) if (r->pack.tile(z, uint32_t(x), uint32_t(y), t)) all.push_back(std::move(t));
     t = joinLines(mergeTiles(all), z >= 14 ? 0 : 4); gTiles.put(ids, key, t); return bytes(e, t);
   });
+}
+JNIEXPORT jbyteArray JNICALL Java_app_viaro_Engine_contours(JNIEnv* e, jobject, jfloatArray h, jint n, jint step) {
+  return guarded<jbyteArray>(e, nullptr, [&] { std::vector<float> v(size_t(e->GetArrayLength(h))); e->GetFloatArrayRegion(h, 0, jsize(v.size()), v.data()); return bytes(e, contourTile(v, n, step)); });
 }
 JNIEXPORT jintArray JNICALL Java_app_viaro_Engine_tilesAt(JNIEnv* e, jobject, jlong h, jint z) {
   return guarded<jintArray>(e, nullptr, [&]() -> jintArray { auto p = get(h); if (!p) return nullptr; auto v = p->pack.tilesAt(z); std::vector<jint> o; for (auto q : v) { o.push_back(jint(q.first)); o.push_back(jint(q.second)); } auto a = e->NewIntArray(jsize(o.size())); if (a) e->SetIntArrayRegion(a, 0, jsize(o.size()), o.data()); return a; });

@@ -152,7 +152,7 @@ class Session(private val app: ViaroApp) {
         else if (f.speed > 3) scope.launch {
             val r = withContext(engine) { app.regions.at(f.lat, f.lon) } ?: run { _road.value = null; return@launch }; app.regions.prepare()
             val o = withContext(engine) { try { Engine.roadAt(r.handle, f.lat, f.lon, f.bearing)?.let { org.json.JSONObject(String(it)) } } catch (_: Exception) { null } }
-            _road.value = o?.let { Road(it.getString("name"), it.getString("ref"), it.getInt("limit")) }; if (!driving) speed(f.speed, _road.value?.limit ?: 0)
+            _road.value = o?.let { Road(it.getString("name"), it.getString("ref"), it.getInt("limit")) }; if (!driving) { speed(f.speed, _road.value?.limit ?: 0); val r = _road.value; app.flags.at(Seen(System.currentTimeMillis(), f.lat, f.lon, f.bearing, (f.speed * 3.6).toInt(), r?.limit ?: 0, listOf(r?.ref.orEmpty(), r?.name.orEmpty()).filter { it.isNotEmpty() }.joinToString(" "), "", 0, 0, 0, IntArray(0))) }
         } else if (f.speed in 0.0..1.0) _road.value = null
     }
 
@@ -161,7 +161,7 @@ class Session(private val app: ViaroApp) {
         scope.launch {
             val s = withContext(engine) { try { NavState.of(call(t)) } catch (e: Exception) { Log.w("viaro", "trip: ${e.message}"); null } } ?: return@launch
             if ((_mode.value as? Mode.Driving)?.trip !== t) return@launch  // replaced meanwhile
-            _nav.value = s; _road.value = Road(s.name, s.ref, s.limit); app.trips.at(s, app.locator.fix.value?.speed ?: 0.0)
+            _nav.value = s; _road.value = Road(s.name, s.ref, s.limit); app.trips.at(s, app.locator.fix.value?.speed ?: 0.0); see(t, s)
             if (!rerouting.value) { s.say.forEach { app.voice.turn(t, it) }; if (s.say.isEmpty() && (s.next < 0 || s.toNext > 700 || s.toNext < 0)) warn(s.at) }
             cameras(t, s)
             if (!s.estimated) speed(app.locator.fix.value?.speed ?: 0.0, s.limit)
@@ -170,6 +170,12 @@ class Session(private val app: ViaroApp) {
             else if (s.off && !s.done) reroute(t.targets.takeLast(s.stops.coerceAtLeast(1)), false)
         }
     }
+    /** Remembers for a while what is shown, in case the driver sets a flag. */
+    private fun see(t: Trip, s: NavState) { val v = app.locator.fix.value?.speed?.coerceAtLeast(0.0) ?: 0.0; val m = if (s.off) null else t.turns.getOrNull(s.next); val h = if (s.off) null else t.hints.getOrNull(s.hint)
+        val lanes = if (m != null && m.lanes.size > 1 && s.toNext < (if (s.cls <= 3) 1500 else 350)) m.lanes else h?.lanes ?: IntArray(0)
+        app.flags.at(Seen(System.currentTimeMillis(), s.lat, s.lon, s.bearing, (v * 3.6).toInt(), s.limit, listOf(s.ref, s.name).filter { it.isNotEmpty() }.joinToString(" "), m?.type.orEmpty(), m?.angle ?: 0, m?.exit ?: 0, s.toNext.coerceIn(0.0, 1e6).toInt(), lanes)) }
+    /** A flag where the car is now, or null without a position. */
+    fun flag(): Flag? { val f = app.locator.fix.value; val s = _nav.value; val moving = driving || (f?.speed ?: 0.0) > 3; val x = if (s != null && !s.off) app.flags.set(s.lat, s.lon, moving) else if (f != null) app.flags.set(f.lat, f.lon, moving) else return null; app.voice.beep(); return x }
     private var arriving = false; private var noted = 0L
 
     private fun reroute(targets: List<Place>, wanted: Boolean) {

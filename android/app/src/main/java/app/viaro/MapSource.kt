@@ -29,6 +29,7 @@ class MapSource(private val assets: AssetManager, private val regions: Regions, 
             "tile" -> regions.all.value.let { l -> if (l.isEmpty()) null else Engine.tile(0, handles(l), p[2].toInt(), p[3].toInt(), p[4].toInt()) }
             "world" -> if (regions.world == 0L) null else Engine.tile(regions.world, handles(regions.all.value), p[2].toInt(), p[3].toInt(), p[4].toInt())
             "relief" -> relief.tile(p[2].toInt(), p[3].toInt(), p[4].toInt())
+            "contour" -> relief.contours(p[2].toInt(), p[3].toInt(), p[4].toInt())
             "font" -> font(p[1], p[2])
             else -> null
         }

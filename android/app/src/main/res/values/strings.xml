@@ -4,7 +4,6 @@
     <style name="Theme.Viaro" parent="android:Theme.Material.Light.NoActionBar"/>
     <string name="app_name" translatable="false">Viaro</string>
     <string name="switzerland">Switzerland</string>
-    <string name="map_data">Map data</string>
     <string name="no_map_title">Map of %s</string>
     <string name="no_map_text">Raw OpenStreetMap data (about 550 MB) is downloaded and prepared on this phone. After that everything works offline.</string>
     <string name="download">Download</string>
@@ -198,11 +197,10 @@
     <string name="traffic_open">Without a key: Germany (motorways), France, Spain, the Netherlands, Belgium (Flanders), and roadworks and closures in Switzerland.</string>
     <string name="map_look">Map</string>
     <string name="relief">Show mountains</string>
-    <string name="relief_text">Light and shadow show the shape of the land. Takes about 5 % more space than the maps alone.</string>
+    <string name="relief_text">Light, shadow and height lines show the shape of the land. Takes about 5 % more space than the maps alone.</string>
     <string name="relief_loading">Loading the mountains … %d %%</string>
     <string name="height">%s m above sea level</string>
     <string name="trips">My trips</string>
-    <string name="trips_open">Show my trips</string>
     <string name="trips_log">Record trips</string>
     <string name="trips_text">Where you drove and how long. Stays on this phone.</string>
     <string name="trips_sum">Trips: %1$d · %2$s · %3$s</string>
@@ -212,7 +210,6 @@
     <string name="trip_average">Average</string>
     <string name="trip_top">Top</string>
     <string name="trip_save">Save as GPX</string>
-    <string name="places_manage">Manage my places (%d)</string>
     <string name="topic_new">New topic</string>
     <string name="topic_standard">new places go here</string>
     <string name="topic_hidden">hidden</string>
@@ -222,4 +219,42 @@
     <string name="move_to">Move to …</string>
     <string name="pick_all">All</string>
     <plurals name="places"><item quantity="one">%d place</item><item quantity="other">%d places</item></plurals>
+    <string name="on">On</string>
+    <string name="off">Off</string>
+    <string name="set_route">Route</string>
+    <string name="set_voice">Voice and warnings</string>
+    <string name="set_maps">Maps</string>
+    <string name="set_flags">Flagging</string>
+    <string name="flag">Flag</string>
+    <string name="flags">My flags</string>
+    <string name="flags_text">Places to look at later. They stay on this phone until you send one.</string>
+    <string name="flag_limit">Speed limit</string>
+    <string name="flag_lanes">Lanes</string>
+    <string name="flag_sign">Sign</string>
+    <string name="flag_turn">Turn, one-way</string>
+    <string name="flag_road">Road new or closed</string>
+    <string name="flag_place">Place</string>
+    <string name="flag_other">Other</string>
+    <string name="flag_sent">sent</string>
+    <string name="flag_speak">Speak a memo</string>
+    <string name="flag_details">Details</string>
+    <string name="flag_here">Put the flag here</string>
+    <string name="flag_what">What is wrong?</string>
+    <string name="flag_move">Touch the map to move the flag.</string>
+    <string name="flag_show">Show on OpenStreetMap</string>
+    <string name="flag_send">Send to OpenStreetMap</string>
+    <string name="flag_send_now">Send</string>
+    <string name="flag_public">Mappers read this and correct the map. Everyone can see the text and the place, for good. The recorded way and your memo are not sent. No account needed.</string>
+    <string name="flag_failed">Not sent. Try again later.</string>
+    <string name="flag_place_save">Save as place</string>
+    <string name="flag_way">Keep the way with a flag</string>
+    <string name="flag_way_text">So that you can play the moment again later: way, speed, and the lanes and limit Viaro showed.</string>
+    <string name="flag_way_off">Off, only the place</string>
+    <string name="flag_way_short">20 s and 400 m before and after</string>
+    <string name="flag_way_long">60 s and 1200 m before and after</string>
+    <string name="relief_space">Not enough space for the mountains: %s more needed.</string>
+    <string name="relief_net">No answer. It is tried again by itself.</string>
+    <string name="relief_wifi">Waiting for Wi-Fi.</string>
+    <string name="flag_refused">Here a note needs an account. You can write it on the website.</string>
+    <string name="flag_home">This is close to your home.</string>
 </resources>

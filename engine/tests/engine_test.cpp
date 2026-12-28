@@ -10,6 +10,7 @@
 #include "../src/coast.h"
 #include "../src/tiles.h"
 #include "../src/traffic.h"
+#include "../src/contours.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -112,6 +113,11 @@ int main(int c, char** v) {
     for (size_t k = 1; k < good.size(); ++k) throws([&] { parseSituations(std::string_view(good).substr(0, k)); });
     for (int k = 0; k < 3000; ++k) { std::string d = good; for (int q = 0; q < 6; ++q) d[rnd() % d.size()] = "<>/&;\"'= a!-]["[rnd() % 14]; std::string const heap(d); throws([&] { parseSituations(heap); }); }
     Incident i; i.start = 1000; i.end = 5000; CHECK(i.active(2000) && !i.active(6000) && !i.active(50)); i.periods = {{1000, 1500}, {4000, 0}}; CHECK(!i.active(2000) && i.active(4500)); }
+  // lines of equal height: a cone, a plain, holes and nonsense
+  { int const n = 64, m = n + 4; std::vector<float> h(size_t(m * m)); for (int y = 0; y < m; ++y) for (int x = 0; x < m; ++x) h[size_t(y * m + x)] = float(1010 - 12 * std::hypot(x - m / 2., y - m / 2.));
+    std::string const t = contourTile(h, n, 100); CHECK(t.size() > 200 && t.find("contour") != std::string::npos && t.find("ele") != std::string::npos); CHECK(mergeTiles({t}).size() > 100);
+    std::fill(h.begin(), h.end(), 433.3f); CHECK(contourTile(h, n, 20).empty()); std::fill(h.begin(), h.end(), NAN); CHECK(contourTile(h, n, 20).empty()); CHECK(throws([&] { contourTile(h, n + 1, 20); })); CHECK(throws([&] { contourTile(h, n, 0); }));
+    for (int k = 0; k < 60; ++k) { for (auto& v : h) v = k % 3 ? float(rnd() % 3000) / float(1 + k % 7) : rnd() % 9 ? float(rnd() % 90) : k % 2 ? NAN : 1e30f; contourTile(h, n, k % 2 ? 20 : 100); } }
   // messages with coordinates: in the direction of the route, not against it, whatever the input looks like
   { std::string const rec = "<p><situation id='s'><situationRecord xsi:type='sit:RoadOrCarriagewayOrLaneManagement' id='r1'><validity><validityStatus>active</validityStatus></validity><loc><roadName>A-1</roadName><tpegDirection>eastBound</tpegDirection><from><latitude>47.1</latitude><longitude>9.5</longitude></from><to><latitude>47.2</latitude><longitude>9.6</longitude></to></loc><roadOrCarriagewayOrLaneManagementType>roadClosed</roadOrCarriagewayOrLaneManagementType></situationRecord><situationRecord type='Accident' id='r2'><posList>47.3 9.5 47.31 9.51 47.32 9.52</posList></situationRecord></situation></p>";
     auto v = parsePlaced(rec, false); CHECK(v.size() == 2 && v[0].kind == Trouble::Closure && !v[0].both && v[0].heading == 90 && v[0].road == "A-1" && v[0].lines[0][1].second == 9.6 && v[1].kind == Trouble::Accident && v[1].lines[0].size() == 3);

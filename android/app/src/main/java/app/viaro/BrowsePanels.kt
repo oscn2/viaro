@@ -79,7 +79,7 @@ app.regions.all.value.flatMap { r -> try { Place.answers(Engine.find(r.handle, t
 }
 
 /** One place: the big button is what one wants most. */
-@Composable fun PlacePanel(app: ViaroApp, p: Place, modifier: Modifier = Modifier) {
+@Composable fun PlacePanel(app: ViaroApp, p: Place, modifier: Modifier = Modifier, onFlag: (Flag) -> Unit) {
     val marks by app.bookmarks.all.collectAsStateWithLifecycle(); val saved = marks.firstOrNull { it.place.near(p) < 15 }; val s = app.session; val c = LocalContext.current; var naming by remember(p) { mutableStateOf(false) }; var moving by remember(p) { mutableStateOf(false) }
     val high by produceState<Double?>(null, p) { value = withContext(Dispatchers.IO) { app.relief.height(p.lat, p.lon) } }
     ElevatedCard(modifier) { Column(Modifier.padding(16.dp), Arrangement.spacedBy(8.dp)) {
@@ -93,7 +93,7 @@ app.regions.all.value.flatMap { r -> try { Place.answers(Engine.find(r.handle, t
             FilledTonalIconButton({ if (saved == null) app.bookmarks.add(p) else app.bookmarks.remove(p) }, Modifier.size(54.dp)) { Icon(Icons.star, stringResource(R.string.save), tint = if (saved != null) MaterialTheme.colorScheme.primary else LocalContentColor.current) }
         }
         @OptIn(ExperimentalLayoutApi::class) FlowRow { if (saved != null) TextButton({ moving = true }) { Text("📁 " + app.bookmarks.topic(saved)) }; if (saved != null) TextButton({ naming = true }) { Text(stringResource(R.string.rename)) }; if (saved?.home != true) TextButton({ app.bookmarks.setHome(p) }) { Text(stringResource(R.string.set_home)) }
-            if (p.phone.isNotEmpty()) TextButton({ try { c.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + p.phone.substringBefore(';').trim()))) } catch (_: Exception) {} }) { Text(stringResource(R.string.call)) } }
+            TextButton({ onFlag(app.flags.set(p.lat, p.lon, false)) }) { Text("⚑ " + stringResource(R.string.flag)) }; if (p.phone.isNotEmpty()) TextButton({ try { c.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + p.phone.substringBefore(';').trim()))) } catch (_: Exception) {} }) { Text(stringResource(R.string.call)) } }
     } }
     if (moving && saved != null) AskTopic(app, app.bookmarks.topic(saved), { moving = false }) { app.bookmarks.move(setOf(saved.place), it) }
     if (naming && saved != null) AskName(stringResource(R.string.rename), saved.place.name, { naming = false }) { app.bookmarks.rename(p, it) }
@@ -113,38 +113,4 @@ app.regions.all.value.flatMap { r -> try { Place.answers(Engine.find(r.handle, t
 @OptIn(ExperimentalLayoutApi::class) @Composable fun Avoid(s: Settings, changed: () -> Unit) = FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
     FilterChip(s.noMotorway, { s.noMotorway = !s.noMotorway; changed() }, { Text(stringResource(R.string.no_motorway)) }); FilterChip(s.noToll, { s.noToll = !s.noToll; changed() }, { Text(stringResource(R.string.no_toll)) })
     FilterChip(s.noFerry, { s.noFerry = !s.noFerry; changed() }, { Text(stringResource(R.string.no_ferry)) }); FilterChip(s.noUnpaved, { s.noUnpaved = !s.noUnpaved; changed() }, { Text(stringResource(R.string.no_unpaved)) })
-}
-
-@Composable fun SettingsScreen(app: ViaroApp, status: ImportStatus?, onClose: () -> Unit, onTrips: () -> Unit, onPlaces: () -> Unit, onMaps: () -> Unit) {
-    val s = app.settings; val maps by app.regions.all.collectAsStateWithLifecycle(); val marks by app.bookmarks.all.collectAsStateWithLifecycle(); val scope = rememberCoroutineScope(); val c = LocalContext.current
-    Surface(Modifier.fillMaxSize()) { Column(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp), Arrangement.spacedBy(10.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) { IconButton(onClose) { Icon(Icons.back, stringResource(R.string.close)) }; Text(stringResource(R.string.settings), style = MaterialTheme.typography.titleLarge) }
-        @Composable fun head(r: Int) { HorizontalDivider(); Text(stringResource(r), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary) }
-        @Composable fun switch(r: Int, v: Boolean, set: (Boolean) -> Unit) = Row(Modifier.fillMaxWidth().clickable { set(!v) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) { Text(stringResource(r), Modifier.weight(1f)); Switch(v, set) }
-        head(R.string.map_data)
-        Text(maps.joinToString { it.source.name })
-        ImportProgress(status, emptyList()) {}
-        OutlinedButton(onMaps) { Text(stringResource(R.string.maps_button)) }
-        switch(R.string.auto_update, s.autoUpdate) { s.autoUpdate = it }
-        if (s.autoUpdate) switch(R.string.update_mobile, s.updateMobile) { s.updateMobile = it }
-        head(R.string.trips); OutlinedButton(onTrips) { Text(stringResource(R.string.trips_open)) }
-        head(R.string.map_look); var hills by remember { mutableStateOf(s.relief) }; val loading by app.relief.progress.collectAsStateWithLifecycle()
-        switch(R.string.relief, hills) { hills = it; app.relief.switch(it) }
-        Text(loading?.let { stringResource(R.string.relief_loading, it) } ?: stringResource(R.string.relief_text), style = MaterialTheme.typography.bodySmall)
-        head(R.string.traffic); TrafficSettings(app)
-        head(R.string.voice)
-        switch(R.string.voice_on, s.voiceOn) { s.voiceOn = it }
-        s.voices.forEach { (id, name) -> Row(Modifier.fillMaxWidth().clickable { s.voice = id; app.voice.sample() }, verticalAlignment = Alignment.CenterVertically) { RadioButton(s.voice == id, { s.voice = id; app.voice.sample() }); Text(id.take(2).uppercase() + " · " + name) } }
-        switch(R.string.speak_names, s.speakNames) { s.speakNames = it }
-        head(R.string.warnings); switch(R.string.speed_tone, s.speedTone) { s.speedTone = it }
-        switch(R.string.speed_cams, s.speedCams) { s.speedCams = it }; Text(stringResource(R.string.speed_cams_text), style = MaterialTheme.typography.bodySmall)
-        if (s.speedCams && maps.any { !it.cameras }) Text(stringResource(R.string.speed_cams_renew), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-        head(R.string.avoid); Avoid(s) {}
-        head(R.string.my_places)
-        OutlinedButton(onPlaces) { Text(stringResource(R.string.places_manage, marks.size)) }
-        if (s.recent.isNotEmpty()) TextButton({ s.forget() }) { Text(stringResource(R.string.forget_recent)) }
-        var oldMaps by remember { mutableStateOf(0L) }; LaunchedEffect(Unit) { oldMaps = withContext(Dispatchers.IO) { OldApp.maps(app).sumOf { it.length() } } }
-        if (oldMaps > 0) OutlinedButton({ scope.launch { oldMaps = withContext(Dispatchers.IO) { OldApp.deleteMaps(app); OldApp.maps(app).sumOf { it.length() } } } }) { Text(stringResource(R.string.delete_old_maps, android.text.format.Formatter.formatShortFileSize(c, oldMaps))) }
-        HorizontalDivider(); Text("Viaro ${BuildConfig.VERSION_NAME} · © OpenStreetMap contributors (ODbL) · © Mapterhorn (mapterhorn.com/attribution)", style = MaterialTheme.typography.bodySmall)
-    } }
 }

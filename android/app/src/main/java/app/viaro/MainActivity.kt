@@ -91,7 +91,7 @@ class MainActivity : ComponentActivity() {
         var status by remember { mutableStateOf<ImportStatus?>(null) }
         var checked by remember { mutableStateOf(false) }; var interrupted by remember { mutableStateOf(false) }
         var drawn by remember { mutableStateOf(false) }; var shown by remember { mutableStateOf(maps) }
-        var page by rememberSaveable { mutableStateOf("") }  // "", search, settings, along
+        var back by rememberSaveable { mutableStateOf("") }; var page by rememberSaveable { mutableStateOf("") }  // "", search, settings, along
         val driver = remember { MapDriver(this, session) { app.locator.fix.value } }
         val lifecycle = LocalLifecycleOwner.current.lifecycle; val scope = rememberCoroutineScope()
         LaunchedEffect(Unit) {
@@ -118,14 +118,20 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(nav, trip) { if (mode is Mode.Driving) driver.setState(nav) }
         val news by imported.collectAsStateWithLifecycle(); LaunchedEffect(news, drawn) { if (drawn && news.isNotEmpty()) { centred = true; driver.showAll(news); imported.value = emptyList() } }
         LaunchedEffect(marks) { driver.setMarks(marks) }
+        val driving0 = mode is Mode.Driving
         val relief by app.relief.version.collectAsStateWithLifecycle(); var hills by remember { mutableIntStateOf(relief) }
         LaunchedEffect(relief) { while (session.driving && hills != relief) delay(2000); hills = relief }  // not in the middle of a trip
-        SideEffect { driver.relief = hills > 0 && !app.health.safeMode }
+        LaunchedEffect(hills, drawn) { driver.setRelief(if (app.health.safeMode) 0 else hills) }
+        val flags by app.flags.all.collectAsStateWithLifecycle(); var flagId by rememberSaveable { mutableLongStateOf(0L) }; var flagShort by rememberSaveable { mutableStateOf(false) }; var flagMore by remember { mutableStateOf(false) }  // details open: someone is writing
+        val flag = flags.firstOrNull { it.id == flagId }
         var trace by remember { mutableStateOf<Pair<Logged, List<Moment>>?>(null) }
-        LaunchedEffect(trace, drawn) { val l = trace?.second.orEmpty().map { doubleArrayOf(it.lat, it.lon) }; driver.setTrace(l); if (l.size > 1) { session.follow.value = false; delay(100); driver.showAll(l) } }
+        LaunchedEffect(trace, drawn, flag?.way?.size, flagId, driving0) { val old = if (trace == null && !driving0) flag?.way.orEmpty().map { doubleArrayOf(it.lat, it.lon) } else emptyList(); val l = trace?.second.orEmpty().map { doubleArrayOf(it.lat, it.lon) }; driver.setTrace(l.ifEmpty { old }); if (l.size > 1) { session.follow.value = false; delay(100); driver.showAll(l) } }
         LaunchedEffect(mode) { if (mode !is Mode.Browse) trace = null }
+        LaunchedEffect(flagId) { val f = app.flags.all.value.firstOrNull { it.id == flagId }; if (f != null && !session.driving && !flagShort) { trace = null; delay(120); driver.goTo(f.lat, f.lon, 17.0) } }
+        LaunchedEffect(mode, flag?.lat, flag?.lon) {
+            driver.setPins(listOfNotNull(flag?.let { Place("", it.lat, it.lon) }) + when (val m = mode) { is Mode.Show -> listOf(m.place); is Mode.Calculating -> m.targets; is Mode.Preview -> m.trip.targets; is Mode.Driving -> m.trip.targets; else -> emptyList() })
+        }
         LaunchedEffect(mode) {
-            driver.setPins(when (val m = mode) { is Mode.Show -> listOf(m.place); is Mode.Calculating -> m.targets; is Mode.Preview -> m.trip.targets; is Mode.Driving -> m.trip.targets; else -> emptyList() })
             (mode as? Mode.Show)?.place?.let { delay(60); driver.goTo(it.lat, it.lon, (driver.map?.cameraPosition?.zoom ?: 15.0).coerceIn(14.5, 17.5)) }
         }
         // Drawing everything anew empties the map for a moment: only when a new or deleted map can be seen.
@@ -138,17 +144,18 @@ class MainActivity : ComponentActivity() {
             if (driving) { page = ""; window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) } else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
         // Nobody touched anything for 15 s while driving: close menus and follow again.
-        LaunchedEffect(driving) { while (true) { delay(1000); if ((driving || (app.locator.fix.value?.speed ?: 0.0) > 4 && mode is Mode.Browse) && android.os.SystemClock.elapsedRealtime() - driver.lastTouch > 15_000) { if (page == "along" || driving) page = ""; if (page.isEmpty()) session.follow.value = true } } }
+        LaunchedEffect(driving) { while (true) { delay(1000); if ((driving || (app.locator.fix.value?.speed ?: 0.0) > 4 && mode is Mode.Browse) && android.os.SystemClock.elapsedRealtime() - driver.lastTouch > (if (flagMore) 90_000 else 15_000)) { if (flagId != 0L && (driving || flagShort)) flagId = 0; if (page == "along" || driving) page = ""; if (page.isEmpty()) session.follow.value = true } } }
         LaunchedEffect(message) { if (message != null) { delay(6000); session.message.value = null } }
-        BackHandler(trace != null || page.isNotEmpty() || (mode !is Mode.Browse && !driving)) { if (page.isNotEmpty()) page = "" else if (trace != null) trace = null else session.browse() }
+        BackHandler(flag != null || trace != null || page.isNotEmpty() || (mode !is Mode.Browse && !driving)) { if (page.isNotEmpty()) page = "" else if (flag != null) flagId = 0 else if (trace != null) trace = null else session.browse() }
 
         var topH by remember { mutableIntStateOf(0) }; var bottomH by remember { mutableIntStateOf(0) }; val wide = LocalConfiguration.current.screenWidthDp > LocalConfiguration.current.screenHeightDp
         val den = LocalDensity.current; val side = with(den) { if (wide) 390.dp.toPx().toDouble() else 0.0 }
         SideEffect { driver.padding = if (wide) doubleArrayOf(if (topH + bottomH > 0) side else 0.0, 0.0, 0.0, 0.0) else doubleArrayOf(0.0, topH.toDouble(), 0.0, bottomH.toDouble()) }
         Box(Modifier.fillMaxSize().pointerInput(Unit) { awaitPointerEventScope { while (true) { val e = awaitPointerEvent(PointerEventPass.Initial); driver.touched(); if (e.type == PointerEventType.Press) session.stopCountdown(); if (locked()) unlock(); } } }) {
-            MapScreen(if (app.health.safeMode) 0L else if (!looked) null else shown.fold(1L) { a, m -> a * 31 + m.stamp }, if (app.health.safeMode) 0 else hills, driver, Modifier.fillMaxSize(), onTap = { p ->
+            MapScreen(if (app.health.safeMode) 0L else if (!looked) null else shown.fold(1L) { a, m -> a * 31 + m.stamp }, driver, Modifier.fillMaxSize(), onTap = { p ->
                 session.stopCountdown()
-                val m = session.mode.value; if (m is Mode.Browse || m is Mode.Show) scope.launch { val z = driver.map?.cameraPosition?.zoom ?: 15.0; val reach = 24 * 40_075_000 * Math.cos(Math.toRadians(p.latitude)) / 512 / Math.pow(2.0, z)
+                val m = session.mode.value; if (flagId != 0L && !flagShort) { app.flags.change(flagId) { it.copy(lat = p.latitude, lon = p.longitude) }; return@MapScreen }
+                if (m is Mode.Browse || m is Mode.Show) scope.launch { val z = driver.map?.cameraPosition?.zoom ?: 15.0; val reach = 24 * 40_075_000 * Math.cos(Math.toRadians(p.latitude)) / 512 / Math.pow(2.0, z)
                     val mark = marks.firstOrNull { metresBetween(it.place.lat, it.place.lon, p.latitude, p.longitude) < reach * 1.6 }?.place
                     if (mark == null && app.regions.looked.value && !app.health.safeMode && !app.regions.known(p.latitude, p.longitude)) { wish = Wish(p.latitude, p.longitude); return@launch }
                     val f = mark ?: withContext(Dispatchers.Default) { try { app.regions.at(p.latitude, p.longitude)?.let { r -> Engine.describe(r.handle, p.latitude, p.longitude, reach)?.let { Place.of(org.json.JSONObject(String(it))) } } } catch (_: Exception) { null } }
@@ -167,9 +174,11 @@ class MainActivity : ComponentActivity() {
             // Bottom: what belongs to the current step
             Column(Modifier.align(Alignment.BottomStart).then(area).onSizeChanged { bottomH = it.height + 20 }, Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
-                    if (driving || (fix?.speed ?: 0.0) > 3) SpeedBadge(fix?.speed ?: 0.0, road?.limit ?: 0, driving && nav?.estimated == true)
+                    val onRoad = driving || (fix?.speed ?: 0.0) > 3
+                    if (onRoad && !(flagMore && WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0)) SpeedBadge(fix?.speed ?: 0.0, road?.limit ?: 0, driving && nav?.estimated == true)
                     Spacer(Modifier.weight(1f))
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (onRoad && flag == null) FloatingActionButton({ session.flag()?.let { flagShort = true; flagId = it.id } }, containerColor = MaterialTheme.colorScheme.secondaryContainer) { Icon(Icons.flag, stringResource(R.string.flag)) }
                         if (!driving) FilledTonalButton({ driver.map?.let { x -> val c = x.cameraPosition; session.follow.value = false; x.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(c).tilt(if (c.tilt < 20) 55.0 else 0.0).build()), 500) } }) { Text("3D") }
                         if (!following) FloatingActionButton({ if (app.locator.allowed) { if (!app.locator.switchedOn) session.message.value = R.string.no_position; session.follow.value = true } else askLocation.launch(LOCATION) }) { Icon(Icons.here, stringResource(R.string.my_position)) }
                     }
@@ -177,21 +186,23 @@ class MainActivity : ComponentActivity() {
                 message?.let { ElevatedCard { Text(stringResource(it), Modifier.padding(14.dp)) } }
                 val m = mode
                 if (app.health.safeMode) Panel { Text(stringResource(R.string.safe_mode)); Button({ app.health.startWorked(); restart() }) { Text(stringResource(R.string.safe_mode_leave)) } }
-                else if (page == "along" && m is Mode.Driving) AlongPanel(session, Modifier.fillMaxWidth(), { driver.touched() }) { page = "" }
+                else if (flag != null) FlagPanel(app, flag, flagShort, driving, Modifier.fillMaxWidth(), { driver.touched(); flagShort = flagShort && driving }, { flagMore = it }, { x -> driver.replay(if (driving) null else x, true) }) { flagId = 0 }
+                else if (page == "along" && m is Mode.Driving) AlongPanel(session, Modifier.fillMaxWidth(), { driver.touched() }, flags.count { it.note == 0L }, { page = "flags" }) { page = "" }
                 else when (m) {
                     is Mode.Driving -> TripBar(m.trip, nav, session, app.settings, Modifier.fillMaxWidth()) { page = "along" }
                     is Mode.Preview -> PreviewPanel(app, m, Modifier.fillMaxWidth())
                     is Mode.Calculating -> Panel { Text(stringResource(R.string.calculating)); LinearProgressIndicator(Modifier.fillMaxWidth()) }
-                    is Mode.Show -> PlacePanel(app, m.place, Modifier.fillMaxWidth())
+                    is Mode.Show -> PlacePanel(app, m.place, Modifier.fillMaxWidth()) { f -> session.browse(); flagShort = false; flagId = f.id }
                     Mode.Browse -> if (trace != null) trace?.let { (x, l) -> LoggedPanel(app, x, l, Modifier.fillMaxWidth()) { trace = null } } else if (checked && looked && (maps.none { it.routable } || status?.running == true || interrupted || status?.phase == ImportStatus.Phase.FAILED)) DataPanel(status, maps.any { it.routable }, maps.isNotEmpty()) { page = "maps" }
                 }
             }
             val missing by session.missing.collectAsStateWithLifecycle(); missing?.let { w -> AskWay(app, w, { session.missing.value = null }) { session.missing.value = null; download(it) } }
             wish?.let { w -> AskHere(app, w, { wish = null }) { wish = null; download(it) } }
-            if (page == "search") SearchScreen(app, { driver.map?.cameraPosition?.target?.let { it.latitude to it.longitude } ?: (46.9 to 8.2) }, { page = "" }, { page = "places" }) { p -> page = ""; app.settings.visited(p); session.show(p) }
-            if (page == "settings") SettingsScreen(app, status, { page = "" }, { page = "trips" }, { page = "places" }) { page = "maps" }
+            if (page == "search") SearchScreen(app, { driver.map?.cameraPosition?.target?.let { it.latitude to it.longitude } ?: (46.9 to 8.2) }, { page = "" }, { back = ""; page = "places" }) { p -> page = ""; app.settings.visited(p); session.show(p) }
+            if (page == "settings") SettingsScreen(app, status, { page = "" }) { back = "settings"; page = it }
+            if (page == "flags") FlagsScreen(app, { page = if (driving) "" else back }) { f -> session.browse(); flagShort = false; flagId = f.id; page = "" }
             if (page == "trips") TripsScreen(app, { page = "settings" }) { x -> scope.launch { val l = withContext(Dispatchers.IO) { app.trips.moments(x) }; session.browse(); trace = x to l; page = "" } }
-            if (page == "places") PlacesScreen(app, { page = "" }) { p -> page = ""; app.settings.visited(p); session.show(p) }
+            if (page == "places") PlacesScreen(app, { page = back }) { p -> page = ""; app.settings.visited(p); session.show(p) }
             if (page == "maps") MapsScreen(app, status, { page = "settings" }) { download(it) }
         }
     }
