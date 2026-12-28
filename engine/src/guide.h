@@ -23,6 +23,7 @@ public:
   Guide(Roads const& r, RouteResult const& route, std::vector<double> const& stops);
   std::vector<Pt> pts; std::vector<double> dist, time;  // cumulative metres and seconds per point
   std::vector<Maneuver> turns; std::vector<LaneHint> hints; std::vector<Stretch> stretches; std::vector<double> stops;
+  Mode mode = Mode::Car;
   double metres() const { return dist.empty() ? 0 : dist.back(); }
   double seconds() const { return time.empty() ? 0 : time.back(); }
   Stretch const& stretch(double at) const;

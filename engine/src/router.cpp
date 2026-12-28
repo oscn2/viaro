@@ -5,10 +5,12 @@
 #include <queue>
 namespace viaro {
 
-double edgeSpeed(RoadAttr const& a, int dir, uint8_t curve) {
+double edgeSpeed(RoadAttr const& a, int dir, uint8_t curve, Mode mode) {
+  if (mode == Mode::Foot) return a.cls == Ferry ? 15 : a.flags & Steps ? 2.2 : a.flags & Unpaved ? 4.3 : 4.8;
+  if (mode == Mode::Bike) return a.cls == Ferry ? 15 : a.flags & Steps ? 1.5 : a.flags & Push ? 4 : a.flags & Unpaved ? 13 : a.cls == PathWay && !(a.flags & Cycleway) ? 14 : 18;
   // Typical free-flow speed per class, without and with a known limit.
-  static constexpr double base[] = {100, 57, 82, 48, 58, 40, 53, 38, 47, 34, 36, 26, 8, 13, 11, 18, 40};
-  static constexpr double share[] = {.85, .77, .84, .75, .80, .72, .78, .70, .75, .69, .68, .68, .5, .5, .4, 1, 1};
+  static constexpr double base[] = {100, 57, 82, 48, 58, 40, 53, 38, 47, 34, 36, 26, 8, 13, 11, 18, 40, 8};
+  static constexpr double share[] = {.85, .77, .84, .75, .80, .72, .78, .70, .75, .69, .68, .68, .5, .5, .4, 1, 1, 1};
   double v = base[a.cls]; int const lim = a.speed[dir];
   if (lim == 255) v = std::max(v, 125.0);
   else if (lim) v = a.cls >= Unclassified ? std::min(lim * share[a.cls], a.cls == Unclassified ? 55.0 : a.cls == Residential ? 34.0 : base[a.cls]) : lim * share[a.cls];
@@ -19,11 +21,33 @@ double edgeSpeed(RoadAttr const& a, int dir, uint8_t curve) {
 
 Router::Router(Roads const& r, Router const* share) : m_r(r) { if (share) m_weights = share->m_weights; else { m_weights = std::make_shared<Weights>(); m_weights->w = ZeroArray<uint32_t>(r.edges.size() * 2); } }
 
-void Router::weigh(RouteOptions const& o) { if (o == m_o) return; m_o = o; m_weights->w.release(); m_avoid.clear(); }
+void Router::weigh(RouteOptions const& o) {
+  uint32_t const v = o.mode == Mode::Car ? 0 : heights().version.load(); if (o == m_o && v == m_seen) return; m_seen = v; m_o = o; m_weights->w.release(); m_avoid.clear(); }
 
 static bool avoided(RoadAttr const& a, RouteOptions const& o) { return (o.noMotorway && a.cls <= MotorwayLink) || (o.noToll && a.flags & Toll) || (o.noUnpaved && a.flags & Unpaved) || (o.noFerry && (a.cls == Ferry || a.cls == CarTrain)); }
 
+// How much longer a way feels than it is: quiet ways are worth a detour, big roads without a cycle lane are not nice.
+static double dislike(RoadAttr const& a, Mode m) {
+  double const big = a.cls <= TrunkLink ? 3 : a.cls <= PrimaryLink ? 2 : a.cls <= SecondaryLink ? 1.6 : a.cls <= TertiaryLink ? 1.2 : 1;
+  double k = m == Mode::Foot ? 1 + (big - 1) * .4 : a.flags & Cycleway ? .9 + (big - 1) * .25 : big;
+  if (m == Mode::Bike && a.flags & Push) k *= 1.3;
+  return a.flags & Urban ? k * 2 : k;
+}
+
+double Router::climb(Half h) const {
+  auto const &a = m_r.nodes[m_r.tail(h)], &b = m_r.nodes[m_r.head(h)]; double const x = heights().at({a.x, a.y}), y = heights().at({b.x, b.y}); if (x <= Heights::kUnknown || y <= Heights::kUnknown) return 0;
+  double const most = m_r.length(h) * (m_r.attr(h).flags & Steps ? .7 : .3); return std::clamp(y - x, -most, most);  // the grid is coarse: nothing is steeper
+}
+// Extra seconds for climbing, and on foot for going down steeply.
+static double effort(double climb, double length, Mode m) { return climb > 0 ? climb * 4.5 : m == Mode::Bike ? std::max(climb * 1.5, -length * .06) : -climb > length * .12 ? -climb * 1.5 : 0; }
+
 uint32_t Router::price(Half h) const {
+  if (m_o.mode != Mode::Car) {
+    auto const& e = m_r.edges[h >> 1]; auto const& a = m_r.attrs[e.attr]; if (!usable(a, int(h & 1), m_o.mode)) return kNever;
+    double s = e.lengthCm * 0.036 / edgeSpeed(a, int(h & 1), 0, m_o.mode) * dislike(a, m_o.mode); if (a.cls != Ferry && !(a.flags & Tunnel)) s += effort(climb(h), m_r.length(h), m_o.mode); if (a.cls == Ferry) s = (a.minutes ? a.minutes * 60.0 : s) + 900; s += (e.flags >> 4) * 5.0;
+    if (avoided(a, m_o)) s = s * 8 + 5;
+    return uint32_t(std::clamp(s * 100, 1.0, 2e7));
+  }
   auto const& e = m_r.edges[h >> 1]; auto const& a = m_r.attrs[e.attr]; if (!(a.flags & (h & 1 ? Backward : Forward))) return kNever;
   double s = e.lengthCm * 0.036 / edgeSpeed(a, int(h & 1), e.curve);
   if (a.cls == Ferry || a.cls == CarTrain) s = (a.minutes ? a.minutes * 60.0 : s) + 900;  // loading and waiting
@@ -44,6 +68,14 @@ void Router::release() { for (Side* s : {&m_f, &m_b, &m_u}) { s->label.release()
 
 uint32_t Router::turnCost(Half a, Half b) const {
   uint32_t const v = m_r.head(a); auto const outs = m_r.out(v);
+  if (m_o.mode != Mode::Car) {
+    if ((a ^ b) == 1) return outs.size() == 1 ? 1000 : kNever;
+    if (outs.size() == 2) return 0;
+    int const deg = std::abs(int8_t(uint8_t(m_r.leaving(b) - m_r.arriving(a)))) * 45 / 32; bool const bike = m_o.mode == Mode::Bike; uint32_t c = m_r.nodes[v].info >> 31 ? 800 : 0;
+    if (deg > 40) c += bike ? 400 : 100;  // fewer turns are easier to follow
+    if (!c || deg <= 40) { uint8_t top = 255; for (Half o : outs) if (o != b && o != (a ^ 1)) top = std::min(top, m_r.attr(o).cls); if (top <= SecondaryLink && m_r.attr(a).cls > SecondaryLink && m_r.attr(b).cls > SecondaryLink) c += 500; }  // crossing a big road
+    return c;
+  }
   if ((a ^ b) == 1) return outs.size() == 1 ? 4000 : kNever;  // turning round only at a dead end
   if (!m_r.bans.empty() && m_r.banned(a, b)) return kNever;
   auto const& x = m_r.attr(a); auto const& y = m_r.attr(b);
@@ -76,7 +108,7 @@ std::vector<Snap> Router::snap(Pt p, double maxM, size_t count) const {
       uint32_t cell = uint32_t(x) << 15 | uint32_t(y);
       for (auto it = std::lower_bound(m_r.cells.begin(), m_r.cells.end(), CellEdge{cell, 0}); it != m_r.cells.end() && it->cell == cell; ++it) {
         auto const& e = m_r.edges[it->edge]; if (e.flags & Island) continue;
-        auto const& a = m_r.attrs[e.attr]; if (a.cls == Ferry || a.cls == CarTrain) continue;
+        auto const& a = m_r.attrs[e.attr]; if (a.cls == Ferry || a.cls == CarTrain || (!usable(a, 0, m_o.mode) && !usable(a, 1, m_o.mode))) continue;
         if (!seen.insert(it->edge).second) continue;
         pts.clear(); m_r.shape(it->edge * 2, pts); double best = 1e18, at = 0, len = 0; Pt bp{};
         for (size_t i = 1; i < pts.size(); ++i) {
@@ -252,7 +284,8 @@ RouteResult routeAcross(std::span<NetLayer> layers, Pt from, Pt to, double headi
   }
   for (size_t i = 0; i < path.size(); ++i) {
     Router const& q = *layers[path[i].layer].router; Roads const& r = q.m_r; RoutePart p{path[i].h, span[i].first, span[i].second, 0, path[i].layer};
-    auto const& at = r.attr(p.half); double full = r.length(p.half) * 3.6 / edgeSpeed(at, p.half & 1, r.edges[p.half >> 1].curve);  // real time, without detour penalties
+    auto const& at = r.attr(p.half); double full = r.length(p.half) * 3.6 / edgeSpeed(at, p.half & 1, r.edges[p.half >> 1].curve, o.mode);  // real time, without detour penalties
+    if (o.mode != Mode::Car && at.cls != Ferry) { double const c = q.climb(p.half), k = p.to - p.from; if (!(at.flags & Tunnel)) full += effort(c, r.length(p.half), o.mode); (c > 0 ? res.up : res.down) += std::abs(c) * k; }
     if (at.cls == Ferry || at.cls == CarTrain) full = (at.minutes ? at.minutes * 60.0 : full) + 900;
     p.seconds = full * (p.to - p.from) + (path[i].over > 0 ? 0 : r.signals(p.half) * 6);
     if (i && path[i - 1].layer == path[i].layer) { uint32_t t = q.turnCost(path[i - 1].h, path[i].h); if (t >= 30000 && t < kNever) t -= 30000; p.seconds += t / 100.0; }

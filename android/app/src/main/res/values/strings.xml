@@ -157,7 +157,7 @@
     <string name="on_mobile">You are using mobile data right now.</string>
     <string name="delete_map_text">The map is removed from this phone. You can load it again at any time.</string>
     <string name="other_map">Other map</string>
-    <string name="no_map_there">There is no map for this place yet. Settings → Maps loads it.</string>
+    <string name="no_map_there">There is no map for this place yet. Settings › Maps loads it.</string>
     <string name="k_nightlife">Nightlife, dance</string>
     <string name="k_sport">Sports</string>
     <string name="k_park">Park, garden</string>
@@ -257,4 +257,15 @@
     <string name="relief_wifi">Waiting for Wi-Fi.</string>
     <string name="flag_refused">Here a note needs an account. You can write it on the website.</string>
     <string name="flag_home">This is close to your home.</string>
+    <string name="by_car">Car</string>
+    <string name="by_bike">Bicycle</string>
+    <string name="by_foot">On foot</string>
+    <string name="cycle_there">Cycle there</string>
+    <string name="walk_there">Walk there</string>
+    <string name="paths">Bicycle and walking</string>
+    <string name="paths_load">Load the paths</string>
+    <string name="paths_missing">The map has no paths for bicycle and walking here yet.</string>
+    <string name="paths_text">The map %1$s has no paths for bicycle and walking yet. It is loaded again and gets about %2$s bigger.</string>
+    <string name="paths_loading">The paths for %s are being loaded. You can go on using Viaro.</string>
+    <string name="paths_setting">Maps get the paths with their next update and are then about 40 % bigger.</string>
 </resources>

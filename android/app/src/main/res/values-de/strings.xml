@@ -154,7 +154,7 @@
     <string name="on_mobile">Sie sind gerade mit mobilen Daten verbunden.</string>
     <string name="delete_map_text">Die Karte wird von diesem Telefon entfernt. Sie kann jederzeit wieder geladen werden.</string>
     <string name="other_map">Andere Karte</string>
-    <string name="no_map_there">Für diesen Ort gibt es noch keine Karte. Einstellungen → Karten lädt sie.</string>
+    <string name="no_map_there">Für diesen Ort gibt es noch keine Karte. Einstellungen › Karten lädt sie.</string>
     <string name="k_nightlife">Nachtleben, Tanz</string>
     <string name="k_sport">Sport</string>
     <string name="k_park">Park, Garten</string>
@@ -254,4 +254,15 @@
     <string name="relief_wifi">Wartet auf WLAN.</string>
     <string name="flag_refused">Hier braucht eine Notiz ein Konto. Sie können sie auf der Website schreiben.</string>
     <string name="flag_home">Das ist nahe bei Ihrem Zuhause.</string>
+    <string name="by_car">Auto</string>
+    <string name="by_bike">Velo</string>
+    <string name="by_foot">Zu Fuss</string>
+    <string name="cycle_there">Mit dem Velo hin</string>
+    <string name="walk_there">Zu Fuss hin</string>
+    <string name="paths">Velo und zu Fuss</string>
+    <string name="paths_load">Wege laden</string>
+    <string name="paths_missing">Die Karte hat hier noch keine Wege für Velo und zu Fuss.</string>
+    <string name="paths_text">Die Karte %1$s hat noch keine Wege für Velo und zu Fuss. Sie wird neu geladen und etwa %2$s grösser.</string>
+    <string name="paths_loading">Die Wege für %s werden geladen. Sie können Viaro weiter benutzen.</string>
+    <string name="paths_setting">Karten bekommen die Wege mit der nächsten Aktualisierung und sind dann etwa 40 % grösser.</string>
 </resources>

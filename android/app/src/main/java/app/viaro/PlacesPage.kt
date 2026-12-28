@@ -38,7 +38,7 @@ import kotlinx.coroutines.withContext
     val x by app.bookmarks.topics.collectAsStateWithLifecycle(); var new by remember { mutableStateOf(false) }
     if (new) AskName(stringResource(R.string.topic_new), "", onClose, onPick)
     else AlertDialog(onClose, title = { Text(stringResource(R.string.move_to)) }, confirmButton = { TextButton(onClose) { Text(stringResource(R.string.cancel)) } }, text = { LazyColumn {
-        items(x.names) { n -> Row(Modifier.fillMaxWidth().clickable { onPick(n); onClose() }.padding(vertical = 13.dp)) { Text(n, Modifier.weight(1f), fontSize = 17.sp); if (n == now) Text("✓") } }
+        items(x.names) { n -> Row(Modifier.fillMaxWidth().clickable { onPick(n); onClose() }.padding(vertical = 13.dp)) { Text(n, Modifier.weight(1f), fontSize = 17.sp); if (n == now) Sign("check") } }
         item { Text("+  " + stringResource(R.string.topic_new), Modifier.fillMaxWidth().clickable { new = true }.padding(vertical = 13.dp), fontSize = 17.sp, color = MaterialTheme.colorScheme.primary) } } })
 }
 
@@ -64,7 +64,7 @@ import kotlinx.coroutines.withContext
         } else { val l = marks.filter { b.topic(it) == at }.sortedBy { it.place.name.lowercase() }
             Row(Modifier.padding(horizontal = 8.dp)) { TextButton({ ask = "rename" }) { Text(stringResource(R.string.rename)) }; if (at != x.standard) TextButton({ b.standard(at) }) { Text(stringResource(R.string.topic_make_standard)) }
                 if (l.isNotEmpty()) TextButton({ picked = if (picked.size == l.size) emptySet() else l.map { it.place }.toSet() }) { Text(stringResource(R.string.pick_all)) } }
-            LazyColumn(Modifier.weight(1f)) { items(l) { m -> val on = m.place in picked; Row(Modifier.fillMaxWidth().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) { Checkbox(on, { picked = if (on) picked - m.place else picked + m.place }); Box(Modifier.weight(1f)) { PlaceRow(m.place, if (m.home) "🏠" else "⭐") { if (picked.isEmpty()) onPick(m.place) else picked = if (on) picked - m.place else picked + m.place } } } } }
+            LazyColumn(Modifier.weight(1f)) { items(l) { m -> val on = m.place in picked; Row(Modifier.fillMaxWidth().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) { Checkbox(on, { picked = if (on) picked - m.place else picked + m.place }); Box(Modifier.weight(1f)) { PlaceRow(m.place, if (m.home) "home" else "bookmark") { if (picked.isEmpty()) onPick(m.place) else picked = if (on) picked - m.place else picked + m.place } } } } }
             if (picked.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(12.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) { Text("${picked.size}", fontWeight = FontWeight.Bold); Button({ ask = "move" }, Modifier.weight(1f)) { Text(stringResource(R.string.move_to)) }
                 TextButton({ if (sure) { b.removeAll(picked); picked = emptySet() } else sure = true }) { Text(stringResource(if (sure) R.string.delete_sure else R.string.delete)) } }
             else if (at != x.standard && l.isEmpty()) OutlinedButton({ b.removeTopic(at); at = "" }, Modifier.padding(16.dp)) { Text(stringResource(R.string.topic_delete)) }

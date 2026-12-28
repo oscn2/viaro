@@ -29,6 +29,12 @@ class Settings(private val c: Context) {
         override fun getValue(thisRef: Any?, property: KProperty<*>) = v
         override fun setValue(thisRef: Any?, property: KProperty<*>, value: String) { v = value; p.edit().putString(key, value).apply() }
     }
+    /** Maps with the network for bicycle and foot. A file, because the process that prepares maps must see it too. */
+    private val pathFile = java.io.File(c.filesDir, "paths"); private var _paths by mutableStateOf(pathFile.exists())
+    var paths: Boolean get() = _paths; set(v) { _paths = v; if (v) pathFile.createNewFile() else pathFile.delete() }
+    /** 0 car, 1 bicycle, 2 foot. After some hours it is the car again: nobody should get a footpath by surprise. */
+    private var _way by mutableStateOf(if (System.currentTimeMillis() - p.getLong("wayAt", 0) < 3 * 3_600_000L) p.getInt("way", 0) else 0)
+    var way: Int get() = _way; set(v) { _way = v; p.edit().putInt("way", v).putLong("wayAt", System.currentTimeMillis()).apply() }
     /** Driven trips are kept on the phone. Off until the user wants it. */
     var logTrips by flag("logTrips", false)
     /** How much of the way is kept with a flag. 0: none, 1: 20 s and 400 m each way, 2: 60 s and 1200 m. */
@@ -45,7 +51,7 @@ class Settings(private val c: Context) {
     var noToll by flag("noToll", false)
     var noFerry by flag("noFerry", false)
     var noUnpaved by flag("noUnpaved", false)
-    val avoid get() = (if (noMotorway) 1 else 0) or (if (noToll) 2 else 0) or (if (noFerry) 4 else 0) or (if (noUnpaved) 8 else 0)
+    val avoid get() = (if (noMotorway) 1 else 0) or (if (noToll) 2 else 0) or (if (noFerry) 4 else 0) or (if (noUnpaved) 8 else 0) or (way shl 4)
 
     private var _voice by mutableStateOf(p.getString("voiceId", null))
     var voice: String

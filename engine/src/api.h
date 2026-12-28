@@ -13,8 +13,8 @@ public:
   bool covers(Pt p) const { return pack.has(10, uint32_t(p.x) >> (kWorldBits - 10), uint32_t(p.y) >> (kWorldBits - 10)); }
   // Finer than covers(): the tiles of a region reach a little over its border.
   bool detailed(double lat, double lon) const { Pt p = project(lat, lon); int const x = p.x >> (kWorldBits - 14), y = p.y >> (kWorldBits - 14); for (int i = -1; i < 2; ++i) for (int j = -1; j < 2; ++j) if (x + i >= 0 && y + j >= 0 && pack.has(14, uint32_t(x + i), uint32_t(y + j))) return true; return false; }
-  explicit Region(std::string const& path) : pack(path), roads(pack), overlay(pack, roads), search(pack) {}
-  Pack const pack; Roads const roads; Overlay const overlay; Search const search;
+  explicit Region(std::string const& path) : pack(path), roads(pack), overlay(pack, roads), search(pack), paths(pack, true) {}
+  Pack const pack; Roads const roads; Overlay const overlay; Search const search; Roads const paths;  // paths: for bicycle and foot, empty when made without
   std::string find(std::string_view q, double lat, double lon, size_t limit) const;
   std::string nearest(std::string_view classes, double lat, double lon, size_t limit) const;  // "fuel,charging"
   std::string describe(double lat, double lon, double maxMetres) const;                      // "" when nothing is there
@@ -26,7 +26,7 @@ public:
 // All loaded regions as one road network. Made once for a set of regions, then used for every route.
 class Atlas {
 public:
-  explicit Atlas(std::vector<std::shared_ptr<Region const>> r);  // without those that have no roads
+  explicit Atlas(std::vector<std::shared_ptr<Region const>> r, bool paths = false);  // without those that have no roads
   std::vector<std::shared_ptr<Region const>> regions; std::vector<Roads const*> roads; std::unique_ptr<Net> net;
 };
 class Trip {
@@ -42,6 +42,6 @@ public:
   std::string along(std::string_view classes, double fromMetres, size_t limit) const;
   Guide const& guide() const { return *m_guide; }
 private:
-  std::shared_ptr<Atlas const> m_all; std::unique_ptr<Guide> m_guide; std::mutex m_m; std::unique_ptr<Navigator> m_nav; std::vector<std::string> m_known; std::string m_avoided; std::vector<CameraAhead> m_cams; std::vector<std::shared_ptr<Region const>> m_used;
+  std::shared_ptr<Atlas const> m_all; std::unique_ptr<Guide> m_guide; std::mutex m_m; std::unique_ptr<Navigator> m_nav; double m_up = 0, m_down = 0; std::vector<std::string> m_known; std::string m_avoided; std::vector<CameraAhead> m_cams; std::vector<std::shared_ptr<Region const>> m_used;
 };
 }  // namespace viaro

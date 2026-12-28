@@ -17,7 +17,7 @@ std::vector<Lane> parseLanes(SV s) {
 
 namespace {
 int angle(Roads const& r, Half a, Half b) { return int8_t(uint8_t(r.leaving(b) - r.arriving(a))) * 45 / 32; }  // > 0 right
-bool drivable(Roads const& r, Half h) { auto const& a = r.attr(h); return r.open(h) && !(a.flags & Restricted) && a.cls <= Service; }
+bool drivable(Roads const& r, Half h) { auto const& a = r.attr(h); return r.open(h) && !(a.flags & Restricted) && (a.cls <= Service || a.flags & (Foot | BikeForward | BikeBackward)); }
 bool fast(uint8_t c) { return c <= TrunkLink; }
 
 class Builder {
@@ -248,7 +248,7 @@ Navigator::Hit Navigator::nearest(Pt p, double from, double to, double bearing) 
   return best;
 }
 // Usual speed at this place, m/s.
-double Navigator::expected(double at) const { double a = std::max(0.0, at - 60), b = std::min(m_g.metres(), at + 60), t = m_g.timeAt(b) - m_g.timeAt(a); return t > .1 ? std::clamp((b - a) / t, 3.0, 45.0) : 14; }
+double Navigator::expected(double at) const { double a = std::max(0.0, at - 60), b = std::min(m_g.metres(), at + 60), t = m_g.timeAt(b) - m_g.timeAt(a); return t > .1 ? std::clamp((b - a) / t, m_g.mode == Mode::Car ? 3.0 : 1.0, 45.0) : 14; }
 State Navigator::update(Fix const& f) {
   Pt p = project(f.lat, f.lon); double const dt = m_time < 0 ? 1 : std::clamp(f.time - m_time, 0.0, 30.0); double const acc = std::clamp(f.accuracy, 0.0, 100.0);
   double v = f.speed; if (v < 0 && m_fixTime >= 0 && f.time - m_fixTime > .5 && f.time - m_fixTime < 5) v = std::hypot(double(p.x) - m_last.x, double(p.y) - m_last.y) * metresPerUnit(p.y) / (f.time - m_fixTime);
@@ -289,7 +289,7 @@ State Navigator::tick(double time) {
   m_time = time; return make(time);
 }
 State Navigator::make(double) {
-  State s; s.at = m_at; s.p = m_g.pointAt(m_at, &s.bearing); s.estimated = m_est; s.road = m_g.stretch(m_at); s.left = m_g.metres() - m_at; s.seconds = m_g.seconds() - m_g.timeAt(m_at); s.arrived = s.left < 25;
+  State s; s.at = m_at; s.p = m_g.pointAt(m_at, &s.bearing); s.estimated = m_est; s.road = m_g.stretch(m_at); s.left = m_g.metres() - m_at; s.seconds = m_g.seconds() - m_g.timeAt(m_at); s.arrived = s.left < (m_g.mode == Mode::Foot ? 12 : 25);
   for (double x : m_g.stops) s.stopsLeft += x > m_at + 25;
   while (m_next < int(m_g.turns.size()) && m_g.turns[size_t(m_next)].at <= m_at + 3) ++m_next;  // never announce a passed turn again
   auto it = m_g.turns.begin() + m_next;
@@ -298,6 +298,7 @@ State Navigator::make(double) {
     // Announcements. Each turn: early, middle, close, now. Distances are ones people say.
     bool const quick = fast(s.road.cls) && m_speed > 17; double const d = s.inLane ? std::min(s.toNext, m_speed * 4) : s.toNext; int& said = m_said[size_t(s.next)];
     double const now = std::max(28.0, m_speed * (quick ? 5 : 4)); double lim[4] = {quick ? 2000. : m_speed > 17 ? 1000. : 0, quick ? 1000. : m_speed > 17 ? 400. : 300, quick ? 400. : 100, now};
+    if (m_g.mode != Mode::Car) { bool const bike = m_g.mode == Mode::Bike; lim[0] = 0; lim[1] = bike ? 200 : 0; lim[2] = bike ? 80 : 50; lim[3] = bike ? std::max(18.0, m_speed * 4) : 12; }
     if (it->turn == Turn::Merge) lim[0] = lim[1] = lim[2] = 0; if (it->turn == Turn::Merge) lim[3] = 0;
     int level = -1; for (int k = 0; k < 4; ++k) if (lim[k] > 0 && d <= lim[k] && said < k) level = k;
     if (level >= 0) {

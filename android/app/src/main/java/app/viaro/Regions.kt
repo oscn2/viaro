@@ -15,7 +15,7 @@ data class RegionSource(val id: String, val name: String, val url: String) {
 /** Where files are and which regions are open. A region changes only after a complete file is in place. */
 class Regions(private val context: Context) {
     /** [routable] is false for files of the first test version, which only hold the map. */
-    data class Open(val source: RegionSource, val handle: Long, val stamp: Long, val size: Long, val routable: Boolean, val cameras: Boolean)
+    data class Open(val source: RegionSource, val handle: Long, val stamp: Long, val size: Long, val routable: Boolean, val cameras: Boolean, val paths: Boolean)
 
     private val prefs = context.getSharedPreferences("regions", Context.MODE_PRIVATE)
     val dir = File(context.filesDir, "regions").apply { mkdirs() }
@@ -57,7 +57,7 @@ class Regions(private val context: Context) {
     private fun open(f: File, s: RegionSource, stamp: Long, check: Boolean): Open? = try {
         val h = Engine.open(f.path)
         try { if (check) { Engine.verify(h); prefs.edit().putLong(s.file, stamp).apply() } } catch (e: Exception) { Engine.close(h); throw e }
-        Open(s, h, stamp, f.length(), Engine.hasRoads(h), Engine.hasCameras(h))
+        Open(s, h, stamp, f.length(), Engine.hasRoads(h), Engine.hasCameras(h), Engine.hasPaths(h))
     } catch (e: Exception) {
         Log.e("viaro", "region ${s.id} cannot be opened", e)
         // Really broken: offer a new download, do not fail again. Anything else, like too little memory just now, may work the next time.

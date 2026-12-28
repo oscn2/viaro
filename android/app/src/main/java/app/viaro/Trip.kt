@@ -21,13 +21,15 @@ data class NavState(val lat: Double, val lon: Double, val bearing: Double, val a
 }
 
 /** A calculated route. Owns its engine handle; [close] once when it is replaced. */
-class Trip(val handle: Long, val targets: List<Place>) {
+class Trip(val handle: Long, val targets: List<Place>, /** 0 car, 1 bicycle, 2 foot */ val way: Int = 0) {
+    /** Metres of climbing and going down; only for bicycle and foot. */
+    val up: Int; val down: Int
     val metres: Double; val seconds: Double; val turns: List<Maneuver>; val hints: List<Hint>; val cams: List<Cam>; /** Like "A 1". */ val motorways: List<String>
     /** lat, lon, metres, ... */
     val line: DoubleArray = Engine.tripLine(handle) ?: throw java.io.IOException("route is gone")
     val points get() = line.size / 3
     init {
-        val o = JSONObject(String(Engine.tripJson(handle)!!)); metres = o.getDouble("m"); seconds = o.getDouble("s")
+        val o = JSONObject(String(Engine.tripJson(handle)!!)); metres = o.getDouble("m"); seconds = o.getDouble("s"); up = o.optInt("up"); down = o.optInt("down")
         fun lanes(x: JSONObject) = x.getJSONArray("lanes").let { a -> IntArray(a.length()) { a.getInt(it) } }
         fun sign(x: JSONObject, k: String) = x.optJSONObject(k)?.let { s -> Sign(s.getString("to").split(';').map { it.trim() }.filter { it.isNotEmpty() }, s.getString("ref").replace(';', ' '), s.getInt("mw") == 1) }
         fun <T> JSONArray.each(f: (JSONObject) -> T) = List(length()) { f(getJSONObject(it)) }

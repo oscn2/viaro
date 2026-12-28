@@ -83,8 +83,9 @@ class Relief(private val c: Context, private val settings: Settings, private val
 
     private val decoded = object : LinkedHashMap<String, FloatArray>(8, .75f, true) { override fun removeEldestEntry(e: MutableMap.MutableEntry<String, FloatArray>) = size > 6 }
     @Synchronized private fun piece(x: Int, y: Int): FloatArray? { val name = "$FINEST-$x-$y"
-        return decoded[name] ?: run { val b = tile(FINEST, x, y) ?: return null; val m = BitmapFactory.decodeByteArray(b, 0, b.size) ?: return null; if (m.width != SIZE || m.height != SIZE) return null
-            val p = IntArray(SIZE * SIZE); m.getPixels(p, 0, SIZE, 0, 0, SIZE, SIZE); m.recycle(); FloatArray(p.size) { i -> val v = p[i]; (v shr 16 and 255) * 256f + (v shr 8 and 255) + (v and 255) / 256f - 32768f }.also { decoded[name] = it } } }
+        return decoded[name] ?: decode(x, y)?.also { decoded[name] = it } }
+    private fun decode(x: Int, y: Int): FloatArray? { val b = tile(FINEST, x, y) ?: return null; val m = BitmapFactory.decodeByteArray(b, 0, b.size) ?: return null; if (m.width != SIZE || m.height != SIZE) return null
+            val p = IntArray(SIZE * SIZE); m.getPixels(p, 0, SIZE, 0, 0, SIZE, SIZE); m.recycle(); val h = FloatArray(p.size) { i -> val v = p[i]; (v shr 16 and 255) * 256f + (v shr 8 and 255) + (v and 255) / 256f - 32768f }; return h }
     /** Lines of equal height as a vector tile: every 100 m, from zoom level 13 on every 20 m. */
     fun contours(z: Int, x: Int, y: Int): ByteArray? {
         if (z !in FINEST..FINEST + 2) return null; val k = z - FINEST; val n = SIZE shr k; val x0 = x * n - 2; val y0 = y * n - 2; val m = n + 4; val h = FloatArray(m * m) { Float.NaN }; val all = SIZE shl FINEST; if (piece(x shr k, y shr k) == null) return null
@@ -97,6 +98,18 @@ class Relief(private val c: Context, private val settings: Settings, private val
         for (r in 0 until m) for (q in 0 until m) if (h[r * m + q].isNaN()) h[r * m + q] = h[r.coerceIn(2, m - 3) * m + q.coerceIn(2, m - 3)]
         return Engine.contours(h, n, if (k == 2) 20 else 100)
     }
+    /** Gives the engine the heights around these places (lat, lon, ...), for bicycle and foot. */
+    fun feed(p: DoubleArray) { val n = (1 shl FINEST).toDouble(); fun x(lon: Double) = (lon + 180) / 360 * n
+        fun y(lat: Double) = (1 - asinh(tan(Math.toRadians(lat))) / PI) / 2 * n
+        val need = LinkedHashSet<Pair<Int, Int>>()
+        for (i in 0..p.size - 4 step 2) { val ax = x(p[i + 1]); val ay = y(p[i]); val dx = x(p[i + 3]) - ax; val dy = y(p[i + 2]) - ay; val far = kotlin.math.hypot(dx, dy); val wide = 0.8 + far * .12; val steps = (far * 2).toInt() + 1
+            for (k in 0..steps) { val cx = ax + dx * k / steps; val cy = ay + dy * k / steps; for (a in (cx - wide).toInt()..(cx + wide).toInt()) for (b in (cy - wide).toInt()..(cy + wide).toInt()) need += a to b } }
+        if (need.size > 250) return  // a very long way: without heights
+        val new = need.filter { !Engine.hasHeights(it.first, it.second) }; if (new.isEmpty()) return
+        fed += new.size; if (fed > 400) { Engine.heights(0, 0, null); fed = need.size }
+        for ((a, b) in if (fed == need.size) need.toList() else new) { val m = decode(a, b) ?: continue; val h = ShortArray(256 * 256) { i -> val r = i / 256 * 2; val c = i % 256 * 2; ((m[r * SIZE + c] + m[r * SIZE + c + 1] + m[(r + 1) * SIZE + c] + m[(r + 1) * SIZE + c + 1]) / 4).toInt().toShort() }; Engine.heights(a, b, h) }
+    }
+    private var fed = 0
     /** Metres above the sea, or null when unknown. Reads a file the first time: not for the main thread. */
     fun height(lat: Double, lon: Double): Double? {
         val n = (1 shl FINEST).toDouble(); val fx = (lon + 180) / 360 * n; val fy = (1 - asinh(tan(Math.toRadians(lat))) / PI) / 2 * n; val x = fx.toInt(); val y = fy.toInt(); val h = piece(x, y) ?: return null

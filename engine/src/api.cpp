@@ -34,25 +34,27 @@ std::string Region::roadAt(double la, double lo, double heading) const {
   auto const& a = roads.attr(best->edge * 2); std::string o = "{\"name\":"; quote(o, roads.str(a.name)); o += ",\"ref\":"; quote(o, roads.str(a.ref)); return o + ",\"limit\":" + std::to_string(a.speed[dir]) + ",\"cls\":" + std::to_string(a.cls) + "}";
 }
 
-Atlas::Atlas(std::vector<std::shared_ptr<Region const>> r) : regions(std::move(r)) {
+Atlas::Atlas(std::vector<std::shared_ptr<Region const>> r, bool paths) : regions(std::move(r)) {
+  if (paths) { std::erase_if(regions, [](auto const& x) { return x->paths.empty(); }); std::vector<Net::Source> s; for (auto const& x : regions) { roads.push_back(&x->paths); s.push_back({&x->paths, nullptr}); } net = std::make_unique<Net>(s); return; }
   std::erase_if(regions, [](auto const& x) { return x->roads.empty(); }); std::vector<Net::Source> s; for (auto const& x : regions) { roads.push_back(&x->roads); s.push_back({&x->roads, &x->overlay}); }
   net = std::make_unique<Net>(s);
 }
 
 Trip::Trip(std::shared_ptr<Atlas const> all_, std::vector<double> const& p, double heading, RouteOptions const& o, std::shared_ptr<TrafficNow const> traffic) : m_all(std::move(all_)) {
+  if (o.mode != Mode::Car) { heading = -1; traffic = nullptr; }  // they turn on the spot
   auto const& roads = m_all->roads; Net& net = *m_all->net; if (roads.empty()) throw Error("no road data"); if (p.size() < 4 || p.size() % 2) throw Error("two places are needed");
   std::vector<Extra> extra(roads.size()); std::map<std::pair<uint32_t, Half>, uint32_t> cost; std::map<std::string, Incident const*> met;
   // With traffic: look what lies on the route, make those roads cost more, look again. Ends when nothing new turns up.
   for (int round = 0;; ++round) {
-    RouteResult all; std::vector<double> stops; double h = heading;
+    RouteResult all; std::vector<double> stops; m_up = m_down = 0; double h = heading;
     { std::lock_guard l(net.busy);
       for (size_t i = 0; i + 3 < p.size(); i += 2) {
         auto q = net.route(at(p[i], p[i + 1]), at(p[i + 2], p[i + 3]), h, o, extra); if (q.parts.empty()) throw Error("no route");
         if (!i) { uint32_t const l = q.parts[0].layer; turnFirst(*roads[l], net.router(l), q, h); }
-        for (auto const& x : q.parts) all.parts.push_back(x); all.seconds += q.seconds; all.metres += q.metres; all.cost += q.cost; stops.push_back(all.metres);
-        h = roads[q.parts.back().layer]->arriving(q.parts.back().half) * 360. / 256;
+        for (auto const& x : q.parts) all.parts.push_back(x); all.seconds += q.seconds; all.metres += q.metres; m_up += q.up; m_down += q.down; all.cost += q.cost; stops.push_back(all.metres);
+        if (o.mode == Mode::Car) h = roads[q.parts.back().layer]->arriving(q.parts.back().half) * 360. / 256;
       } }
-    m_guide = std::make_unique<Guide>(roads, all, stops);
+    m_guide = std::make_unique<Guide>(roads, all, stops); m_guide->mode = o.mode;
     if (traffic) {
       auto const here = onRoute(*traffic, *m_guide); bool fresh = false;
       for (auto const& x : here) {
@@ -65,7 +67,7 @@ Trip::Trip(std::shared_ptr<Atlas const> all_, std::vector<double> const& p, doub
       for (auto const& [id, in] : met) { m_known.push_back(id); if (std::none_of(here.begin(), here.end(), [&](auto& x) { return traffic->list[x.incident].id == id; }) && lostSeconds(*in, 0)) { m_avoided += m_avoided.empty() ? "" : ","; m_avoided += kTroubleNames[size_t(in->kind)]; } }
     }
     std::vector<uint8_t> used(roads.size()); for (auto const& x : all.parts) used[x.layer] = 1;
-    for (uint32_t k = 0; k < used.size(); ++k) if (used[k]) { m_used.push_back(m_all->regions[k]); for (auto c : camerasOn(m_all->regions[k]->pack, *m_guide, *roads[k], net.router(k))) { c.index += k * 10000000; m_cams.push_back(c); } }
+    for (uint32_t k = 0; k < used.size(); ++k) if (used[k]) { m_used.push_back(m_all->regions[k]); if (o.mode == Mode::Car) for (auto c : camerasOn(m_all->regions[k]->pack, *m_guide, *roads[k], net.router(k))) { c.index += k * 10000000; m_cams.push_back(c); } }
     if (m_used.size() > 1) {  // near a border both files know a camera
       std::sort(m_cams.begin(), m_cams.end(), [](auto& a, auto& b) { return a.at < b.at; }); m_cams.erase(std::unique(m_cams.begin(), m_cams.end(), [](auto& a, auto& b) { return b.at - a.at < 60; }), m_cams.end());
     }
@@ -76,7 +78,7 @@ Trip::Trip(std::shared_ptr<Atlas const> all_, std::vector<double> const& p, doub
 std::string Trip::json() const {
   std::string o = m_guide->json(); o.pop_back(); o += ",\"cams\":["; bool f = true;
   for (auto const& c : m_cams) { if (!f) o += ','; f = false; o += "[" + std::to_string(int(c.at)) + "," + std::to_string(c.limit) + "," + std::to_string(c.index) + "]"; }
-  o += "],\"motorways\":"; std::string all; for (auto const& s : m_guide->stretches) if (s.cls <= MotorwayLink && !s.ref.empty() && (";" + all + ";").find(";" + std::string(s.ref) + ";") == std::string::npos) { if (!all.empty()) all += ';'; all += s.ref; }
+  o += "],\"up\":" + std::to_string(int(m_up)) + ",\"down\":" + std::to_string(int(m_down)) + ",\"motorways\":"; std::string all; for (auto const& s : m_guide->stretches) if (s.cls <= MotorwayLink && !s.ref.empty() && (";" + all + ";").find(";" + std::string(s.ref) + ";") == std::string::npos) { if (!all.empty()) all += ';'; all += s.ref; }
   quote(o, all); return o + "}";
 }
 std::string Trip::troubles(TrafficNow const& t, double from) const {

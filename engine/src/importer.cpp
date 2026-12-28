@@ -156,10 +156,10 @@ private:
 
 struct NodeVisitor : pbf::Visitor {
   NodeStore::ChunkWriter chunk; TileSink sink; std::vector<Feature> fs; uint64_t count = 0; std::vector<Camera> cams;
-  RoadBuilder& roads; SearchBuilder& search; unsigned worker;
+  RoadBuilder& roads; RoadBuilder* paths = nullptr; SearchBuilder& search; unsigned worker;
   NodeVisitor(Buckets& b, RoadBuilder& r, SearchBuilder& s, unsigned w) : sink(b), roads(r), search(s), worker(w) {}
   void node(pbf::Node const& n) override {
-    roads.node(n, worker);
+    roads.node(n, worker); if (paths) paths->node(n, worker);
     Pt p = project(n.lat, n.lon); chunk.add(n.id, p); ++count;
     if (n.tags.items.empty()) return;
     if (n.tags.get("highway") == "speed_camera") cams.push_back({p.x, p.y, cameraLimit(n.tags.get("maxspeed"))});
@@ -205,11 +205,11 @@ struct Saved { int64_t id; uint64_t offset; uint32_t count; };
 struct WayVisitor : pbf::Visitor {
   TileSink sink; NodeStore::Cursor nodes; std::vector<int64_t> const& wanted; std::unordered_map<int64_t, int> const& borders;
   AppendFile& saveFile; std::vector<Saved> saved; std::vector<Feature> fs; Line line; uint64_t count = 0; std::vector<Line> coast;
-  RoadBuilder& roads; SearchBuilder& search; unsigned worker;
+  RoadBuilder& roads; RoadBuilder* paths = nullptr; SearchBuilder& search; unsigned worker;
   WayVisitor(Buckets& b, NodeStore const& n, std::vector<int64_t> const& w, std::unordered_map<int64_t, int> const& bo, AppendFile& s, RoadBuilder& r, SearchBuilder& se, unsigned wi)
     : sink(b), nodes(n), wanted(w), borders(bo), saveFile(s), roads(r), search(se), worker(wi) {}
   void way(pbf::Way const& w) override {
-    ++count; roads.way(w, worker);
+    ++count; roads.way(w, worker); if (paths) paths->way(w, worker);
     bool const member = std::binary_search(wanted.begin(), wanted.end(), w.id), use = interesting(w.tags); auto border = borders.find(w.id);
     if (!member && !use && border == borders.end()) return;
     line.clear();
@@ -322,11 +322,11 @@ ImportStats importRegion(ImportOptions const& o) {
   tmp.paths = {nodePath, wayPath, partPath};
   Buckets buckets(o.tempDir); tmp.paths.insert(tmp.paths.end(), buckets.paths.begin(), buckets.paths.end());
 
-  RoadBuilder roads(o.tempDir, th); auto searchPtr = std::make_unique<SearchBuilder>(o.tempDir, th); auto& search = *searchPtr;
+  RoadBuilder roads(o.tempDir, th); std::unique_ptr<RoadBuilder> paths; if (o.paths) paths = std::make_unique<RoadBuilder>(o.tempDir, th, true); auto searchPtr = std::make_unique<SearchBuilder>(o.tempDir, th); auto& search = *searchPtr;
   auto [n0, n1] = in.range(pbf::Kind::Nodes);
   std::vector<NodeStore::Chunk> chunks(n1 - n0); std::vector<Camera> cams; std::atomic<size_t> done{0};
   {
-    AppendFile nf(nodePath); std::vector<std::unique_ptr<NodeVisitor>> v; for (unsigned i = 0; i < th; ++i) v.push_back(std::make_unique<NodeVisitor>(buckets, roads, search, i));
+    AppendFile nf(nodePath); std::vector<std::unique_ptr<NodeVisitor>> v; for (unsigned i = 0; i < th; ++i) { v.push_back(std::make_unique<NodeVisitor>(buckets, roads, search, i)); v.back()->paths = paths.get(); }
     parallelFor(n1 - n0, th, [&, n0 = n0, n1 = n1](size_t i, unsigned w) { in.decode(n0 + i, *v[w]); chunks[i] = v[w]->chunk.finish(nf); report(30.0 * double(++done) / double(n1 - n0), "nodes"); });
     for (auto& x : v) { x->sink.flushAll(); st.nodes += x->count; st.records += x->sink.records; cams.insert(cams.end(), x->cams.begin(), x->cams.end()); }
     std::sort(cams.begin(), cams.end(), [](auto& a, auto& b) { return std::tie(a.x, a.y, a.limit) < std::tie(b.x, b.y, b.limit); }); cams.insert(cams.begin(), Camera{0, 0, 0});
@@ -349,7 +349,7 @@ ImportStats importRegion(ImportOptions const& o) {
   std::vector<Saved> saved; std::vector<Line> coast;
   {
     auto [w0, w1] = in.range(pbf::Kind::Ways); AppendFile wf(wayPath); std::vector<std::unique_ptr<WayVisitor>> v; done = 0;
-    for (unsigned i = 0; i < th; ++i) v.push_back(std::make_unique<WayVisitor>(buckets, nodes, wanted, borders, wf, roads, search, i));
+    for (unsigned i = 0; i < th; ++i) { v.push_back(std::make_unique<WayVisitor>(buckets, nodes, wanted, borders, wf, roads, search, i)); v.back()->paths = paths.get(); }
     parallelFor(w1 - w0, th, [&, w0 = w0, w1 = w1](size_t i, unsigned w) { in.decode(w0 + i, *v[w]); report(32 + 33.0 * double(++done) / double(w1 - w0), "ways"); });
     for (auto& x : v) { x->sink.flushAll(); st.ways += x->count; st.records += x->sink.records; saved.insert(saved.end(), x->saved.begin(), x->saved.end()); for (auto& l : x->coast) coast.push_back(std::move(l)); }
     st.tempBytes += wf.size();
@@ -384,7 +384,7 @@ ImportStats importRegion(ImportOptions const& o) {
   PackWriter pack(partPath);
   // One after the other, each with the memory for itself.
   pack.addSection("cams", {reinterpret_cast<char const*>(cams.data()), cams.size() * sizeof(Camera)});
-  report(70, "search"); search.build(pack); searchPtr.reset(); trimMemory(); report(71, "roads"); roads.build(nodes, pack, th); trimMemory(); report(76, "tiles");
+  report(70, "search"); search.build(pack); searchPtr.reset(); trimMemory(); report(71, "roads"); if (paths) { paths->build(nodes, pack, th); paths.reset(); trimMemory(); report(73, "roads"); } roads.build(nodes, pack, th); trimMemory(); report(76, "tiles");
   ::unlink(nodePath.c_str());
   for (auto& f : buckets.files) st.tempBytes += f->size();
   buckets.files.clear();

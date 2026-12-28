@@ -68,7 +68,7 @@ private val mainRoad = Color(0xFF1450A0)
 
 /** The speed camera ahead and the limit there. */
 @Composable fun CameraBar(x: Cam, at: Double, modifier: Modifier = Modifier) = Row(modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0xFFF9A825)).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-    Text("📷", fontSize = 22.sp); Text(stringResource(R.string.camera), Modifier.padding(start = 10.dp).weight(1f), color = Color.Black, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+    Sign("camera", 26.dp, tint = Color.Black); Text(stringResource(R.string.camera), Modifier.padding(start = 10.dp).weight(1f), color = Color.Black, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
     Text(showMetres((x.at - at).coerceAtLeast(0.0)), color = Color.Black, fontSize = 19.sp, fontWeight = FontWeight.Bold)
     if (x.limit > 0) Box(Modifier.padding(start = 10.dp).size(40.dp).background(Color.White, CircleShape).border(4.dp, Color(0xFFD50000), CircleShape), Alignment.Center) { Text("${x.limit}", color = Color.Black, fontSize = 15.sp, fontWeight = FontWeight.Bold) }
 }
@@ -112,13 +112,13 @@ private val mainRoad = Color(0xFF1450A0)
         Row(verticalAlignment = Alignment.CenterVertically) { Text(stringResource(R.string.on_the_way), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium); IconButton(onClose) { Icon(Icons.close, stringResource(R.string.close)) } }
         val mode by session.mode.collectAsStateWithLifecycle(); val trip = (mode as? Mode.Driving)?.trip
         if (trip != null && session.remaining(trip).size > 1) TextButton({ session.skipStop(); onClose() }) { Text(stringResource(R.string.skip_stop, session.remaining(trip)[0].name)) }
-        if (kind == null) @OptIn(ExperimentalLayoutApi::class) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { kinds.forEach { (k, r) -> FilledTonalButton({ onTouch(); kind = k }, Modifier.height(52.dp)) { Text(Words.icon(k.substringBefore(',')) + "  " + stringResource(r), fontSize = 16.sp) } } }
-        if (kind == null && flags > 0) TextButton({ onTouch(); onFlags() }) { Text("⚑ " + stringResource(R.string.flags) + " ($flags)") }
+        if (kind == null) @OptIn(ExperimentalLayoutApi::class) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { kinds.forEach { (k, r) -> FilledTonalButton({ onTouch(); kind = k }, Modifier.height(52.dp)) { SignText(k.substringBefore(','), stringResource(r), size = 22.dp) } } }
+        if (kind == null && flags > 0) TextButton({ onTouch(); onFlags() }) { SignText("flag", stringResource(R.string.flags) + " ($flags)") }
         if (kind == null) Unit
         else if (found == null) LinearProgressIndicator(Modifier.fillMaxWidth())
         else if (found!!.isEmpty()) Text(stringResource(R.string.nothing_ahead), Modifier.padding(12.dp))
         else LazyColumn(Modifier.heightIn(max = 300.dp)) { items(found!!) { p -> Row(Modifier.fillMaxWidth().clickable { session.addStop(p); onClose() }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(Words.icon(p.cls), Modifier.width(36.dp), fontSize = 20.sp); Column(Modifier.weight(1f)) { Text(p.name.ifEmpty { Words.kind(LocalContext.current, p.cls) }, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 17.sp); if (p.city.isNotEmpty()) Text(p.city, style = MaterialTheme.typography.bodySmall) }; Text(showMetres(p.ahead), fontWeight = FontWeight.Bold)
+            Sign(p.cls); Spacer(Modifier.width(12.dp)); Column(Modifier.weight(1f)) { Text(p.name.ifEmpty { Words.kind(LocalContext.current, p.cls) }, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 17.sp); if (p.city.isNotEmpty()) Text(p.city, style = MaterialTheme.typography.bodySmall) }; Text(showMetres(p.ahead), fontWeight = FontWeight.Bold)
         } } }
     } }
 }

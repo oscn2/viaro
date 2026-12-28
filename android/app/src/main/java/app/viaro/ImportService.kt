@@ -109,7 +109,7 @@ class Importer private constructor(private val c: ViaroApp) {
             if (!pbf.exists()) download(src.url, pbf)
             if (cancelled) throw InterruptedException()
             status(ImportStatus.Phase.PROCESS, 0)
-            val need = pbf.length() * 3
+            val paths = File(c.filesDir, "paths").exists(); val need = pbf.length() * (if (paths) 4 else 3)
             if (temp.usableSpace < need) throw IOException(c.getString(R.string.no_space, need / 1_000_000_000.0))
             // Android stops an app without a word when memory runs out. Then try once more with less at a time, not for ever.
             val tries = File(raw, "${src.file}.tries"); val before = try { tries.readText().toInt() } catch (_: Exception) { 0 }; val n = if (before > 0 && !outOfMemory(tries.lastModified())) before - 1 else before
@@ -120,7 +120,7 @@ class Importer private constructor(private val c: ViaroApp) {
             val ticker = thread(name = "progress") { while (!done.get()) { status(ImportStatus.Phase.PROCESS, Engine.importPercent()); try { Thread.sleep(500) } catch (_: InterruptedException) {} } }
             regions.describe(src, false)
             val ok = try {
-                Engine.importRegion(pbf.path, regions.file(src).path, temp.path, if (n > 0) 2 else (Runtime.getRuntime().availableProcessors() - 2).coerceIn(2, 6))
+                Engine.importRegion(pbf.path, regions.file(src).path, temp.path, if (n > 0) 2 else (Runtime.getRuntime().availableProcessors() - 2).coerceIn(2, 6), paths)
             } catch (e: IOException) { pbf.delete(); throw e }  // damaged download: fetch it again next time
             finally { done.set(true); ticker.interrupt(); ticker.join(); tries.delete() }
             if (!ok) throw InterruptedException()
@@ -190,12 +190,12 @@ class Importer private constructor(private val c: ViaroApp) {
     fun notification(percent: Int, downloading: Boolean): Notification {
         c.getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("import", c.getString(R.string.set_maps), NotificationManager.IMPORTANCE_LOW))
         val open = PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        return Notification.Builder(c, "import").setSmallIcon(android.R.drawable.stat_sys_download).setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
+        return Notification.Builder(c, "import").setSmallIcon(R.drawable.ic_load).setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
             .setContentTitle(c.getString(if (downloading) R.string.downloading else R.string.preparing)).setContentText(now).setProgress(100, percent, false).build()
     }
 
     fun waiting(): Notification { notification(0, true)  // makes the channel
-        return Notification.Builder(c, "import").setSmallIcon(android.R.drawable.stat_sys_download_done).setAutoCancel(true).setContentTitle(c.getString(R.string.paused, ImportQueue(c).all().size)).setContentText(c.getString(R.string.tap_go_on))
+        return Notification.Builder(c, "import").setSmallIcon(R.drawable.ic_done).setAutoCancel(true).setContentTitle(c.getString(R.string.paused, ImportQueue(c).all().size)).setContentText(c.getString(R.string.tap_go_on))
             .setContentIntent(PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)).build() }
 
     companion object {

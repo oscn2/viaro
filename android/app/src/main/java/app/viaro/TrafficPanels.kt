@@ -26,7 +26,7 @@ import kotlinx.coroutines.launch
 @Composable fun TroubleBar(l: List<Trouble>, at: Double, modifier: Modifier = Modifier) {
     val x = l.firstOrNull { it.to > at && it.from - at < 20_000 } ?: return; var open by remember(x.id) { mutableStateOf(false) }; val c = LocalContext.current; val red = x.kind in listOf("jam", "closure", "accident", "wrong_way")
     Column(modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (red) Color(0xFFB3261E) else Color(0xFF8A5300)).clickable { open = !open }.padding(horizontal = 12.dp, vertical = 8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) { Text(Words.troubleIcon(x.kind), fontSize = 20.sp)
+        Row(verticalAlignment = Alignment.CenterVertically) { Sign(Words.troubleSign(x.kind), tint = Color.White)
             Text(Words.trouble(c, x.kind) + if (x.lost >= 60) "  +" + (if (x.stated) "" else "~") + showTime(x.lost.toDouble()) else "", Modifier.padding(start = 10.dp).weight(1f), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(if (x.from > at) showMetres(x.from - at) else stringResource(R.string.here), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold) }
         if (open) Text(x.text.ifEmpty { where(x) }, color = Color.White, fontSize = 15.sp)
@@ -38,7 +38,7 @@ private fun where(x: Trouble) = listOf(x.road, listOf(x.a, x.b).filter { it.isNo
 @Composable fun TroubleSummary(s: Session, l: List<Trouble>) {
     val gone by s.avoided.collectAsStateWithLifecycle(); val c = LocalContext.current
     if (gone.isNotEmpty()) Text(stringResource(if ("closure" in gone) R.string.avoiding_closure else R.string.avoiding_jam), color = MaterialTheme.colorScheme.primary)
-    l.take(3).forEach { Text(Words.troubleIcon(it.kind) + " " + Words.trouble(c, it.kind) + " · " + where(it), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    l.take(3).forEach { SignText(Words.troubleSign(it.kind), Words.trouble(c, it.kind) + " · " + where(it)) }
 }
 
 @Composable fun TrafficSettings(app: ViaroApp) {

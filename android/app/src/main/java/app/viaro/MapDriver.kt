@@ -203,6 +203,7 @@ class MapDriver(private val c: Context, private val session: Session, private va
             val fast = driving || f.speed > 4; val toTurn = if (driving) s?.toNext ?: 1e9 else 1e9; val k = f.speed.coerceAtLeast(0.0) * 3.6
             var z = when { !fast -> if (zoom < 14.5) 16.0 else zoom; k < 35 -> 17.0; k < 60 -> 17.0 - (k - 35) * .024; k < 100 -> 16.4 - (k - 60) * .022; else -> (15.5 - (k - 100) * .022).coerceAtLeast(14.7) }
             if (fast && toTurn < 350 && k > 35) z = maxOf(z, 16.6)
+            if (session.way == 2) z = 17.8
             val wantTilt = if (driving) 56.0 else if (fast) 45.0 else tilt; val wantBrg = if (fast) brg else camBrg
             // From far away straight there: a flight would load every place and zoom level on the way.
             if (begins && (abs(z - zoom) > 2.5 || (cam.target?.let { metresBetween(it.latitude, it.longitude, lat, lon) } ?: 1e9) > 3 * wd / den * 78_271.5 * cos(Math.toRadians(lat)) / Math.pow(2.0, zoom))) { zoom = z; tilt = wantTilt; camBrg = wantBrg; gliding = 1f }

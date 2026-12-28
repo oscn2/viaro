@@ -144,7 +144,7 @@ class MainActivity : ComponentActivity() {
             if (driving) { page = ""; window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) } else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
         // Nobody touched anything for 15 s while driving: close menus and follow again.
-        LaunchedEffect(driving) { while (true) { delay(1000); if ((driving || (app.locator.fix.value?.speed ?: 0.0) > 4 && mode is Mode.Browse) && android.os.SystemClock.elapsedRealtime() - driver.lastTouch > (if (flagMore) 90_000 else 15_000)) { if (flagId != 0L && (driving || flagShort)) flagId = 0; if (page == "along" || driving) page = ""; if (page.isEmpty()) session.follow.value = true } } }
+        LaunchedEffect(driving) { while (true) { delay(1000); if ((driving || (app.locator.fix.value?.speed ?: 0.0) > 4 && mode is Mode.Browse) && android.os.SystemClock.elapsedRealtime() - driver.lastTouch > (if (session.way == 2) 600_000 else if (flagMore) 90_000 else 15_000)) { if (flagId != 0L && (driving || flagShort)) flagId = 0; if (page == "along" || driving) page = ""; if (page.isEmpty()) session.follow.value = true } } }
         LaunchedEffect(message) { if (message != null) { delay(6000); session.message.value = null } }
         BackHandler(flag != null || trace != null || page.isNotEmpty() || (mode !is Mode.Browse && !driving)) { if (page.isNotEmpty()) page = "" else if (flag != null) flagId = 0 else if (trace != null) trace = null else session.browse() }
 
@@ -175,7 +175,7 @@ class MainActivity : ComponentActivity() {
             Column(Modifier.align(Alignment.BottomStart).then(area).onSizeChanged { bottomH = it.height + 20 }, Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
                     val onRoad = driving || (fix?.speed ?: 0.0) > 3
-                    if (onRoad && !(flagMore && WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0)) SpeedBadge(fix?.speed ?: 0.0, road?.limit ?: 0, driving && nav?.estimated == true)
+                    if (onRoad && session.way != 2 && !(flagMore && WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0)) SpeedBadge(fix?.speed ?: 0.0, road?.limit ?: 0, driving && nav?.estimated == true)
                     Spacer(Modifier.weight(1f))
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (onRoad && flag == null) FloatingActionButton({ session.flag()?.let { flagShort = true; flagId = it.id } }, containerColor = MaterialTheme.colorScheme.secondaryContainer) { Icon(Icons.flag, stringResource(R.string.flag)) }

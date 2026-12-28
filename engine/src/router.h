@@ -1,13 +1,14 @@
 #pragma once
+#include "heights.h"
 #include "overlay.h"
 #include <memory>
 namespace viaro {
-struct RouteOptions { bool noMotorway = false, noToll = false, noFerry = false, noUnpaved = false; auto operator<=>(RouteOptions const&) const = default; };
+struct RouteOptions { bool noMotorway = false, noToll = false, noFerry = false, noUnpaved = false; Mode mode = Mode::Car; auto operator<=>(RouteOptions const&) const = default; };
 
 struct Snap { uint32_t edge; double along; Pt p; double metres; };  // along: 0..1 from the edge's start
 
 struct RoutePart { Half half; double from, to; double seconds; uint32_t layer = 0; };  // layer: which of several networks;  // from/to: 0..1 in driving direction; seconds include the turn into it
-struct RouteResult { std::vector<RoutePart> parts; double seconds = 0, metres = 0; uint32_t cost = 0; };
+struct RouteResult { std::vector<RoutePart> parts; double seconds = 0, metres = 0; uint32_t cost = 0; double up = 0, down = 0; };  // up, down: metres of climbing, bicycle and foot only
 
 class Router;
 // Where a drive can change over between networks. go: from mine to other; come: from other to mine.
@@ -43,6 +44,8 @@ private:
   struct Weights { ZeroArray<uint32_t> w; };  // worked out when first looked at; 0: not yet
   uint32_t cost(Half h) const { uint32_t& x = m_weights->w[h]; return x ? x : x = price(h); }
   uint32_t price(Half h) const;
+  double climb(Half h) const;                  // metres from its start to its end, 0 when unknown
+  uint32_t m_seen = 0;                         // state of the heights the weights were made with
   void weigh(RouteOptions const& o);
   std::vector<uint8_t> const& avoidedCells();  // cells with roads that the options avoid: their shortcuts do not hold
   void release();                              // gives the memory of the last searches back
@@ -53,5 +56,6 @@ private:
 };
 // A route that begins against the driving direction: adds the way to a place for turning round.
 void turnFirst(Roads const& r, Router const& q, RouteResult& res, double heading);
-double edgeSpeed(RoadAttr const& a, int dir, uint8_t curve);  // expected km/h
+double edgeSpeed(RoadAttr const& a, int dir, uint8_t curve, Mode mode = Mode::Car);  // expected km/h
+inline bool usable(RoadAttr const& a, int dir, Mode m) { return a.flags & (m == Mode::Car ? (dir ? Backward : Forward) : m == Mode::Foot ? Foot : (dir ? BikeBackward : BikeForward)); }
 }  // namespace viaro

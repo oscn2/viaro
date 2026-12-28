@@ -85,7 +85,7 @@ class Catalogue(private val items: List<Item>) {
     LaunchedEffect(tries) { failed = ""; try { list = withContext(Dispatchers.IO) { Catalogue.load(c) } } catch (e: Exception) { failed = e.message ?: "?" } }
     LaunchedEffect(status, ask) { waiting = withContext(Dispatchers.IO) { ImportQueue(c).all().map { it.second } } }
     BackHandler { if (q.isNotEmpty()) q = "" else if (at.isNotEmpty()) at = list?.item(at)?.parent ?: "" else onClose() }
-    @Composable fun row(name: String, sub: String, onClick: () -> Unit, end: @Composable () -> Unit) = Row(Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 54.dp).padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(name, fontSize = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis); if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodySmall) }; end() }
+    @Composable fun row(name: String, sub: String, onClick: () -> Unit, up: Boolean = false, end: @Composable () -> Unit) = Row(Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 54.dp).padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) { if (up) { Sign("back"); Spacer(Modifier.width(12.dp)) }; Column(Modifier.weight(1f)) { Text(name, fontSize = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis); if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodySmall) }; end() }
     Surface(Modifier.fillMaxSize()) { Column(Modifier.safeDrawingPadding()) {
         Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) { IconButton(onClose) { Icon(Icons.back, stringResource(R.string.close)) }; Text(stringResource(R.string.maps), style = MaterialTheme.typography.titleLarge) }
         val scroll = androidx.compose.foundation.lazy.rememberLazyListState(); val focus = androidx.compose.ui.platform.LocalFocusManager.current
@@ -106,10 +106,10 @@ class Catalogue(private val items: List<Item>) {
             if (l == null) item { if (failed.isEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp)) else Column(Modifier.padding(16.dp)) { Text(stringResource(R.string.failed, failed)); Button({ tries++ }) { Text(stringResource(R.string.retry)) } } }
             else {
                 val here = l.item(at)
-                if (q.isBlank() && here != null) item { row("‹  " + here.source.name, "", { at = here.parent }) { if (here.parent.isNotEmpty()) FilledTonalButton({ ask = here.source }) { Text(stringResource(R.string.whole)) } } }
+                if (q.isBlank() && here != null) item { row(here.source.name, "", { at = here.parent }, true) { if (here.parent.isNotEmpty()) FilledTonalButton({ ask = here.source }) { Text(stringResource(R.string.whole)) } } }
                 items(if (q.isNotBlank()) l.find(q) else l.children(at), { it.source.id }) { i -> val have = mine.any { it.source.id == i.source.id }; val folder = i.folder
                     row(i.source.name, if (q.isNotBlank()) l.item(i.parent)?.source?.name ?: "" else "", { if (folder) { at = i.source.id; q = "" } else if (!have) ask = i.source }) {
-                        if (have) Text("✓", fontSize = 20.sp) else if (waiting.any { it.id == i.source.id }) Text("…", fontSize = 20.sp) else if (!folder) TextButton({ ask = i.source }) { Text(stringResource(R.string.download)) } else Text("›", fontSize = 24.sp) } }
+                        if (have) Sign("check") else if (waiting.any { it.id == i.source.id }) Text("…", fontSize = 20.sp) else if (!folder) TextButton({ ask = i.source }) { Text(stringResource(R.string.download)) } else Sign("next") } }
             }
         }
     } }

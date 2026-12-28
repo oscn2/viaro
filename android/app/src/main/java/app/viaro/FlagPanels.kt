@@ -46,7 +46,7 @@ private val kinds = listOf("limit" to R.string.flag_limit, "lanes" to R.string.f
         Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) { IconButton(onClose) { Icon(Icons.back, stringResource(R.string.close)) }; Text(stringResource(R.string.flags), style = MaterialTheme.typography.titleLarge) }
         Text(stringResource(R.string.flags_text), Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall)
         LazyColumn(Modifier.fillMaxSize()) { items(l, { it.id }) { f -> Column(Modifier.fillMaxWidth().clickable { onPick(f) }.padding(horizontal = 16.dp, vertical = 11.dp)) {
-            Text((if (f.note > 0) "✓ " else "⚑ ") + title(f) + if (f.text.isEmpty()) "" else ": " + f.text, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            SignText(if (f.note > 0) "check" else "flag", title(f) + if (f.text.isEmpty()) "" else ": " + f.text, style = MaterialTheme.typography.titleMedium)
             Text(listOf(DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(f.id)), f.seen?.road.orEmpty(), if (f.note > 0) stringResource(R.string.flag_sent) else "").filter { it.isNotEmpty() }.joinToString(" · "), style = MaterialTheme.typography.bodyMedium) } } }
     } }
 }
@@ -69,10 +69,10 @@ private val kinds = listOf("limit" to R.string.flag_limit, "lanes" to R.string.f
     LaunchedEffect(more) { onMore(more) }
     LaunchedEffect(rec) { while (rec) { onTouch(); delay(1000) } }  // nothing closes while someone speaks
     ElevatedCard(modifier) { Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()).padding(14.dp), Arrangement.spacedBy(6.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("⚑ " + title(f), style = MaterialTheme.typography.titleMedium); if (more) Text(DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(f.id)) + (f.seen?.road?.let { if (it.isEmpty()) "" else " · $it" } ?: ""), style = MaterialTheme.typography.bodySmall) }
+        Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { SignText("flag", title(f), style = MaterialTheme.typography.titleMedium); if (more) Text(DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(f.id)) + (f.seen?.road?.let { if (it.isEmpty()) "" else " · $it" } ?: ""), style = MaterialTheme.typography.bodySmall) }
             FilledTonalIconButton({ onTouch(); if (rec) app.memo.stop() else if (c.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) app.memo.start(app.flags.memo(f.id)) else allow.launch(Manifest.permission.RECORD_AUDIO) },
                 Modifier.size(50.dp), colors = if (rec) IconButtonDefaults.filledTonalIconButtonColors(containerColor = Color(0xFFC62828), contentColor = Color.White) else IconButtonDefaults.filledTonalIconButtonColors()) { Icon(Icons.mic, stringResource(R.string.flag_speak)) }
-            if (memo && !rec) IconButton({ onTouch(); heard++; app.memo.play(app.flags.memo(f.id)) }) { Text("▶", fontSize = 22.sp) }
+            if (memo && !rec) IconButton({ onTouch(); heard++; app.memo.play(app.flags.memo(f.id)) }) { Sign("play") }
             IconButton(onClose) { Icon(Icons.close, stringResource(R.string.close)) } }
         val chips: @Composable () -> Unit = { kinds.forEach { (k, r) -> FilterChip(f.kind == k, { onTouch(); app.flags.change(f.id) { it.copy(kind = if (it.kind == k) "" else k) } }, { Text(stringResource(r)) }) } }
         if (more) Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) { chips() } else @OptIn(ExperimentalLayoutApi::class) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { chips() }
@@ -81,14 +81,14 @@ private val kinds = listOf("limit" to R.string.flag_limit, "lanes" to R.string.f
             LaunchedEffect(i, f.id) { onShow(s) }
             LaunchedEffect(runs) { while (runs) { val a = f.way.getOrNull(at); val b = f.way.getOrNull(at + 1); if (a == null || b == null) { runs = false; break }; onTouch(); delay((b.time - a.time).coerceIn(200, 1500)); at++ } }
             Shown(s)
-            Row(verticalAlignment = Alignment.CenterVertically) { IconButton({ onTouch(); if (!runs && at >= f.way.size - 1) at = 0; runs = !runs }) { Text(if (runs) "❚❚" else "▶", fontSize = 22.sp) }
+            Row(verticalAlignment = Alignment.CenterVertically) { IconButton({ onTouch(); if (!runs && at >= f.way.size - 1) at = 0; runs = !runs }) { Sign(if (runs) "pause" else "play") }
                 Slider(i.toFloat(), { onTouch(); runs = false; at = Math.round(it) }, Modifier.weight(1f), valueRange = 0f..(f.way.size - 1).toFloat()) }
             if (i != f.at) OutlinedButton({ onTouch(); app.flags.change(f.id) { it.copy(lat = s.lat, lon = s.lon, at = i) } }) { Text(stringResource(R.string.flag_here)) } }
         OutlinedTextField(text, { onTouch(); text = it; app.flags.change(f.id) { x -> x.copy(text = it) } }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.flag_what)) }, maxLines = 4)
         if (!driving) Text(stringResource(R.string.flag_move), style = MaterialTheme.typography.bodySmall)
         if (said.isNotEmpty()) Text(said, color = MaterialTheme.colorScheme.error)
         if (refused) OutlinedButton({ try { c.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("${Flags.SHOW}/note/new#map=18/${f.lat}/${f.lon}"))) } catch (_: Exception) {} }) { Text("openstreetmap.org") }
-        if (f.note > 0) OutlinedButton({ try { c.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("${Flags.SHOW}/note/${f.note}"))) } catch (_: Exception) {} }) { Text("✓ " + stringResource(R.string.flag_show)) }
+        if (f.note > 0) OutlinedButton({ try { c.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("${Flags.SHOW}/note/${f.note}"))) } catch (_: Exception) {} }) { SignText("check", stringResource(R.string.flag_show)) }
         else Button({ onTouch(); ask = true }, Modifier.fillMaxWidth(), enabled = !busy && (text.isNotBlank() || f.kind.isNotEmpty() && f.kind != "other")) { Text(stringResource(R.string.flag_send)) }
         Row { TextButton({ onTouch(); naming = true }) { Text(stringResource(R.string.flag_place_save)) }; TextButton({ if (sure) { onClose(); app.flags.delete(f.id) } else sure = true }) { Text(stringResource(if (sure) R.string.delete_sure else R.string.delete)) } }
     } }

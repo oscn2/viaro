@@ -4,7 +4,7 @@ Android navigation for drivers. Offline, no account, no server: the phone downlo
 prepares map, search and routing itself.
 
 **Status: in active development.** This is a complete rewrite. Any region of the world can be loaded; most tested in Switzerland. Working: map, search, routing, spoken navigation with
-lanes and signs, places on the way, own places, traffic messages without a key (Switzerland: roadworks and closures, Germany: motorways, France, Spain, the Netherlands, Flanders; sudden jams in Switzerland with your own free key), flags for places to look at later (with the way driven, playable; can be sent as a note to OpenStreetMap), mountains by light and shadow, a log of driven trips on the phone (switch, off at first), warnings about fixed speed cameras (switch, off at first). A simple world map is built in. Routes run through all loaded regions, also across borders. If maps are missing for a route, the app offers exactly those.
+lanes and signs, places on the way, own places, traffic messages without a key (Switzerland: roadworks and closures, Germany: motorways, France, Spain, the Netherlands, Flanders; sudden jams in Switzerland with your own free key), routes for bicycle and on foot with climbing, flags for places to look at later (with the way driven, playable; can be sent as a note to OpenStreetMap), mountains by light and shadow, a log of driven trips on the phone (switch, off at first), warnings about fixed speed cameras (switch, off at first). A simple world map is built in. Routes run through all loaded regions, also across borders. If maps are missing for a route, the app offers exactly those.
 Only there, and only when you ask for it, it uses public OpenStreetMap services: nominatim.openstreetmap.org for the search outside your maps, routing.openstreetmap.de (or router.project-osrm.org) to learn which maps lie on the way.
 
 Install: [latest release](https://github.com/oscn2/viaro/releases/latest) (64-bit ARM phones, Android 8 or newer), or
@@ -20,7 +20,7 @@ Plan and design: [docs/CONCEPT.md](docs/CONCEPT.md) and
 - `engine/` C++20 engine without Android code. Build: `cmake -S engine -B engine/build -G Ninja && ninja -C engine/build`,
   test: `engine/build/viaro_test some-small.osm.pbf /tmp/dir`
 - `android/` the app (Kotlin, Compose, MapLibre Native). Build: `cd android && ./gradlew assembleRelease`
-- `tools/` map style generator, emulator helpers, stress test, simulated drives (`drive.py`), world map and place symbols (`make_world.py`, `make_icons.py`), route comparison (`route_check.py`),
+- `tools/` map style generator, emulator helpers, stress test, simulated drives (`drive.py`), world map (`make_world.py`), all signs on one page (`show_icons.py`), route comparison (`route_check.py`),
   stand-in for the traffic service (`fake_traffic.py`)
 - `voice/` everything a person has to speak for a complete voice (`make_script.py` writes the list and a recording page)
 
@@ -29,4 +29,4 @@ Fonts: Noto Sans (OFL).
 Traffic: Data source: Federal Roads Office (FEDRO) Traffic Data Platform (TDP), via opentransportdata.swiss. The key and the messages stay on the phone. Without a key: truckinfo.ch (FEDRO), Autobahn GmbH, Bison Futé, DGT, NDW, Verkeerscentrum.
 Heights: © [Mapterhorn](https://mapterhorn.com/attribution) and its sources, among them swisstopo and Copernicus GLO-30.
 Voices are generated, not recorded: German with Chatterbox (MIT) from the Thorsten-Voice reference (CC0), English and Spanish with Kokoro (Apache-2.0)
-and Chatterbox. Symbols: Material Icons (Apache-2.0). Licence of this code: Apache-2.0. Written with the help of an AI coding assistant (Claude by Anthropic).
+and Chatterbox. All signs in the app are own drawings. Licence of this code: Apache-2.0. Written with the help of an AI coding assistant (Claude by Anthropic).

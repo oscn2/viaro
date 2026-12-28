@@ -10,14 +10,16 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <ctime>
+#include <filesystem>
 #include <sys/resource.h>
 using namespace viaro;
 int main(int c, char** v) try {
   memoryLimit();
   std::string cmd = c > 1 ? v[1] : "";
   if (cmd == "import" && c >= 5) {
-    ImportOptions o{v[2], v[3], v[4], c > 5 ? unsigned(std::atoi(v[5])) : 0, {}}; auto t0 = std::chrono::steady_clock::now(); std::string stage;
+    ImportOptions o{v[2], v[3], v[4], c > 5 ? unsigned(std::atoi(v[5])) : 0, {}, c > 6}; auto t0 = std::chrono::steady_clock::now(); std::string stage;
     auto sec = [&] { return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(); };
     o.progress = [&](int p, char const* s) { if (stage != s) { stage = s; std::printf("%6.1fs %3d%% %s\n", sec(), p, s); std::fflush(stdout); } return true; };
     auto s = importRegion(o); rusage u{}; getrusage(RUSAGE_SELF, &u);
@@ -63,7 +65,8 @@ int main(int c, char** v) try {
     return 0;
   }
   if (cmd == "track" && c >= 5) {  // track file lat,lon lat,lon [more files] : "seconds lat lon speed bearing tunnel" once per second, for simulated drives
-    std::vector<std::shared_ptr<Region const>> all{std::make_shared<Region const>(v[2])}; for (int i = 5; i < c; ++i) all.push_back(std::make_shared<Region const>(v[i])); double a, b, x, y; std::sscanf(v[3], "%lf,%lf", &a, &b); std::sscanf(v[4], "%lf,%lf", &x, &y); Trip trip(std::make_shared<Atlas const>(all), {a, b, x, y}, -1, {}); Guide const& g = trip.guide();
+    std::vector<std::shared_ptr<Region const>> all{std::make_shared<Region const>(v[2])}; for (int i = 5; i < c; ++i) all.push_back(std::make_shared<Region const>(v[i])); double a, b, x, y; std::sscanf(v[3], "%lf,%lf", &a, &b); std::sscanf(v[4], "%lf,%lf", &x, &y); char const* way = std::getenv("VIARO_WAY"); RouteOptions o; if (way) o.mode = *way == 'f' ? Mode::Foot : Mode::Bike;
+    Trip trip(std::make_shared<Atlas const>(all, way != nullptr), {a, b, x, y}, -1, o); Guide const& g = trip.guide();
     for (double t = 0; t < g.seconds(); ++t) { size_t i = size_t(std::lower_bound(g.time.begin(), g.time.end(), t) - g.time.begin()); i = std::clamp<size_t>(i, 1, g.time.size() - 1); double l = g.time[i] - g.time[i - 1], d = g.dist[i - 1] + (g.dist[i] - g.dist[i - 1]) * (l > 0 ? std::clamp((t - g.time[i - 1]) / l, 0., 1.) : 0), sp = l > 0 ? (g.dist[i] - g.dist[i - 1]) / l : 0, br, la, lo; unproject(g.pointAt(d, &br), la, lo); std::printf("%.0f %.6f %.6f %.1f %.0f %d\n", t, la, lo, std::min(sp, 40.), br, (g.stretch(d).flags & Tunnel) != 0); }
     return 0;
   }
@@ -74,6 +77,15 @@ int main(int c, char** v) try {
   }
   auto atlas = [&](int from) { std::vector<std::shared_ptr<Region const>> r; for (int i = from; i < c; ++i) r.push_back(std::make_shared<Region const>(v[i])); return std::make_shared<Atlas const>(r); };
   auto now = [] { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count(); };
+  if (cmd == "path" && c >= 6) {  // path bike|foot lat,lon lat,lon file...
+    double a, b, x, y; if (std::sscanf(v[3], "%lf,%lf", &a, &b) != 2 || std::sscanf(v[4], "%lf,%lf", &x, &y) != 2) return 1; std::vector<std::shared_ptr<Region const>> r; for (int i = 5; i < c; ++i) r.push_back(std::make_shared<Region const>(v[i]));
+    if (char const* dir = std::getenv("VIARO_HEIGHTS")) for (auto const& e : std::filesystem::directory_iterator(dir)) {  // x-y.bin, 256 x 256 int16
+      unsigned hx, hy; if (std::sscanf(e.path().filename().c_str(), "%u-%u.bin", &hx, &hy) != 2) continue; MappedFile f(e.path().string()); std::vector<int16_t> h(f.size() / 2); std::memcpy(h.data(), f.data(), h.size() * 2); heights().put(hx, hy, std::move(h)); }
+    auto all = std::make_shared<Atlas const>(r, true); RouteOptions o; o.mode = std::string(v[2]) == "foot" ? Mode::Foot : Mode::Bike; auto t1 = now(); Trip t(all, {a, b, x, y}, -1, o); auto t2 = now();
+    if (!std::getenv("VIARO_QUIET")) for (auto const& m : t.guide().turns) { double la, lo; unproject(t.guide().pointAt(m.at), la, lo); std::printf("%8.0f %-12s %s|%s  %.5f,%.5f\n", m.at, kTurnNames[size_t(m.turn)], m.ref.c_str(), m.name.c_str(), la, lo); }
+    std::string const js = t.json(); std::printf("%s ", js.substr(js.find("\"up\""), 24).c_str());
+    std::printf("%.2f km %.0f min; %.0f ms, %zu steps, %zu turns\n", t.guide().metres() / 1000, t.guide().seconds() / 60, t2 - t1, all->net->settled, t.guide().turns.size()); return 0;
+  }
   if (cmd == "across" && c >= 5) {  // across lat,lon lat,lon file... : instructions for a route through several files
     double a, b, x, y; if (std::sscanf(v[2], "%lf,%lf", &a, &b) != 2 || std::sscanf(v[3], "%lf,%lf", &x, &y) != 2) return 1; auto t0 = now(); auto all = atlas(4); auto t1 = now(); Trip t(all, {a, b, x, y}, -1, {}); auto t2 = now();
     for (auto const& m : t.guide().turns) { double la, lo; unproject(t.guide().pointAt(m.at), la, lo); std::printf("%8.0f %-12s %s|%s %s  %.5f,%.5f\n", m.at, kTurnNames[size_t(m.turn)], m.ref.c_str(), m.name.c_str(), m.sign.to.c_str(), la, lo); }

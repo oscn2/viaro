@@ -57,7 +57,7 @@ private fun span(ms: Long) = showTime(ms / 1000.0)
         Canvas(Modifier.fillMaxWidth().height(56.dp)) { val top = maxOf(high - low, 60.0); val all = at.last().coerceAtLeast(1.0); val p = Path(); var was = -9f
             for (i in h.indices) { val u = (at[i] / all * size.width).toFloat(); val v = (size.height * (.96 - (h[i] - low) / top * .9)).toFloat(); if (i == 0) p.moveTo(u, v) else if (u - was >= 1f || i == h.size - 1) p.lineTo(u, v) else continue; was = u }
             drawPath(p, ink, style = Stroke(2.dp.toPx())); val f = Path().apply { addPath(p); lineTo(size.width, size.height); lineTo(0f, size.height); close() }; drawPath(f, ink, alpha = .15f); drawLine(ink, Offset(0f, size.height), Offset(size.width, size.height), alpha = .4f) }
-        Text("↑ $up m   ↓ $down m   ·   ${low.toInt()}–${high.toInt()} m", style = MaterialTheme.typography.bodyMedium) }
+        Climb(up, down, "${low.toInt()}–${high.toInt()} m") }
     if (said.isNotEmpty()) Text(said)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { OutlinedButton({ save.launch("viaro-${java.time.Instant.ofEpochMilli(x.start).atZone(java.time.ZoneId.systemDefault()).toLocalDateTime().toString().take(16).replace(':', '-')}.gpx") }) { Text(stringResource(R.string.trip_save)) }
         TextButton({ if (sure) { app.trips.delete(x); onClose() } else sure = true }) { Text(stringResource(if (sure) R.string.delete_sure else R.string.delete)) } }

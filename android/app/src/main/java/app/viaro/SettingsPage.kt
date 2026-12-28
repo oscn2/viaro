@@ -29,24 +29,24 @@ import kotlinx.coroutines.withContext
     val topics = listOf("map" to R.string.map_look, "route" to R.string.set_route, "voice" to R.string.set_voice, "traffic" to R.string.traffic, "flags" to R.string.set_flags)
     Surface(Modifier.fillMaxSize()) { Column(Modifier.safeDrawingPadding()) {
         Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) { IconButton({ if (sub.isEmpty()) onClose() else sub = "" }) { Icon(Icons.back, stringResource(R.string.close)) }; Text(stringResource(topics.firstOrNull { it.first == sub }?.second ?: R.string.settings), style = MaterialTheme.typography.titleLarge) }
-        @Composable fun row(icon: String, title: String, now: String, onClick: () -> Unit) = Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) { Text(icon, Modifier.width(42.dp), fontSize = 22.sp)
-            Column(Modifier.weight(1f)) { Text(title, fontSize = 17.sp); if (now.isNotEmpty()) Text(now, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }; Text("›", fontSize = 22.sp) }
+        @Composable fun row(icon: String, title: String, now: String, onClick: () -> Unit) = Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) { Sign(icon); Spacer(Modifier.width(18.dp))
+            Column(Modifier.weight(1f)) { Text(title, fontSize = 17.sp); if (now.isNotEmpty()) Text(now, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }; Sign("next", 20.dp) }
         @Composable fun switch(r: Int, v: Boolean, set: (Boolean) -> Unit) = Row(Modifier.fillMaxWidth().clickable { set(!v) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) { Text(stringResource(r), Modifier.weight(1f)); Switch(v, set) }
         @Composable fun small(t: String) = Text(t, style = MaterialTheme.typography.bodySmall)
         key(sub) { Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             if (sub.isEmpty()) {
                 if (status?.running == true) Box(Modifier.padding(horizontal = 16.dp)) { ImportProgress(status, emptyList()) {} }
-                row("⭐", stringResource(R.string.my_places), "${marks.size}") { onPage("places") }
-                row("🛣️", stringResource(R.string.trips), if (s.logTrips || trips.isNotEmpty()) "${trips.size}" else off) { onPage("trips") }
-                row("⚑", stringResource(R.string.flags), "${flags.count { it.note == 0L }}") { onPage("flags") }
+                row("bookmark", stringResource(R.string.my_places), "${marks.size}") { onPage("places") }
+                row("route", stringResource(R.string.trips), if (s.logTrips || trips.isNotEmpty()) "${trips.size}" else off) { onPage("trips") }
+                row("flag", stringResource(R.string.flags), "${flags.count { it.note == 0L }}") { onPage("flags") }
                 HorizontalDivider(Modifier.padding(vertical = 6.dp))
-                row("🗺️", stringResource(R.string.set_maps), maps.joinToString { it.source.name }) { onPage("maps") }
-                row("⛰️", stringResource(R.string.map_look), stringResource(R.string.relief) + ": " + say(s.relief)) { sub = "map" }
+                row("map", stringResource(R.string.set_maps), maps.joinToString { it.source.name }) { onPage("maps") }
+                row("peak", stringResource(R.string.map_look), stringResource(R.string.relief) + ": " + say(s.relief)) { sub = "map" }
                 val no = listOf(s.noMotorway to R.string.no_motorway, s.noToll to R.string.no_toll, s.noFerry to R.string.no_ferry, s.noUnpaved to R.string.no_unpaved).filter { it.first }.map { stringResource(it.second) }
-                row("↪️", stringResource(R.string.set_route), no.joinToString()) { sub = "route" }
-                row("🔊", stringResource(R.string.set_voice), if (s.voiceOn) s.voices.firstOrNull { it.first == s.voice }?.second.orEmpty() else off) { sub = "voice" }
-                row("🚧", stringResource(R.string.traffic), say(s.traffic)) { sub = "traffic" }
-                row("🚩", stringResource(R.string.set_flags), stringResource(WAYS[s.flagWay.coerceIn(0, 2)])) { sub = "flags" }
+                row("road", stringResource(R.string.set_route), no.joinToString()) { sub = "route" }
+                row("volume", stringResource(R.string.set_voice), if (s.voiceOn) s.voices.firstOrNull { it.first == s.voice }?.second.orEmpty() else off) { sub = "voice" }
+                row("cone", stringResource(R.string.traffic), say(s.traffic)) { sub = "traffic" }
+                row("pin", stringResource(R.string.set_flags), stringResource(WAYS[s.flagWay.coerceIn(0, 2)])) { sub = "flags" }
                 HorizontalDivider(Modifier.padding(vertical = 6.dp))
                 Text("Viaro ${BuildConfig.VERSION_NAME}\n© OpenStreetMap contributors (ODbL)\n© Mapterhorn (mapterhorn.com/attribution)", Modifier.padding(16.dp, 6.dp), style = MaterialTheme.typography.bodySmall)
             } else Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), Arrangement.spacedBy(10.dp)) { when (sub) {
@@ -54,7 +54,7 @@ import kotlinx.coroutines.withContext
                     switch(R.string.relief, hills) { hills = it; app.relief.switch(it) }; small(stringResource(R.string.relief_text))
                     if (hills) { loading?.let { Text(stringResource(R.string.relief_loading, it)); LinearProgressIndicator({ it / 100f }, Modifier.fillMaxWidth()) }
                         when (val w = wrong) { is Relief.Wrong.Space -> Text(stringResource(R.string.relief_space, android.text.format.Formatter.formatShortFileSize(c, w.needed)), color = MaterialTheme.colorScheme.error); Relief.Wrong.Net -> Text(stringResource(R.string.relief_net)); Relief.Wrong.Wifi -> Text(stringResource(R.string.relief_wifi)); null -> {} } } }
-                "route" -> { Text(stringResource(R.string.avoid), style = MaterialTheme.typography.titleMedium); Avoid(s) {}; if (s.recent.isNotEmpty()) OutlinedButton({ s.forget() }) { Text(stringResource(R.string.forget_recent)) } }
+                "route" -> { switch(R.string.paths, s.paths) { s.paths = it }; small(stringResource(R.string.paths_setting)); Text(stringResource(R.string.avoid), style = MaterialTheme.typography.titleMedium); Avoid(s) {}; if (s.recent.isNotEmpty()) OutlinedButton({ s.forget() }) { Text(stringResource(R.string.forget_recent)) } }
                 "voice" -> { switch(R.string.voice_on, s.voiceOn) { s.voiceOn = it }
                     s.voices.forEach { (id, name) -> Row(Modifier.fillMaxWidth().clickable { s.voice = id; app.voice.sample() }, verticalAlignment = Alignment.CenterVertically) { RadioButton(s.voice == id, { s.voice = id; app.voice.sample() }); Text(id.take(2).uppercase() + " · " + name) } }
                     switch(R.string.speak_names, s.speakNames) { s.speakNames = it }; HorizontalDivider(); switch(R.string.speed_tone, s.speedTone) { s.speedTone = it }

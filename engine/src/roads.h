@@ -10,10 +10,13 @@
 namespace viaro {
 
 enum RoadClass : uint8_t { Motorway, MotorwayLink, Trunk, TrunkLink, Primary, PrimaryLink, Secondary, SecondaryLink, Tertiary, TertiaryLink,
-                           Unclassified, Residential, LivingStreet, Service, Track, Ferry, CarTrain, kNoRoad = 255 };
+                           Unclassified, Residential, LivingStreet, Service, Track, Ferry, CarTrain, PathWay, kNoRoad = 255 };
 inline bool isLink(uint8_t c) { return c <= TertiaryLink && (c & 1); }
 
-enum RoadFlag : uint16_t { Forward = 1, Backward = 2, Tunnel = 4, Bridge = 8, Roundabout = 16, Toll = 32, Restricted = 64, Unpaved = 128, MotorRoad = 256, Urban = 512 };
+enum RoadFlag : uint16_t { Forward = 1, Backward = 2, Tunnel = 4, Bridge = 8, Roundabout = 16, Toll = 32, Restricted = 64, Unpaved = 128, MotorRoad = 256, Urban = 512,
+  // only in the network for bicycle and foot, where Forward and Backward mean: open to at least one of them
+  Foot = 1024, BikeForward = 2048, BikeBackward = 4096, Cycleway = 8192, Steps = 16384, Push = 32768 };  // Push: bicycles only pushed
+enum class Mode : uint8_t { Car, Bike, Foot };
 
 struct RoadAttr {  // shared by all edges with equal properties; index 0 = forward, 1 = backward
   uint8_t cls; uint8_t speed[2];  // km/h, 0 unknown, 255 no limit
@@ -39,7 +42,7 @@ double metresPerUnit(int32_t y);  // ground length of one grid unit
 // ---- import side ----
 class RoadBuilder {
 public:
-  RoadBuilder(std::string const& tempDir, unsigned threads);
+  RoadBuilder(std::string const& tempDir, unsigned threads, bool paths = false);  // paths: the second network, for bicycle and foot
   ~RoadBuilder();
   // Called from the import workers; w is the worker number.
   void node(pbf::Node const& n, unsigned w);
@@ -54,7 +57,7 @@ private:
 class Roads {
 public:
   Roads() = default;
-  explicit Roads(Pack const& p);
+  explicit Roads(Pack const& p, bool paths = false);
   bool empty() const { return !meta.nodes; }
   RoadMeta meta{};
   std::span<RoadNode const> nodes; std::span<uint32_t const> halves; std::span<RoadEdge const> edges; std::span<RoadAttr const> attrs;

@@ -110,6 +110,38 @@ bool classify(pbf::Tags const& t, WayTags& o) {
   return true;
 }
 
+// The same for bicycle and foot. Only what matters there is kept: shorter, and roads that look the same share it.
+bool classifyPath(pbf::Tags const& t, WayTags& o) {
+  RoadAttr& a = o.a; a.cls = kNoRoad; SV const h = t.get("highway"); auto no = [](SV v) { return in(v, {"no", "private", "use_sidepath", "military", "customers", "delivery"}); }; auto ok = [](SV v) { return in(v, {"yes", "designated", "permissive", "official", "destination"}); };
+  for (auto const& r : kClasses) if (r.value == h) a.cls = r.cls;
+  bool const path = in(h, {"path", "footway", "cycleway", "pedestrian", "steps", "bridleway", "platform", "corridor"}); if (path) a.cls = PathWay;
+  if (a.cls == kNoRoad) { if (t.get("route") != "ferry") return false; a.cls = Ferry; SV d = t.get("duration"); size_t c = d.find(':'); a.minutes = uint32_t(c == SV::npos ? count(d) : std::atoi(std::string(d.substr(0, c)).c_str()) * 60 + std::atoi(std::string(d.substr(c + 1, 2)).c_str())); }
+  if (t.get("area") == "yes" && !path) return false;
+  SV const all = t.get("access"), f = t.get("foot"); SV b = t.get("bicycle"); if (b.empty() && !t.get("vehicle").empty()) b = t.get("vehicle") == "no" || t.get("vehicle") == "private" ? SV("dismount") : SV();
+  bool const closed = no(all), motor = a.cls <= MotorwayLink || t.get("motorroad") == "yes"; bool foot = f.empty() ? !closed && !motor && h != "cycleway" && a.cls != Trunk && a.cls != TrunkLink : ok(f);
+  if (h == "cycleway" && f.empty() && !closed && t.get("segregated") != "no") foot = t.get("sidewalk").empty() || t.get("sidewalk") != "no";  // walking there is usual where nothing says otherwise
+  bool bike = b.empty() ? !closed && !motor && h != "footway" && h != "steps" && h != "pedestrian" && h != "bridleway" && h != "platform" && h != "corridor" && a.cls != Trunk && a.cls != TrunkLink : ok(b), push = false;
+  if (h == "steps") bike = false;
+  if (!bike && foot && b != "no" && a.cls != Ferry) { bike = push = true; }  // one may always push where people walk
+  SV const sac = t.get("sac_scale"); if (sac.find("alpine") != SV::npos) return false;  // climbing, not walking
+  if (sac.find("mountain") != SV::npos || !t.get("via_ferrata_scale").empty() || in(t.get("mtb:scale"), {"3", "4", "5", "6"})) { if (!t.get("via_ferrata_scale").empty()) return false; if (!ok(b)) bike = push = false; }
+  if (in(t.get("smoothness"), {"horrible", "very_horrible", "impassable"}) && bike) push = true;
+  if (!foot && !bike) return false;
+  uint16_t x = Forward | Backward; if (foot) x |= Foot; if (bike) x |= BikeForward | BikeBackward; if (push) x |= Push;
+  SV const j = t.get("junction"); if (j == "roundabout") x |= Roundabout;
+  SV one = t.get("oneway:bicycle"); if (one.empty()) { one = t.get("oneway"); if (one.empty() && (j == "roundabout" || j == "circular")) one = "yes"; for (SV k : {"cycleway", "cycleway:left", "cycleway:right", "cycleway:both"}) if (SV v = t.get(k); v.starts_with("opposite")) one = "no"; if (!t.get("cycleway:left:oneway").empty() && (t.get("cycleway:left:oneway") == "no" || t.get("cycleway:left:oneway") == "-1")) one = "no"; }
+  if (!push) { if (in(one, {"yes", "true", "1"})) x &= uint16_t(~BikeBackward); else if (one == "-1" || one == "reverse") x &= uint16_t(~BikeForward); }
+  if (!foot) { if (!(x & BikeForward)) x &= uint16_t(~Forward); if (!(x & BikeBackward)) x &= uint16_t(~Backward); }
+  auto lane = [&] { for (SV k : {"cycleway", "cycleway:both", "cycleway:right", "cycleway:left"}) if (SV v = t.get(k); in(v, {"track", "lane", "share_busway", "opposite_track", "opposite_lane"})) return true; return h == "cycleway" || b == "designated" || t.get("bicycle_road") == "yes" || t.get("cyclestreet") == "yes"; };
+  if (bike && !push && lane()) x |= Cycleway;
+  if (h == "steps") x |= Steps;
+  if (SV v = t.get("tunnel"); !v.empty() && v != "no" && v != "building_passage") x |= Tunnel;
+  SV const su = t.get("surface"), tr = t.get("tracktype"); bool const hard = in(su, {"asphalt", "paved", "concrete", "paving_stones", "sett", "concrete:plates"});
+  if (!hard && (in(su, {"unpaved", "gravel", "fine_gravel", "dirt", "earth", "ground", "grass", "pebblestone", "compacted", "sand", "mud", "rock", "woodchips"}) || (a.cls == Track && tr != "grade1") || (h == "path" && su.empty() && b != "designated"))) x |= Unpaved;
+  if (all == "destination" || in(t.get("service"), {"driveway", "parking_aisle"})) x |= Urban;  // Urban here: no way through, only a last resort
+  a.flags = x; o.name = t.get("name"); if (a.cls < Unclassified) o.ref = t.get("ref"); return true;
+}
+
 // Strings and attributes are few compared to roads, so they stay in memory.
 class Pool {
 public:
@@ -146,13 +178,13 @@ uint64_t morton(Pt p) {
 }  // namespace
 
 struct RoadBuilder::Impl {
-  std::string dir; AppendFile ways; std::string path; Pool pool;
+  std::string dir; bool paths; AppendFile ways; std::string path; Pool pool;
   struct Worker { std::string buf; std::vector<int64_t> signals, blocked; std::vector<std::pair<int64_t, std::string>> junctions; std::vector<Restriction> restr; WayTags t; };
   std::vector<Worker> w;
-  Impl(std::string const& d, unsigned th) : dir(d), ways(d + "/roads"), path(d + "/roads"), w(th) {}
+  Impl(std::string const& d, unsigned th, bool p) : dir(d), paths(p), ways(d + (p ? "/paths" : "/roads")), path(d + (p ? "/paths" : "/roads")), w(th) {}
   ~Impl() { ::unlink(path.c_str()); }
 };
-RoadBuilder::RoadBuilder(std::string const& d, unsigned th) : m(std::make_unique<Impl>(d, th)) {}
+RoadBuilder::RoadBuilder(std::string const& d, unsigned th, bool p) : m(std::make_unique<Impl>(d, th, p)) {}
 RoadBuilder::~RoadBuilder() = default;
 
 void RoadBuilder::node(pbf::Node const& n, unsigned wi) {
@@ -160,14 +192,14 @@ void RoadBuilder::node(pbf::Node const& n, unsigned wi) {
   auto& w = m->w[wi]; SV h = n.tags.get("highway");
   if (h == "traffic_signals") w.signals.push_back(n.id);
   else if (h == "motorway_junction") { std::string s(n.tags.get("ref")); s += '\x1f'; s += n.tags.get("name"); if (s.size() > 1) w.junctions.push_back({n.id, std::move(s)}); }
-  if (SV b = n.tags.get("barrier"); !b.empty()) {
+  if (SV b = n.tags.get("barrier"); !b.empty() && !m->paths) {
     int a = accessOf(n.tags, "");
     if (a == 0 || (a < 0 && in(b, {"bollard", "block", "jersey_barrier", "log", "debris", "cycle_barrier", "stile", "kissing_gate", "turnstile", "planter"}))) w.blocked.push_back(n.id);
   }
 }
 void RoadBuilder::way(pbf::Way const& v, unsigned wi) {
   auto& w = m->w[wi]; WayTags t;
-  if (v.refs.size() < 2 || !classify(v.tags, t)) return;
+  if (v.refs.size() < 2 || !(m->paths ? classifyPath(v.tags, t) : classify(v.tags, t))) return;
   auto& p = m->pool; t.a.name = p.str(t.name); t.a.ref = p.str(t.ref);
   for (int i = 0; i < 2; ++i) { t.a.dest[i] = p.str(t.dest[i]); t.a.destRef[i] = p.str(t.destRef[i]); t.a.turn[i] = p.str(t.turn[i]); t.a.destLanes[i] = p.str(t.destLanes[i]); }
   putVarint(w.buf, uint64_t(v.id)); putVarint(w.buf, p.attr(t.a)); putVarint(w.buf, v.refs.size());
@@ -175,7 +207,7 @@ void RoadBuilder::way(pbf::Way const& v, unsigned wi) {
   if (w.buf.size() > (256 << 10)) { m->ways.append(w.buf); w.buf.clear(); }
 }
 void RoadBuilder::relation(pbf::Relation const& r, unsigned wi) {
-  if (r.tags.get("type") != "restriction") return;
+  if (m->paths || r.tags.get("type") != "restriction") return;
   SV v = r.tags.get("restriction:motorcar"); if (v.empty()) v = r.tags.get("restriction");
   if (v.empty() || r.tags.get("except").find("motorcar") != SV::npos) return;
   bool const only = v.starts_with("only_"); if (!only && !v.starts_with("no_")) return;
@@ -263,7 +295,7 @@ void RoadBuilder::build(NodeStore& store, PackWriter& out, unsigned th) {
   });
   shapes.f.append(geom); drop(geom);
   for (auto& r : restr) r.via = find(r.via);
-  drop(index); store.forget(); drop(signals); drop(blocked); drop(junctions);
+  drop(index); if (!m->paths) store.forget(); drop(signals); drop(blocked); drop(junctions);
   // Renumber: nodes of one overlay cell become neighbours.
   std::vector<uint32_t> leafStart;
   {
@@ -333,9 +365,10 @@ void RoadBuilder::build(NodeStore& store, PackWriter& out, unsigned th) {
   std::vector<RoadMeta> meta{{uint32_t(nodes.size() - 1), uint32_t(edges.size()), uint32_t(m->pool.attrs.size()), ringSum > 0 ? 1u : 0u}};  // roundabouts run clockwise where people drive on the left
   drop(place); drop(restrEdges);
   // Written and given back at once; the rest reads from the file, which the system may drop from memory at any time.
-  auto put = [&](char const* n, auto& v) { out.addSection(n, bytesOf(v)); drop(v); };
+  auto name = [&](char const* n) { std::string s(n); if (m->paths) s[0] = 'p'; return s; };
+  auto put = [&](char const* n0, auto& v) { std::string const n = name(n0); out.addSection(n, bytesOf(v)); drop(v); };
   RoadMeta const kept = meta[0]; put("rmeta", meta); put("rnodes", nodes); put("rhalf", halves); put("redges", edges); put("rattr", m->pool.attrs); put("rban", bans); put("rcells", cells);
-  out.addSection("rgeom", shape); out.addSection("rstr", m->pool.data()); m->pool.clear();
+  out.addSection(name("rgeom"), shape); out.addSection(name("rstr"), m->pool.data()); m->pool.clear(); if (m->paths) return;  // trips are short: no shortcuts needed
   MappedFile const back(out.path()); auto get = [&]<class T>(char const* n, std::span<T const>& s) { auto d = out.saved(back, n); s = {reinterpret_cast<T const*>(d.data()), d.size() / sizeof(T)}; };
   trimMemory(); Roads r; r.meta = kept; get("rnodes", r.nodes); get("rhalf", r.halves); get("redges", r.edges); get("rattr", r.attrs); get("rban", r.bans);
   buildOverlay(r, leafStart, out, std::min(th, 4u));  // each worker needs its own search memory
@@ -346,7 +379,8 @@ template <class T> static std::span<T const> spanOf(SV d) {
   if (d.size() % sizeof(T) || reinterpret_cast<uintptr_t>(d.data()) % alignof(T)) throw Error("damaged road data");
   return {reinterpret_cast<T const*>(d.data()), d.size() / sizeof(T)};
 }
-Roads::Roads(Pack const& p) {
+Roads::Roads(Pack const& pack, bool paths) {
+  struct { Pack const& p; bool paths; SV section(char const* n) const { std::string s(n); if (paths) s[0] = 'p'; return p.section(s); } } const p{pack, paths};
   auto mm = spanOf<RoadMeta>(p.section("rmeta")); if (mm.empty()) return;
   meta = mm[0]; nodes = spanOf<RoadNode>(p.section("rnodes")); halves = spanOf<uint32_t>(p.section("rhalf")); edges = spanOf<RoadEdge>(p.section("redges"));
   attrs = spanOf<RoadAttr>(p.section("rattr")); bans = spanOf<Ban>(p.section("rban")); cells = spanOf<CellEdge>(p.section("rcells")); m_geom = p.section("rgeom"); m_str = p.section("rstr");

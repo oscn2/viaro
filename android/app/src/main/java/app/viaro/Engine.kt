@@ -19,12 +19,17 @@ object Engine {
     external fun detailed(handle: Long, lat: Double, lon: Double): Boolean
     /** False for regions made before the app knew speed cameras. */
     external fun hasCameras(handle: Long): Boolean
+    /** Made with the network for bicycle and foot. */
+    external fun hasPaths(handle: Long): Boolean
+    /** Heights for bicycle and foot: 256 x 256 metres of a map tile of zoom level 11. Null: forget all. */
+    external fun heights(x: Int, y: Int, metres: ShortArray?)
+    external fun hasHeights(x: Int, y: Int): Boolean
     // Text is UTF-8 bytes, answers are JSON; null means nothing found.
     @Throws(IOException::class) external fun find(handle: Long, query: ByteArray, lat: Double, lon: Double, limit: Int): ByteArray?
     @Throws(IOException::class) external fun nearest(handle: Long, classes: ByteArray, lat: Double, lon: Double, limit: Int): ByteArray?
     @Throws(IOException::class) external fun describe(handle: Long, lat: Double, lon: Double, metres: Double): ByteArray?
     @Throws(IOException::class) external fun roadAt(handle: Long, lat: Double, lon: Double, heading: Double): ByteArray?
-    /** Goes from region to region as needed; pass all of them. [points]: lat, lon, ... from start to destination. [avoid]: 1 motorway, 2 toll, 4 ferry, 8 unpaved. A trip keeps its region alive. */
+    /** Goes from region to region as needed; pass all of them. [points]: lat, lon, ... from start to destination. [avoid]: 1 motorway, 2 toll, 4 ferry, 8 unpaved; plus 16 for bicycle, 32 for foot. A trip keeps its region alive. */
     @Throws(IOException::class) external fun route(regions: LongArray, points: DoubleArray, heading: Double, avoid: Int): Long
     external fun closeTrip(trip: Long)
     /** Traffic messages are kept once for all regions; [route] uses what is known at that moment. */
@@ -46,7 +51,7 @@ object Engine {
     @Throws(IOException::class) external fun tripTick(trip: Long, time: Double): ByteArray?
     @Throws(IOException::class) external fun tripAlong(trip: Long, classes: ByteArray, from: Double, limit: Int): ByteArray?
     /** Blocks until done; false when cancelled. */
-    @Throws(IOException::class) external fun importRegion(input: String, output: String, temp: String, threads: Int): Boolean
+    @Throws(IOException::class) external fun importRegion(input: String, output: String, temp: String, threads: Int, paths: Boolean): Boolean
     external fun importPercent(): Int
     external fun cancelImport()
 }

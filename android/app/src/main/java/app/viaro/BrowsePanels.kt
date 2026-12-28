@@ -21,6 +21,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -34,8 +36,11 @@ import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.util.Date
 
-@Composable fun PlaceRow(p: Place, icon: String = Words.icon(p.cls), onClick: () -> Unit) = Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
-    Text(icon, Modifier.width(38.dp), fontSize = 21.sp)
+/** Metres up and down, and what else belongs to it. */
+@Composable fun Climb(up: Int, down: Int, more: String = "") = Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) { SignText("up", "$up m"); SignText("down", "$down m"); if (more.isNotEmpty()) Text(more) }
+
+@Composable fun PlaceRow(p: Place, icon: String = p.cls, onClick: () -> Unit) = Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+    Sign(icon, 24.dp, tint = MaterialTheme.colorScheme.onSurfaceVariant); Spacer(Modifier.width(14.dp))
     Column(Modifier.weight(1f)) { Text(p.name.ifEmpty { Words.kind(LocalContext.current, p.cls) }, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         val sub = listOf(p.city, Words.kind(LocalContext.current, p.cls)).filter { it.isNotEmpty() && it != p.name }.joinToString(" · "); if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
     if (p.metres >= 0) Text(showMetres(p.metres), Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodyMedium)
@@ -61,16 +66,16 @@ app.regions.all.value.flatMap { r -> try { Place.answers(Engine.find(r.handle, t
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { found.firstOrNull()?.let(onPick) }))
         if (q.isBlank()) {
             @OptIn(ExperimentalLayoutApi::class) FlowRow(Modifier.padding(horizontal = 12.dp), Arrangement.spacedBy(8.dp)) {
-                listOf("fuel" to R.string.k_fuel, "parking" to R.string.k_parking, "station" to R.string.k_station, "restaurant" to R.string.k_restaurant, "supermarket" to R.string.k_supermarket, "charging" to R.string.k_charging).forEach { (k, r) -> val t = stringResource(r); AssistChip({ q = t }, { Text(Words.icon(k) + " " + t) }) }; AssistChip(onPlaces, { Text("⭐ " + stringResource(R.string.my_places)) }) }
+                listOf("fuel" to R.string.k_fuel, "parking" to R.string.k_parking, "station" to R.string.k_station, "restaurant" to R.string.k_restaurant, "supermarket" to R.string.k_supermarket, "charging" to R.string.k_charging).forEach { (k, r) -> val t = stringResource(r); AssistChip({ q = t }, { Text(t) }, leadingIcon = { Sign(k, 18.dp) }) }; AssistChip(onPlaces, { Text(stringResource(R.string.my_places)) }, leadingIcon = { Sign("bookmark", 18.dp) }) }
             LazyColumn(Modifier.fillMaxSize()) {
-                items(app.settings.recent.take(5)) { p -> PlaceRow(p.copy(metres = metresBetween(near.first, near.second, p.lat, p.lon)), "🕘") { onPick(p) } }
-                items(app.bookmarks.visible(marks, topics).sortedWith(compareBy({ !it.home }, { app.settings.age(it.place) }))) { b -> PlaceRow(b.place.copy(metres = metresBetween(near.first, near.second, b.place.lat, b.place.lon)), if (b.home) "🏠" else "⭐") { onPick(b.place) } }
+                items(app.settings.recent.take(5)) { p -> PlaceRow(p.copy(metres = metresBetween(near.first, near.second, p.lat, p.lon)), "clock") { onPick(p) } }
+                items(app.bookmarks.visible(marks, topics).sortedWith(compareBy({ !it.home }, { app.settings.age(it.place) }))) { b -> PlaceRow(b.place.copy(metres = metresBetween(near.first, near.second, b.place.lat, b.place.lon)), if (b.home) "home" else "bookmark") { onPick(b.place) } }
             }
         } else {
             var far by remember(q) { mutableStateOf<List<Place>?>(null) }; var busy by remember(q) { mutableStateOf(false) }; var failed by remember(q) { mutableStateOf(false) }; val scope = rememberCoroutineScope()
             LazyColumn(Modifier.fillMaxSize()) {
                 if (far == null) { if (found.isEmpty() && asked == q) item { Text(stringResource(R.string.nothing_found), Modifier.padding(20.dp)) }; items(found) { p -> PlaceRow(p) { onPick(p) } } }
-                else { if (far!!.isEmpty()) item { Text(stringResource(R.string.nothing_found), Modifier.padding(20.dp)) }; items(far!!) { p -> PlaceRow(p.copy(metres = metresBetween(near.first, near.second, p.lat, p.lon)), "🌍") { onPick(p) } } }
+                else { if (far!!.isEmpty()) item { Text(stringResource(R.string.nothing_found), Modifier.padding(20.dp)) }; items(far!!) { p -> PlaceRow(p.copy(metres = metresBetween(near.first, near.second, p.lat, p.lon)), "world") { onPick(p) } } }
                 if (asked == q && far == null) item { Column(Modifier.padding(16.dp)) {
                     OutlinedButton({ busy = true; failed = false; val text = q; scope.launch { val l = withContext(Dispatchers.IO) { try { Online.find(text) } catch (e: Exception) { android.util.Log.w("viaro", "search: ${e.message}"); null } }; busy = false; if (text == q) { if (l == null) failed = true else far = l } } }, enabled = !busy) { Text(stringResource(R.string.search_online)) }
                     Text(stringResource(if (failed) R.string.no_answer else R.string.search_online_text), style = MaterialTheme.typography.bodySmall) } }
@@ -86,17 +91,33 @@ app.regions.all.value.flatMap { r -> try { Place.answers(Engine.find(r.handle, t
         Row(verticalAlignment = Alignment.Top) { Column(Modifier.weight(1f)) { Text(saved?.place?.name ?: p.name.ifEmpty { Words.kind(c, p.cls) }, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(listOf(p.city, Words.kind(c, p.cls), if (p.metres > 0) showMetres(p.metres) else "").filter { it.isNotEmpty() }.joinToString(" · "), style = MaterialTheme.typography.bodyMedium) }
             IconButton({ s.browse() }) { Icon(Icons.close, stringResource(R.string.close)) } }
-        high?.let { Text("⛰ " + stringResource(R.string.height, java.text.NumberFormat.getIntegerInstance().format(it.toInt())), style = MaterialTheme.typography.bodySmall) }
-        if (p.hours.isNotEmpty()) Text("🕒 " + p.hours, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        high?.let { SignText("peak", stringResource(R.string.height, java.text.NumberFormat.getIntegerInstance().format(it.toInt())), style = MaterialTheme.typography.bodySmall) }
+        if (p.hours.isNotEmpty()) SignText("clock", p.hours, style = MaterialTheme.typography.bodySmall, lines = 2)
+        val ready = Ways(app, p.lat, p.lon) {}
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Button({ s.plan(listOf(saved?.place ?: p)) }, Modifier.weight(1f).height(54.dp)) { Text(stringResource(R.string.drive_there), fontSize = 18.sp) }
-            FilledTonalIconButton({ if (saved == null) app.bookmarks.add(p) else app.bookmarks.remove(p) }, Modifier.size(54.dp)) { Icon(Icons.star, stringResource(R.string.save), tint = if (saved != null) MaterialTheme.colorScheme.primary else LocalContentColor.current) }
+            Button({ s.plan(listOf(saved?.place ?: p)) }, Modifier.weight(1f).height(54.dp), enabled = ready) { Text(stringResource(listOf(R.string.drive_there, R.string.cycle_there, R.string.walk_there)[app.settings.way]), fontSize = 18.sp) }
+            FilledTonalIconButton({ if (saved == null) app.bookmarks.add(p) else app.bookmarks.remove(p) }, Modifier.size(54.dp)) { Icon(if (saved != null) Icons.starFull else Icons.star, stringResource(R.string.save), tint = if (saved != null) MaterialTheme.colorScheme.primary else LocalContentColor.current) }
         }
-        @OptIn(ExperimentalLayoutApi::class) FlowRow { if (saved != null) TextButton({ moving = true }) { Text("📁 " + app.bookmarks.topic(saved)) }; if (saved != null) TextButton({ naming = true }) { Text(stringResource(R.string.rename)) }; if (saved?.home != true) TextButton({ app.bookmarks.setHome(p) }) { Text(stringResource(R.string.set_home)) }
-            TextButton({ onFlag(app.flags.set(p.lat, p.lon, false)) }) { Text("⚑ " + stringResource(R.string.flag)) }; if (p.phone.isNotEmpty()) TextButton({ try { c.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + p.phone.substringBefore(';').trim()))) } catch (_: Exception) {} }) { Text(stringResource(R.string.call)) } }
+        @OptIn(ExperimentalLayoutApi::class) FlowRow { if (saved != null) TextButton({ moving = true }) { SignText("folder", app.bookmarks.topic(saved)) }; if (saved != null) TextButton({ naming = true }) { Text(stringResource(R.string.rename)) }; if (saved?.home != true) TextButton({ app.bookmarks.setHome(p) }) { Text(stringResource(R.string.set_home)) }
+            TextButton({ onFlag(app.flags.set(p.lat, p.lon, false)) }) { SignText("flag", stringResource(R.string.flag)) }; if (p.phone.isNotEmpty()) TextButton({ try { c.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + p.phone.substringBefore(';').trim()))) } catch (_: Exception) {} }) { Text(stringResource(R.string.call)) } }
     } }
     if (moving && saved != null) AskTopic(app, app.bookmarks.topic(saved), { moving = false }) { app.bookmarks.move(setOf(saved.place), it) }
     if (naming && saved != null) AskName(stringResource(R.string.rename), saved.place.name, { naming = false }) { app.bookmarks.rename(p, it) }
+}
+
+/** Car, bicycle or foot. False when the maps lack the paths for that; then it offers to load them. */
+@Composable fun Ways(app: ViaroApp, lat: Double, lon: Double, changed: (Boolean) -> Unit): Boolean {
+    val s = app.settings; val maps by app.regions.all.collectAsStateWithLifecycle(); val here = remember(maps, lat, lon) { maps.any { it.paths && Engine.detailed(it.handle, lat, lon) } }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf("car" to R.string.by_car, "bike" to R.string.by_bike, "walk" to R.string.by_foot).forEachIndexed { i, (icon, name) -> FilterChip(s.way == i, { if (s.way != i) { s.way = i; changed(i == 0 || here) } }, { Sign(icon, 28.dp, Modifier.padding(horizontal = 0.dp), says = app.getString(name)) }) } }
+    if (s.way == 0 || here) return true
+    // Only the map of this place now; the others get their paths with the next update.
+    val map = remember(maps, lat, lon) { app.regions.at(lat, lon) }; var asked by remember(map) { mutableIntStateOf(0) }
+    val coming by produceState(true, map, asked) { while (true) { value = s.paths && withContext(Dispatchers.IO) { ImportQueue(app).all().any { it.second.id == map?.source?.id } }; delay(2000) } }
+    if (map == null) Text(stringResource(R.string.paths_missing), style = MaterialTheme.typography.bodyMedium)
+    else if (coming) Text(stringResource(R.string.paths_loading, map.source.name), style = MaterialTheme.typography.bodyMedium)
+    else { Text(stringResource(R.string.paths_text, map.source.name, android.text.format.Formatter.formatShortFileSize(app, map.size * 4 / 10)), style = MaterialTheme.typography.bodyMedium)
+        FilledTonalButton({ s.paths = true; ImportService.start(app, listOf(map.source)); asked++ }) { Text(stringResource(R.string.paths_load)) } }
+    return false
 }
 
 @Composable fun PreviewPanel(app: ViaroApp, m: Mode.Preview, modifier: Modifier = Modifier) = ElevatedCard(modifier) { Column(Modifier.padding(16.dp), Arrangement.spacedBy(10.dp)) {
@@ -105,7 +126,9 @@ app.regions.all.value.flatMap { r -> try { Place.answers(Engine.find(r.handle, t
         Text(t.targets.last().name + " · " + stringResource(R.string.arrival, DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(System.currentTimeMillis() + (t.seconds * 1000).toLong()))), maxLines = 1, overflow = TextOverflow.Ellipsis) }
         IconButton({ s.browse() }) { Icon(Icons.close, stringResource(R.string.close)) } }
     val troubles by s.troubles.collectAsStateWithLifecycle(); TroubleSummary(s, troubles)
-    if (m.countdown == null) Avoid(app.settings) { s.plan(t.targets) }
+    if (t.way != 0 && (t.up > 5 || t.down > 5)) Climb(t.up, t.down)
+    val end = t.targets.last(); Ways(app, end.lat, end.lon) { if (it) s.plan(t.targets) else s.stopCountdown() }
+    if (m.countdown == null && t.way == 0) Avoid(app.settings) { s.plan(t.targets) }
     Button({ s.start() }, Modifier.fillMaxWidth().height(58.dp)) { Text(stringResource(R.string.start) + (m.countdown?.let { "  ($it)" } ?: ""), fontSize = 20.sp) }
     m.countdown?.let { LinearProgressIndicator({ it / Session.COUNTDOWN.toFloat() }, Modifier.fillMaxWidth()) }
 } }
