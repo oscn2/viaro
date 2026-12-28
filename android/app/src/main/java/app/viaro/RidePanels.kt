@@ -24,6 +24,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -82,18 +83,43 @@ import java.util.Date
     // Delays and platforms anew while one looks at it; the service of volunteers is asked less.
     LaunchedEffect(x.key) { lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { while (true) { delay(if (x.source == "ch") 60_000 else 180_000); s.refresh() } } }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }; LaunchedEffect(Unit) { while (true) { delay(15_000); now = System.currentTimeMillis() } }
-    Trouble(x); val walks = x.legs.withIndex().filter { it.value.walk }; val next = walks.firstOrNull { it.value.end.real > now }?.index
+    if (m.snag != null) Instead(m, x) { s.take(it) } else Trouble(x)
+    // Every ride has a way to its platform, also when changing in the same station; after the last one comes the way to the destination.
+    class Way(val before: Int, val ride: Int, val until: Long, val time: Long)
+    val ways = ArrayList<Way>(); x.legs.forEachIndexed { i, l -> if (!l.walk) { val w = x.legs.getOrNull(i - 1); ways += Way(i, i, l.from.real, if (w == null) 0 else if (w.walk) w.end.real - w.from.real else l.from.real - w.end.real) } else if (i == x.legs.size - 1) ways += Way(i, -1, l.end.real, l.end.real - l.from.real) }
+    val next = if (m.snag?.kind == Snag.Kind.LEFT) null else ways.firstOrNull { it.until > now }
     // The way to the stop starts here, so the paths have to be there.
-    val ready = next == null || x.legs[next].let { val h = if (next == x.legs.size - 1) Halt("", m.place.lat, m.place.lon, 0, 0) else it.end; PathsHere(app, h.lat, h.lon) }
-    Column(Modifier.heightIn(max = high).verticalScroll(rememberScrollState()), Arrangement.spacedBy(10.dp)) { x.legs.forEachIndexed { i, l ->
-        if (l.walk) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) { Sign("walk")
-            val goal = if (i == x.legs.size - 1) m.place else Place(l.end.name, l.end.lat, l.end.lon, cls = "station")
-            Column(Modifier.weight(1f)) { Text(goal.name.ifEmpty { stringResource(R.string.ride_walk) }, maxLines = 1, overflow = TextOverflow.Ellipsis); Text(showTime((l.end.real - l.from.real) / 1000.0), style = MaterialTheme.typography.bodySmall) }
-            if (i == next) Button({ s.walk(goal) }, enabled = ready) { Text(stringResource(R.string.ride_go)) } else if (l.end.real > now) TextButton({ s.walk(goal) }, enabled = ready) { Text(stringResource(R.string.ride_go)) } }
-        else Ride(l)
+    val ready = next == null || (if (next.ride < 0) m.place.lat to m.place.lon else x.legs[next.ride].from.let { it.lat to it.lon }).let { (a, b) -> PathsHere(app, a, b) }
+    Column(Modifier.heightIn(max = if (m.snag != null) high * .4f else high).verticalScroll(rememberScrollState()), Arrangement.spacedBy(10.dp)) { x.legs.forEachIndexed { i, l ->
+        ways.firstOrNull { it.before == i }?.let { w -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) { Sign("walk")
+            val h = if (w.ride < 0) null else l.from
+            Column(Modifier.weight(1f)) { Text(if (h == null) m.place.name.ifEmpty { stringResource(R.string.ride_walk) } else if (h.track.isEmpty()) h.name else h.name + " · " + stringResource(R.string.ride_track, h.track), maxLines = 1, overflow = TextOverflow.Ellipsis); if (w.time > 0) Text(showTime(w.time / 1000.0), style = MaterialTheme.typography.bodySmall) }
+            if (w === next) Button({ s.walk(w.ride) }, enabled = ready) { Text(stringResource(R.string.ride_go)) } } }
+        if (!l.walk) Ride(l)
     } }
     Source(x.source)
 }
+
+/** What went wrong, in one line. */
+@Composable private fun words(k: Snag, x: Connection): String { val l = x.legs[k.leg]; val name = l.line.ifEmpty { l.from.name }
+    return when (k.kind) { Snag.Kind.LEFT -> stringResource(R.string.ride_left, name); Snag.Kind.LATE -> stringResource(R.string.ride_late, name); Snag.Kind.CANCELLED -> name + ": " + stringResource(R.string.ride_cancelled); Snag.Kind.CHANGE -> stringResource(R.string.ride_missed, l.from.name) } }
+/** The next connections when the chosen one no longer works. */
+@Composable private fun Instead(m: Mode.Ride, x: Connection, onTake: (Connection) -> Unit) { val k = m.snag ?: return
+    CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.error) { SignText("warning", words(k, x), lines = 2) }
+    val l = m.next; if (l == null) { LinearProgressIndicator(Modifier.fillMaxWidth()); return }
+    if (l.isEmpty()) { Text(stringResource(R.string.ride_none)); return }
+    Text(stringResource(R.string.ride_next), style = MaterialTheme.typography.titleSmall)
+    Column(Modifier.clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = .5f)).heightIn(max = 190.dp).verticalScroll(rememberScrollState()).padding(horizontal = 10.dp)) { l.forEach { Short(it) { onTake(it) } } } }
+
+/** While walking to a stop: what one walks to, how much time is left, and what goes instead when it gets too late. */
+@Composable fun RideStrip(s: Session) { val m by s.onRide.collectAsStateWithLifecycle(); val r = m ?: return; val x = r.chosen ?: return; val l = x.legs.getOrNull(r.to) ?: return
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }; LaunchedEffect(Unit) { while (true) { delay(5000); now = System.currentTimeMillis() } }
+    ElevatedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(horizontal = 14.dp, vertical = 9.dp), Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { Badge(l); Expected(l.from); if (l.from.track.isNotEmpty()) Text(stringResource(R.string.ride_track, l.from.track), fontWeight = FontWeight.Bold, maxLines = 1)
+            Spacer(Modifier.weight(1f)); if (l.from.real > now) Text(stringResource(R.string.ride_in, showTime((l.from.real - now) / 1000.0)), maxLines = 1) }
+        r.snag?.let { k -> CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.error) { SignText("warning", words(k, x), lines = 2) }
+            r.next?.firstOrNull()?.let { n -> val f = n.rides.first { it.from.real > now - 60_000 || it === n.rides.last() }; Button({ s.take(n) }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.ride_take, f.line, clock(f.from.real)), maxLines = 1, overflow = TextOverflow.Ellipsis) } } }
+    } } }
 
 @Composable private fun Ride(l: Leg) { var open by remember(l.from.planned, l.line) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .5f)).clickable { open = !open }.padding(10.dp), Arrangement.spacedBy(5.dp)) {

@@ -23,6 +23,8 @@ object Drawings {
         "pause" to "M8.5,6V18M15.5,6V18",
         "check" to "M4.5,12.5L9.5,17.5L19.5,6.5",
         "up" to "M12,19.5V5M6,11L12,5L18,11", "down" to "M12,4.5V19M6,13L12,19L18,13",
+        "pencil" to "M4.5,19.5L5.5,15L16,4.5L19.5,8L9,18.5zM13.5,7L17,10.5",
+        "person" to "M8.3,7.5a3.7,3.7 0 1,0 7.4,0a3.7,3.7 0 1,0 -7.4,0M4.5,20.5C4.5,16.5 7.5,14.5 12,14.5S19.5,16.5 19.5,20.5",
         // ways to go
         "car" to "M5,16.5H3V12.5L5.5,11L8,6.5H14.5L18,11L21,12.2V16.5H19M9,16.5H15M5.5,11H18M11.3,6.5V11M5,16.5a2,2 0 1,0 4,0a2,2 0 1,0 -4,0M15,16.5a2,2 0 1,0 4,0a2,2 0 1,0 -4,0",
         "bike" to "M2,15.5a3.7,3.7 0 1,0 7.4,0a3.7,3.7 0 1,0 -7.4,0M14.6,15.5a3.7,3.7 0 1,0 7.4,0a3.7,3.7 0 1,0 -7.4,0M5.7,15.5L9.2,9H15.8L12,15.5H5.7M12,15.5L9.2,9L8.5,7M7,7H10M18.3,15.5L15.3,6.5H17.8",
@@ -96,12 +98,14 @@ object Drawings {
         "view" to "M2.5,12C5,7.5 8.5,5.5 12,5.5S19,7.5 21.5,12C19,16.5 15.5,18.5 12,18.5S5,16.5 2.5,12zM9.2,12a2.8,2.8 0 1,0 5.6,0a2.8,2.8 0 1,0 -5.6,0",
         "worship" to "M12,2.5V7.5M10,4.5H14M7.5,20.5V12L12,7.5L16.5,12V20.5M3,20.5V16L7.5,13.5M21,20.5V16L16.5,13.5M3,20.5H21M12,20.5V16.5",
         "zoo" to "M12,12C9.5,12 6.5,15.5 7,18C7.5,20.5 10,19.2 12,19.2S16.5,20.5 17,18C17.5,15.5 14.5,12 12,12z|M4,10.5a1.8,2.2 0 1,0 3.6,0a1.8,2.2 0 1,0 -3.6,0zM8,6.2a1.7,2.3 0 1,0 3.4,0a1.7,2.3 0 1,0 -3.4,0zM12.6,6.2a1.7,2.3 0 1,0 3.4,0a1.7,2.3 0 1,0 -3.4,0zM16.4,10.5a1.8,2.2 0 1,0 3.6,0a1.8,2.2 0 1,0 -3.6,0z",
+        "scissors" to "M3.5,6.5a2.5,2.5 0 1,0 5,0a2.5,2.5 0 1,0 -5,0M3.5,17.5a2.5,2.5 0 1,0 5,0a2.5,2.5 0 1,0 -5,0M8.1,8L20.5,17M8.1,16L20.5,7",
+        "tap" to "M3.5,7.5V13.5M3.5,10.5H13A4,4 0 0,1 17,14.5H12.5M9.5,10.5V5.5M6.5,5.5H12.5M14.8,17.5C13.6,19.2 13.3,19.8 13.3,20.2a1.5,1.4 0 0,0 3,0C16.3,19.8 16,19.2 14.8,17.5z",
         "town" to "M3,20.5V10H9V20.5M9,20.5V4H15.5V20.5M15.5,12H21V20.5M2,20.5H22M12.2,8H12.4M12.2,12H12.4M12.2,16H12.4M6,14H6.2",
         "village" to "M2.5,13L7.5,8.5L12.5,13M4,12V20H11V12M12,10.5L16.5,6L21.5,10.5M14,20H20V9.5M2.5,20H21.5"
     )
     /** Which drawing stands for a kind of place. */
     private val kinds = mapOf("atm" to "money", "bank" to "money", "camping" to "tent", "car_repair" to "wrench", "car_wash" to "wash", "fast_food" to "burger", "fire_station" to "fire", "health" to "doctor", "hotel" to "bed", "library" to "book", "museum" to "columns", "nature" to "leaf", "nightlife" to "music", "park" to "tree",
-        "pharmacy" to "pill", "place" to "building", "playground" to "swing", "police" to "shield", "rest_area" to "bench", "restaurant" to "food", "services" to "fuel", "shop" to "bag", "sport" to "ball", "station" to "train", "supermarket" to "cart", "swimming" to "swim", "theatre" to "mask", "townhall" to "columns", "viewpoint" to "view",
+        "pharmacy" to "pill", "place" to "building", "playground" to "swing", "police" to "shield", "rest_area" to "bench", "restaurant" to "food", "services" to "fuel", "shop" to "bag", "sport" to "ball", "station" to "train", "supermarket" to "cart", "swimming" to "swim", "theatre" to "mask", "townhall" to "columns", "viewpoint" to "view", "hairdresser" to "scissors", "drinking_water" to "tap",
         "city" to "town", "suburb" to "village", "hamlet" to "village", "lake" to "waves", "bookmark" to "star_full", "street" to "road",
         "jam" to "car", "slow" to "car", "accident" to "crash", "closure" to "closed", "wrong_way" to "closed", "roadworks" to "cone", "lane_closed" to "cone")
     fun of(name: String) = all[name] ?: all[kinds[name]]

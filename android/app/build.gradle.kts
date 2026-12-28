@@ -16,11 +16,13 @@ android {
         applicationId = "app.viaro"  // never change: updates and Obtainium entries depend on it
         minSdk = 26
         targetSdk = 36
-        versionCode = 26122803  // yyMMddNN, always higher than the last release
-        versionName = "2026.12.28-3"  // equals the release tag without "v"
+        versionCode = 26122804  // yyMMddNN, always higher than the last release
+        versionName = "2026.12.28-4"  // equals the release tag without "v"
         ndk { abiFilters += if (project.hasProperty("phone")) listOf("arm64-v8a") else listOf("arm64-v8a", "x86_64") }  // -Pphone: half the size
         externalNativeBuild { cmake { arguments += listOf("-DANDROID_STL=c++_static"); targets += "viaro_jni" } }
     }
+    // Viaro's registration at openstreetmap.org. Not a secret: the app proves itself with PKCE. Empty: corrections are not shown.
+    val osm = mapOf("release" to "", "debug" to "")
     lint { disable += "MissingTranslation" }  // Spanish only has what the voice says; German is compared by tools/strings_check.py
     externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1" } }
     signingConfigs {
@@ -30,8 +32,8 @@ android {
         }
     }
     buildTypes {
-        debug { signingConfig = signingConfigs.findByName("viaro") ?: signingConfigs.getByName("debug"); externalNativeBuild { cmake { arguments += "-DCMAKE_BUILD_TYPE=RelWithDebInfo" } } }
-        release { isMinifyEnabled = true; isShrinkResources = true; proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "keep.pro"); signingConfig = signingConfigs.findByName("viaro") ?: signingConfigs.getByName("debug") }
+        debug { buildConfigField("String", "OSM_CLIENT", "\"${osm["debug"]}\""); signingConfig = signingConfigs.findByName("viaro") ?: signingConfigs.getByName("debug"); externalNativeBuild { cmake { arguments += "-DCMAKE_BUILD_TYPE=RelWithDebInfo" } } }
+        release { buildConfigField("String", "OSM_CLIENT", "\"${osm["release"]}\""); isMinifyEnabled = true; isShrinkResources = true; proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "keep.pro"); signingConfig = signingConfigs.findByName("viaro") ?: signingConfigs.getByName("debug") }
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     buildFeatures { compose = true; buildConfig = true }

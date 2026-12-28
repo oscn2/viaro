@@ -83,6 +83,10 @@ JNIEXPORT jboolean JNICALL Java_app_viaro_Engine_detailed(JNIEnv*, jobject, jlon
 JNIEXPORT jboolean JNICALL Java_app_viaro_Engine_hasPaths(JNIEnv*, jobject, jlong h) { auto p = get(h); return p && !p->paths.empty(); }
 JNIEXPORT jboolean JNICALL Java_app_viaro_Engine_hasHeights(JNIEnv*, jobject, jint x, jint y) { return heights().has(uint32_t(x), uint32_t(y)); }
 JNIEXPORT void JNICALL Java_app_viaro_Engine_heights(JNIEnv* e, jobject, jint x, jint y, jshortArray v) { guarded<int>(e, 0, [&] { if (!v) { heights().clear(); return 0; } std::vector<int16_t> h(size_t(e->GetArrayLength(v))); e->GetShortArrayRegion(v, 0, jsize(h.size()), h.data()); heights().put(uint32_t(x), uint32_t(y), std::move(h)); return 0; }); }
+JNIEXPORT jboolean JNICALL Java_app_viaro_Engine_hasPlatforms(JNIEnv*, jobject, jlong h) { auto p = get(h); return p && p->hasPlatforms(); }
+JNIEXPORT jdoubleArray JNICALL Java_app_viaro_Engine_platform(JNIEnv* e, jobject, jlong h, jdouble la, jdouble lo, jbyteArray number, jint uic, jboolean rail) {
+  return guarded<jdoubleArray>(e, nullptr, [&]() -> jdoubleArray { auto p = get(h); double v[2]; if (!p || !p->platform(la, lo, bytes(e, number), uint32_t(uic), rail, v[0], v[1])) return nullptr; auto a = e->NewDoubleArray(2); if (a) e->SetDoubleArrayRegion(a, 0, 2, v); return a; });
+}
 JNIEXPORT jboolean JNICALL Java_app_viaro_Engine_hasCameras(JNIEnv*, jobject, jlong h) { auto p = get(h); return p && p->hasCameras(); }
 JNIEXPORT jboolean JNICALL Java_app_viaro_Engine_hasRoads(JNIEnv*, jobject, jlong h) { auto p = get(h); return p && !p->roads.empty() && !p->search.empty(); }
 JNIEXPORT jbyteArray JNICALL Java_app_viaro_Engine_find(JNIEnv* e, jobject, jlong h, jbyteArray q, jdouble la, jdouble lo, jint n) { return guarded<jbyteArray>(e, nullptr, [&]() -> jbyteArray { auto p = get(h); return p ? bytes(e, p->find(bytes(e, q), la, lo, size_t(n))) : nullptr; }); }

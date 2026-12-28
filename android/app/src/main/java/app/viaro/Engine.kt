@@ -20,6 +20,9 @@ object Engine {
     /** False for regions made before the app knew speed cameras. */
     external fun hasCameras(handle: Long): Boolean
     /** Made with the network for bicycle and foot. */
+    external fun hasPlatforms(handle: Long): Boolean
+    /** lat, lon of a platform by the number on its sign near a stop; [uic]: number of the station or 0. Null when it is not known. */
+    @Throws(IOException::class) external fun platform(handle: Long, lat: Double, lon: Double, number: ByteArray, uic: Int, rail: Boolean): DoubleArray?
     external fun hasPaths(handle: Long): Boolean
     /** Heights for bicycle and foot: 256 x 256 metres of a map tile of zoom level 11. Null: forget all. */
     external fun heights(x: Int, y: Int, metres: ShortArray?)

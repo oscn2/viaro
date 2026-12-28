@@ -46,8 +46,8 @@ private val kinds = listOf("limit" to R.string.flag_limit, "lanes" to R.string.f
         Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) { IconButton(onClose) { Icon(Icons.back, stringResource(R.string.close)) }; Text(stringResource(R.string.flags), style = MaterialTheme.typography.titleLarge) }
         Text(stringResource(R.string.flags_text), Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall)
         LazyColumn(Modifier.fillMaxSize()) { items(l, { it.id }) { f -> Column(Modifier.fillMaxWidth().clickable { onPick(f) }.padding(horizontal = 16.dp, vertical = 11.dp)) {
-            SignText(if (f.note > 0) "check" else "flag", title(f) + if (f.text.isEmpty()) "" else ": " + f.text, style = MaterialTheme.typography.titleMedium)
-            Text(listOf(DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(f.id)), f.seen?.road.orEmpty(), if (f.note > 0) stringResource(R.string.flag_sent) else "").filter { it.isNotEmpty() }.joinToString(" · "), style = MaterialTheme.typography.bodyMedium) } } }
+            SignText(if (f.done) "check" else "flag", title(f) + if (f.text.isEmpty()) "" else ": " + f.text, style = MaterialTheme.typography.titleMedium)
+            Text(listOf(DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(f.id)), f.seen?.road.orEmpty(), if (f.done) stringResource(R.string.flag_sent) else "").filter { it.isNotEmpty() }.joinToString(" · "), style = MaterialTheme.typography.bodyMedium) } } }
     } }
 }
 
@@ -89,7 +89,9 @@ private val kinds = listOf("limit" to R.string.flag_limit, "lanes" to R.string.f
         if (said.isNotEmpty()) Text(said, color = MaterialTheme.colorScheme.error)
         if (refused) OutlinedButton({ try { c.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("${Flags.SHOW}/note/new#map=18/${f.lat}/${f.lon}"))) } catch (_: Exception) {} }) { Text("openstreetmap.org") }
         if (f.note > 0) OutlinedButton({ try { c.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("${Flags.SHOW}/note/${f.note}"))) } catch (_: Exception) {} }) { SignText("check", stringResource(R.string.flag_show)) }
-        else Button({ onTouch(); ask = true }, Modifier.fillMaxWidth(), enabled = !busy && (text.isNotBlank() || f.kind.isNotEmpty() && f.kind != "other")) { Text(stringResource(R.string.flag_send)) }
+        if (f.edit > 0) OutlinedButton({ try { c.startActivity(Intent(Intent.ACTION_VIEW, app.edits.page(f.edit))) } catch (_: Exception) {} }) { SignText("check", stringResource(R.string.edit_show)) }
+        if (!f.done) Button({ onTouch(); ask = true }, Modifier.fillMaxWidth(), enabled = !busy && (text.isNotBlank() || f.kind.isNotEmpty() && f.kind != "other")) { Text(stringResource(R.string.flag_send)) }
+        if (!f.done && app.edits.possible && f.kind !in listOf("lanes", "sign", "turn", "road")) OutlinedButton({ app.edits.task.value = Task(if (f.kind == "place") "new" else "limit", f.lat, f.lon, f.seen?.bearing ?: -1.0, flag = f.id) }, Modifier.fillMaxWidth()) { SignText("pencil", stringResource(R.string.edit_self)) }
         Row { TextButton({ onTouch(); naming = true }) { Text(stringResource(R.string.flag_place_save)) }; TextButton({ if (sure) { onClose(); app.flags.delete(f.id) } else sure = true }) { Text(stringResource(if (sure) R.string.delete_sure else R.string.delete)) } }
     } }
     if (naming) AskName(stringResource(R.string.flag_place_save), text, { naming = false }) { app.bookmarks.add(Place(it, f.lat, f.lon, cls = "bookmark")); said = "" }

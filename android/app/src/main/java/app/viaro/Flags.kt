@@ -25,7 +25,9 @@ class Seen(val time: Long, val lat: Double, val lon: Double, val bearing: Double
     companion object { fun of(a: JSONArray) = Seen(a.getLong(0), a.getDouble(1), a.getDouble(2), a.getDouble(3), a.getInt(4), a.getInt(5), a.getString(6), a.getString(7), a.getInt(8), a.getInt(9), a.getInt(10), a.getJSONArray(11).let { l -> IntArray(l.length()) { l.getInt(it) } }) }
 }
 /** A place on the road to look at later. [at]: the moment of [way] it was set at, -1 without a way; the place can be moved. [note]: number of the OpenStreetMap note once sent. */
-data class Flag(val id: Long, val lat: Double, val lon: Double, val at: Int, val way: List<Seen>, val kind: String = "", val text: String = "", val note: Long = 0) {
+data class Flag(val id: Long, val lat: Double, val lon: Double, val at: Int, val way: List<Seen>, val kind: String = "", val text: String = "", val note: Long = 0, val edit: Long = 0) {
+    /** Sent as a note, or corrected by the user ([edit]: number of the changeset). */
+    val done get() = note > 0 || edit > 0
     val seen get() = way.getOrNull(at)
 }
 
@@ -39,8 +41,8 @@ class Flags(private val c: Context, private val settings: Settings) {
 
     init { scope.launch { val l = dir.listFiles { f -> f.name.endsWith(".json") }.orEmpty().mapNotNull { f -> try { read(JSONObject(f.readText())) } catch (e: Exception) { Log.w("viaro", "flag ${f.name}: ${e.message}"); null } }
         main.launch { _all.value = (_all.value + l).distinctBy { it.id }.sortedByDescending { it.id }; loaded = true } } }
-    private fun read(o: JSONObject): Flag { val w = o.getJSONArray("way"); return Flag(o.getLong("id"), o.getDouble("lat"), o.getDouble("lon"), o.getInt("at"), List(w.length()) { Seen.of(w.getJSONArray(it)) }, o.getString("kind"), o.getString("text"), o.getLong("note")) }
-    private fun store(f: Flag) = scope.launch { try { dir.mkdirs(); val o = JSONObject().put("id", f.id).put("lat", f.lat).put("lon", f.lon).put("at", f.at).put("way", JSONArray(f.way.map { it.json() })).put("kind", f.kind).put("text", f.text).put("note", f.note)
+    private fun read(o: JSONObject): Flag { val w = o.getJSONArray("way"); return Flag(o.getLong("id"), o.getDouble("lat"), o.getDouble("lon"), o.getInt("at"), List(w.length()) { Seen.of(w.getJSONArray(it)) }, o.getString("kind"), o.getString("text"), o.getLong("note"), o.optLong("edit")) }
+    private fun store(f: Flag) = scope.launch { try { dir.mkdirs(); val o = JSONObject().put("id", f.id).put("lat", f.lat).put("lon", f.lon).put("at", f.at).put("way", JSONArray(f.way.map { it.json() })).put("kind", f.kind).put("text", f.text).put("note", f.note).put("edit", f.edit)
         val t = File(dir, "${f.id}.new"); t.writeText(o.toString()); t.renameTo(File(dir, "${f.id}.json")) } catch (e: IOException) { Log.w("viaro", "flag: ${e.message}") } }
 
     /** Every moment of driving. At least 20 s and 400 m (or what the settings say) before and after a flag are kept with it. */

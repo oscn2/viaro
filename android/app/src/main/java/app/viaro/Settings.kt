@@ -51,6 +51,8 @@ class Settings(private val c: Context) {
     var trafficKey by text("trafficKey", "")
     val trafficEvery get() = if (BuildConfig.DEBUG) p.getString("trafficEvery", null)?.toLong() ?: 150_000L else 150_000L
     val transitUrl get() = if (BuildConfig.DEBUG) p.getString("transitUrl", null) else null
+    /** Another server for corrections, only for tests. */
+    val osmUrl get() = if (BuildConfig.DEBUG) p.getString("osmUrl", null) else null
     val trafficUrl get() = if (BuildConfig.DEBUG) p.getString("trafficUrl", null) ?: Traffic.URL else Traffic.URL
     var noMotorway by flag("noMotorway", false)
     var noToll by flag("noToll", false)

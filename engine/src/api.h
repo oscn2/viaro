@@ -1,6 +1,7 @@
 // What an app needs, in one place: an open region and a trip through it. Answers are JSON or plain numbers.
 #pragma once
 #include "cameras.h"
+#include "platforms.h"
 #include "guide.h"
 #include "net.h"
 #include "search.h"
@@ -19,6 +20,8 @@ public:
   std::string nearest(std::string_view classes, double lat, double lon, size_t limit) const;  // "fuel,charging"
   std::string describe(double lat, double lon, double maxMetres) const;                      // "" when nothing is there
   std::string roadAt(double lat, double lon, double heading) const;                          // name and limit of the road driven on
+  bool hasPlatforms() const { return !pack.section("plat").empty(); }
+  bool platform(double lat, double lon, std::string_view number, uint32_t uic, bool rail, double& la, double& lo) const { Pt q; if (!findPlatform(pack.section("plat"), project(lat, lon), number, uic, rail, q)) return false; unproject(q, la, lo); return true; }
   bool hasCameras() const { return !pack.section("cams").empty(); }                          // false: made by an older version
   std::mutex mutable routing; std::unique_ptr<Router> mutable router;                        // made when first needed
   Router& ready() const;

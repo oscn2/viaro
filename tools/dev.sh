@@ -23,3 +23,8 @@ view() { # view lat lon zoom tilt bearing : restart at this camera
   printf '<?xml version="1.0" encoding="utf-8" standalone="yes" ?>\n<map><float name="lat" value="%s"/><float name="lon" value="%s"/><float name="zoom" value="%s"/><float name="tilt" value="%s"/><float name="bearing" value="%s"/></map>' "$1" "$2" "$3" "$4" "$5" > engine/build/camera.xml
   $A push engine/build/camera.xml /data/data/$PKG/shared_prefs/camera.xml >/dev/null; $A shell "chown $u:$u /data/data/$PKG/shared_prefs/camera.xml; chmod 660 /data/data/$PKG/shared_prefs/camera.xml"; start >/dev/null
 }
+type() { $A shell input text "$(echo "$1" | sed 's/ /%s/g')"; }
+texts() { $A shell uiautomator dump /data/local/tmp/u.xml >/dev/null; $A shell cat /data/local/tmp/u.xml | grep -oE 'text="[^"]+"' | cut -c7- | tr '\n' ' '; echo; }
+side() { (cd "$SHOTS"; python3 -c "
+import sys; from PIL import Image
+i=[Image.open(f'{n}.png').convert('RGB') for n in sys.argv[1:]]; w,h=i[0].size; o=Image.new('RGB',(w*len(i),h)); [o.paste(x,(w*k,0)) for k,x in enumerate(i)]; o.resize((w*len(i)//2,h//2)).save('all.png')" "$@"); }  # pictures beside each other: all.png

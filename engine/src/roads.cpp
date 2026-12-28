@@ -114,7 +114,7 @@ bool classify(pbf::Tags const& t, WayTags& o) {
 bool classifyPath(pbf::Tags const& t, WayTags& o) {
   RoadAttr& a = o.a; a.cls = kNoRoad; SV const h = t.get("highway"); auto no = [](SV v) { return in(v, {"no", "private", "use_sidepath", "military", "customers", "delivery"}); }; auto ok = [](SV v) { return in(v, {"yes", "designated", "permissive", "official", "destination"}); };
   for (auto const& r : kClasses) if (r.value == h) a.cls = r.cls;
-  bool const path = in(h, {"path", "footway", "cycleway", "pedestrian", "steps", "bridleway", "platform", "corridor"}); if (path) a.cls = PathWay;
+  bool const path = in(h, {"path", "footway", "cycleway", "pedestrian", "steps", "bridleway", "platform", "corridor"}) || (h.empty() && (t.get("railway") == "platform" || t.get("public_transport") == "platform")); if (path) a.cls = PathWay;
   if (a.cls == kNoRoad) { if (t.get("route") != "ferry") return false; a.cls = Ferry; SV d = t.get("duration"); size_t c = d.find(':'); a.minutes = uint32_t(c == SV::npos ? count(d) : std::atoi(std::string(d.substr(0, c)).c_str()) * 60 + std::atoi(std::string(d.substr(c + 1, 2)).c_str())); }
   if (t.get("area") == "yes" && !path) return false;
   SV const all = t.get("access"), f = t.get("foot"); SV b = t.get("bicycle"); if (b.empty() && !t.get("vehicle").empty()) b = t.get("vehicle") == "no" || t.get("vehicle") == "private" ? SV("dismount") : SV();

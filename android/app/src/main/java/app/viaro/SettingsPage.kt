@@ -24,9 +24,10 @@ import kotlinx.coroutines.withContext
 @Composable fun SettingsScreen(app: ViaroApp, status: ImportStatus?, onClose: () -> Unit, onPage: (String) -> Unit) {
     val s = app.settings; val c = LocalContext.current; val maps by app.regions.all.collectAsStateWithLifecycle(); var sub by rememberSaveable { mutableStateOf("") }; val scope = rememberCoroutineScope()
     val marks by app.bookmarks.all.collectAsStateWithLifecycle(); val trips by app.trips.all.collectAsStateWithLifecycle(); val flags by app.flags.all.collectAsStateWithLifecycle()
+    val user by app.edits.user.collectAsStateWithLifecycle()
     BackHandler { if (sub.isEmpty()) onClose() else sub = "" }
     val on = stringResource(R.string.on); val off = stringResource(R.string.off); fun say(v: Boolean) = if (v) on else off
-    val topics = listOf("map" to R.string.map_look, "route" to R.string.set_route, "voice" to R.string.set_voice, "traffic" to R.string.traffic, "flags" to R.string.set_flags)
+    val topics = listOf("map" to R.string.map_look, "route" to R.string.set_route, "voice" to R.string.set_voice, "traffic" to R.string.traffic, "flags" to R.string.set_flags, "osm" to R.string.osm_account)
     Surface(Modifier.fillMaxSize()) { Column(Modifier.safeDrawingPadding()) {
         Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) { IconButton({ if (sub.isEmpty()) onClose() else sub = "" }) { Icon(Icons.back, stringResource(R.string.close)) }; Text(stringResource(topics.firstOrNull { it.first == sub }?.second ?: R.string.settings), style = MaterialTheme.typography.titleLarge) }
         @Composable fun row(icon: String, title: String, now: String, onClick: () -> Unit) = Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) { Sign(icon); Spacer(Modifier.width(18.dp))
@@ -38,7 +39,7 @@ import kotlinx.coroutines.withContext
                 if (status?.running == true) Box(Modifier.padding(horizontal = 16.dp)) { ImportProgress(status, emptyList()) {} }
                 row("bookmark", stringResource(R.string.my_places), "${marks.size}") { onPage("places") }
                 row("route", stringResource(R.string.trips), if (s.logTrips || trips.isNotEmpty()) "${trips.size}" else off) { onPage("trips") }
-                row("flag", stringResource(R.string.flags), "${flags.count { it.note == 0L }}") { onPage("flags") }
+                row("flag", stringResource(R.string.flags), "${flags.count { !it.done }}") { onPage("flags") }
                 HorizontalDivider(Modifier.padding(vertical = 6.dp))
                 row("map", stringResource(R.string.set_maps), maps.joinToString { it.source.name }) { onPage("maps") }
                 row("peak", stringResource(R.string.map_look), stringResource(R.string.relief) + ": " + say(s.relief)) { sub = "map" }
@@ -47,6 +48,7 @@ import kotlinx.coroutines.withContext
                 row("volume", stringResource(R.string.set_voice), if (s.voiceOn) s.voices.firstOrNull { it.first == s.voice }?.second.orEmpty() else off) { sub = "voice" }
                 row("cone", stringResource(R.string.traffic), say(s.traffic)) { sub = "traffic" }
                 row("pin", stringResource(R.string.set_flags), stringResource(WAYS[s.flagWay.coerceIn(0, 2)])) { sub = "flags" }
+                if (app.edits.possible) row("person", stringResource(R.string.osm_account), user.ifEmpty { off }) { sub = "osm" }
                 HorizontalDivider(Modifier.padding(vertical = 6.dp))
                 Text("Viaro ${BuildConfig.VERSION_NAME}\n© OpenStreetMap contributors (ODbL)\n© Mapterhorn (mapterhorn.com/attribution)", Modifier.padding(16.dp, 6.dp), style = MaterialTheme.typography.bodySmall)
             } else Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), Arrangement.spacedBy(10.dp)) { when (sub) {
@@ -60,6 +62,7 @@ import kotlinx.coroutines.withContext
                     switch(R.string.speak_names, s.speakNames) { s.speakNames = it }; HorizontalDivider(); switch(R.string.speed_tone, s.speedTone) { s.speedTone = it }
                     switch(R.string.speed_cams, s.speedCams) { s.speedCams = it }; small(stringResource(R.string.speed_cams_text)); if (s.speedCams && maps.any { !it.cameras }) Text(stringResource(R.string.speed_cams_renew), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
                 "traffic" -> TrafficSettings(app)
+                "osm" -> { small(stringResource(R.string.osm_text)); if (user.isEmpty()) SignIn(app) else { Text(stringResource(R.string.osm_as, user)); OutlinedButton({ app.edits.signOut() }) { Text(stringResource(R.string.osm_out)) } } }
                 "flags" -> { Text(stringResource(R.string.flag_way), style = MaterialTheme.typography.titleMedium); small(stringResource(R.string.flag_way_text))
                     WAYS.forEachIndexed { i, r -> Row(Modifier.fillMaxWidth().clickable { s.flagWay = i }, verticalAlignment = Alignment.CenterVertically) { RadioButton(s.flagWay == i, { s.flagWay = i }); Text(stringResource(r)) } } }
             } } } }

@@ -1,5 +1,6 @@
 #include "importer.h"
 #include "cameras.h"
+#include "platforms.h"
 #include "coast.h"
 #include "geom.h"
 #include "pack.h"
@@ -155,7 +156,7 @@ private:
 };
 
 struct NodeVisitor : pbf::Visitor {
-  NodeStore::ChunkWriter chunk; TileSink sink; std::vector<Feature> fs; uint64_t count = 0; std::vector<Camera> cams;
+  NodeStore::ChunkWriter chunk; TileSink sink; std::vector<Feature> fs; uint64_t count = 0; std::vector<Camera> cams; std::vector<Platform> plats;
   RoadBuilder& roads; RoadBuilder* paths = nullptr; SearchBuilder& search; unsigned worker;
   NodeVisitor(Buckets& b, RoadBuilder& r, SearchBuilder& s, unsigned w) : sink(b), roads(r), search(s), worker(w) {}
   void node(pbf::Node const& n) override {
@@ -163,6 +164,7 @@ struct NodeVisitor : pbf::Visitor {
     Pt p = project(n.lat, n.lon); chunk.add(n.id, p); ++count;
     if (n.tags.items.empty()) return;
     if (n.tags.get("highway") == "speed_camera") cams.push_back({p.x, p.y, cameraLimit(n.tags.get("maxspeed"))});
+    addPlatforms(n.tags, p, plats);
     if (!interesting(n.tags)) return;
     search.point(n.tags, p, true, worker);
     fs.clear(); nodeFeatures(n.tags, fs); for (auto const& f : fs) sink.point(f, uint64_t(n.id), p);
@@ -182,7 +184,7 @@ struct RelationVisitor : pbf::Visitor {
     }
     if (type != "multipolygon") return;
     AreaRelation a{r.id, {}, {}, {}, {}}; areaFeatures(r.tags, a.fill); areaLabelFeatures(r.tags, a.label);
-    if (a.fill.empty() && a.label.empty()) return;
+    if (a.fill.empty() && a.label.empty() && !isPlatform(r.tags)) return;
     for (auto const& t : r.tags.items) a.tags.push_back({std::string(t.key), std::string(t.value)});
     for (auto const& m : r.members) if (m.type == 1) a.ways.push_back({m.id, m.role == "inner"});
     areas.push_back(std::move(a));
@@ -204,20 +206,22 @@ struct Saved { int64_t id; uint64_t offset; uint32_t count; };
 
 struct WayVisitor : pbf::Visitor {
   TileSink sink; NodeStore::Cursor nodes; std::vector<int64_t> const& wanted; std::unordered_map<int64_t, int> const& borders;
-  AppendFile& saveFile; std::vector<Saved> saved; std::vector<Feature> fs; Line line; uint64_t count = 0; std::vector<Line> coast;
+  AppendFile& saveFile; std::vector<Saved> saved; std::vector<Feature> fs; Line line; uint64_t count = 0; std::vector<Line> coast; std::vector<Platform> plats; std::vector<Pt> stairs; std::vector<std::pair<std::vector<Platform>, Line>> areas;
   RoadBuilder& roads; RoadBuilder* paths = nullptr; SearchBuilder& search; unsigned worker;
   WayVisitor(Buckets& b, NodeStore const& n, std::vector<int64_t> const& w, std::unordered_map<int64_t, int> const& bo, AppendFile& s, RoadBuilder& r, SearchBuilder& se, unsigned wi)
     : sink(b), nodes(n), wanted(w), borders(bo), saveFile(s), roads(r), search(se), worker(wi) {}
   void way(pbf::Way const& w) override {
     ++count; roads.way(w, worker); if (paths) paths->way(w, worker);
-    bool const member = std::binary_search(wanted.begin(), wanted.end(), w.id), use = interesting(w.tags); auto border = borders.find(w.id);
-    if (!member && !use && border == borders.end()) return;
+    bool const member = std::binary_search(wanted.begin(), wanted.end(), w.id), use = interesting(w.tags), platform = isPlatform(w.tags), up = isStairs(w.tags); auto border = borders.find(w.id);
+    if (!member && !use && !platform && !up && border == borders.end()) return;
     line.clear();
     for (int64_t r : w.refs) { Pt p; if (nodes.find(r, p) && (line.empty() || !(line.back() == p))) line.push_back(p); }
     if (line.size() < 2) return;
     uint64_t const id = uint64_t(w.id);
     if (member) saved.push_back({w.id, saveFile.append({reinterpret_cast<char const*>(line.data()), line.size() * sizeof(Pt)}), uint32_t(line.size())});
     if (border != borders.end()) sink.line(boundaryFeature(border->second), id, line);
+    if (up) { stairs.push_back(line.front()); stairs.push_back(line.back()); }
+    if (platform) { if (w.refs.front() == w.refs.back() && line.size() >= 4) { std::vector<Platform> x; addPlatforms(w.tags, labelPoint(line), x); if (!x.empty()) areas.push_back({std::move(x), line}); } else addPlatforms(w.tags, line[line.size() / 2], plats); }
     if (!use) return;
     if (w.tags.get("natural") == "coastline") coast.push_back(line);
     bool const closed = w.refs.front() == w.refs.back() && line.size() >= 4;
@@ -324,11 +328,11 @@ ImportStats importRegion(ImportOptions const& o) {
 
   RoadBuilder roads(o.tempDir, th); std::unique_ptr<RoadBuilder> paths; if (o.paths) paths = std::make_unique<RoadBuilder>(o.tempDir, th, true); auto searchPtr = std::make_unique<SearchBuilder>(o.tempDir, th); auto& search = *searchPtr;
   auto [n0, n1] = in.range(pbf::Kind::Nodes);
-  std::vector<NodeStore::Chunk> chunks(n1 - n0); std::vector<Camera> cams; std::atomic<size_t> done{0};
+  std::vector<NodeStore::Chunk> chunks(n1 - n0); std::vector<Camera> cams; std::vector<Platform> plats; std::atomic<size_t> done{0};
   {
     AppendFile nf(nodePath); std::vector<std::unique_ptr<NodeVisitor>> v; for (unsigned i = 0; i < th; ++i) { v.push_back(std::make_unique<NodeVisitor>(buckets, roads, search, i)); v.back()->paths = paths.get(); }
     parallelFor(n1 - n0, th, [&, n0 = n0, n1 = n1](size_t i, unsigned w) { in.decode(n0 + i, *v[w]); chunks[i] = v[w]->chunk.finish(nf); report(30.0 * double(++done) / double(n1 - n0), "nodes"); });
-    for (auto& x : v) { x->sink.flushAll(); st.nodes += x->count; st.records += x->sink.records; cams.insert(cams.end(), x->cams.begin(), x->cams.end()); }
+    for (auto& x : v) { x->sink.flushAll(); st.nodes += x->count; st.records += x->sink.records; cams.insert(cams.end(), x->cams.begin(), x->cams.end()); plats.insert(plats.end(), x->plats.begin(), x->plats.end()); }
     std::sort(cams.begin(), cams.end(), [](auto& a, auto& b) { return std::tie(a.x, a.y, a.limit) < std::tie(b.x, b.y, b.limit); }); cams.insert(cams.begin(), Camera{0, 0, 0});
     st.tempBytes += nf.size();
   }
@@ -346,18 +350,20 @@ ImportStats importRegion(ImportOptions const& o) {
     std::sort(wanted.begin(), wanted.end()); wanted.erase(std::unique(wanted.begin(), wanted.end()), wanted.end());
     report(32, "areas");
   }
-  std::vector<Saved> saved; std::vector<Line> coast;
+  std::vector<Saved> saved; std::vector<Line> coast; std::vector<Pt> stairs;
   {
     auto [w0, w1] = in.range(pbf::Kind::Ways); AppendFile wf(wayPath); std::vector<std::unique_ptr<WayVisitor>> v; done = 0;
     for (unsigned i = 0; i < th; ++i) { v.push_back(std::make_unique<WayVisitor>(buckets, nodes, wanted, borders, wf, roads, search, i)); v.back()->paths = paths.get(); }
     parallelFor(w1 - w0, th, [&, w0 = w0, w1 = w1](size_t i, unsigned w) { in.decode(w0 + i, *v[w]); report(32 + 33.0 * double(++done) / double(w1 - w0), "ways"); });
-    for (auto& x : v) { x->sink.flushAll(); st.ways += x->count; st.records += x->sink.records; saved.insert(saved.end(), x->saved.begin(), x->saved.end()); for (auto& l : x->coast) coast.push_back(std::move(l)); }
+    for (auto& x : v) { x->sink.flushAll(); st.ways += x->count; st.records += x->sink.records; saved.insert(saved.end(), x->saved.begin(), x->saved.end()); for (auto& l : x->coast) coast.push_back(std::move(l)); plats.insert(plats.end(), x->plats.begin(), x->plats.end()); stairs.insert(stairs.end(), x->stairs.begin(), x->stairs.end()); }
+    std::sort(stairs.begin(), stairs.end(), [](Pt a, Pt b) { return std::tie(a.x, a.y) < std::tie(b.x, b.y); });
+    for (auto& x : v) for (auto& [p, ring] : x->areas) { Pt const q = wayUp(stairs, ring, {p[0].x, p[0].y}); for (auto& y : p) { y.x = q.x; y.y = q.y; plats.push_back(y); } }
     st.tempBytes += wf.size();
   }
   {
     std::sort(saved.begin(), saved.end(), [](auto& a, auto& b) { return a.id < b.id; });
     MappedFile wf(wayPath); std::vector<std::unique_ptr<TileSink>> sinks; for (unsigned i = 0; i < th; ++i) sinks.push_back(std::make_unique<TileSink>(buckets));
-    done = 0;
+    done = 0; std::mutex platLock;
     parallelFor(areas.size(), th, [&](size_t i, unsigned w) {
       auto const& a = areas[i]; std::vector<Line> outer, inner;
       for (auto [id, isInner] : a.ways) {
@@ -371,19 +377,21 @@ ImportStats importRegion(ImportOptions const& o) {
       if (!polys.empty()) {
         for (auto const& f : a.fill) sinks[w]->area(f, id, polys);
         Pt c = labelPoint(polys[0].outer); pbf::Tags tags; for (auto const& [k, x] : a.tags) tags.items.push_back({k, x}); search.point(tags, c, false, w);
+        if (isPlatform(tags)) { std::lock_guard l(platLock); addPlatforms(tags, wayUp(stairs, polys[0].outer, c), plats); }
         for (auto const& f : a.label) sinks[w]->point(f, id, c);
       }
       report(65 + 5.0 * double(++done) / double(areas.size()), "areas");
     });
     for (auto& s : sinks) { s->flushAll(); st.records += s->records; }
   }
-  drop(areas); drop(borders); drop(wanted); drop(saved);
+  drop(stairs); drop(areas); drop(borders); drop(wanted); drop(saved);
   if (!coast.empty()) { st.records += drawCoast(coast, buckets, th); report(70, "coast"); drop(coast); }
   trimMemory();
   ::unlink(wayPath.c_str());
   PackWriter pack(partPath);
   // One after the other, each with the memory for itself.
   pack.addSection("cams", {reinterpret_cast<char const*>(cams.data()), cams.size() * sizeof(Camera)});
+  sortPlatforms(plats); pack.addSection("plat", {reinterpret_cast<char const*>(plats.data()), plats.size() * sizeof(Platform)}); drop(plats);
   report(70, "search"); search.build(pack); searchPtr.reset(); trimMemory(); report(71, "roads"); if (paths) { paths->build(nodes, pack, th); paths.reset(); trimMemory(); report(73, "roads"); } roads.build(nodes, pack, th); trimMemory(); report(76, "tiles");
   ::unlink(nodePath.c_str());
   for (auto& f : buckets.files) st.tempBytes += f->size();

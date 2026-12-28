@@ -13,14 +13,16 @@ import java.util.Locale
 import java.util.TimeZone
 
 /** A stop with its time by the timetable and, when known, the real one. Times in milliseconds. */
-data class Halt(val name: String, val lat: Double, val lon: Double, val planned: Long, val real: Long, val track: String = "") {
+data class Halt(val name: String, val lat: Double, val lon: Double, val planned: Long, val real: Long, val track: String = "", /** international number of the station, 0 unknown */ val uic: Int = 0) {
     val late get() = ((real - planned) / 60_000).toInt()
 }
 /** One ride or one walk. [kind]: walk, train, tram, bus, ferry, cable, airport. */
 data class Leg(val kind: String, val line: String, val to: String, val from: Halt, val end: Halt, val via: List<Halt>, val shape: List<DoubleArray>, val cancelled: Boolean) {
     val walk get() = kind == "walk"
 }
-data class Connection(val legs: List<Leg>, /** ch or world: who gave the answer */ val source: String) {
+/** A ride (its place in the list of legs) that cannot be taken: it has left, one will be too late for it, it is cancelled, or the ride before arrives too late. */
+data class Snag(val kind: Kind, val leg: Int) { enum class Kind { LEFT, LATE, CANCELLED, CHANGE } }
+data class Connection(val legs: List<Leg>, /** ch or world: who gave the answer */ val source: String, /** where later parts begin that were looked up on their own */ val cuts: List<Int> = emptyList()) {
     val rides = legs.filter { !it.walk }
     val start get() = legs.first().from.real; val end get() = legs.last().end.real
     /** The same rides by the timetable, whatever the delays. */
@@ -30,15 +32,30 @@ data class Connection(val legs: List<Leg>, /** ch or world: who gave the answer 
     val missed: Int get() { for (i in 1 until rides.size) if (rides[i].from.real < rides[i - 1].end.real) return i; return -1 }
     val afoot get() = legs.filter { it.walk }.sumOf { it.end.real - it.from.real } / 1000.0
     val line get() = legs.flatMap { it.shape }
+    /** The parts that were looked up together. */
+    val parts get() = (listOf(0) + cuts + legs.size).zipWithNext().map { (a, b) -> Connection(legs.subList(a, b), source) }
+    /** The same until the ride [leg] (its walk included), then [new]. */
+    fun join(leg: Int, new: Connection): Connection { val at = if (leg > 0 && legs[leg - 1].walk) leg - 1 else leg; return if (at == 0) new else Connection(legs.subList(0, at) + new.legs, source, cuts.filter { it < at } + at + new.cuts.map { it + at }) }
 
-    fun json(): JSONObject { fun halt(h: Halt) = JSONObject().put("n", h.name).put("a", h.lat).put("o", h.lon).put("p", h.planned).put("r", h.real).put("t", h.track)
-        return JSONObject().put("source", source).put("legs", JSONArray().apply { legs.forEach { l -> put(JSONObject().put("kind", l.kind).put("line", l.line).put("to", l.to).put("from", halt(l.from)).put("end", halt(l.end)).put("off", l.cancelled)
+    /** What stands in the way now, or null. [lat], [lon], [speed]: the user; [to]: the ride they walk to, or -1, and [there]: when they will be at it. */
+    fun snag(now: Long, lat: Double, lon: Double, speed: Double, to: Int, there: Long): Snag? {
+        var before: Leg? = null
+        for ((i, l) in legs.withIndex()) { if (l.walk) continue
+            val gone = now > l.from.real + 45_000
+            if (gone && now < l.end.real + 30 * 60_000) { val m = metresBetween(lat, lon, l.from.lat, l.from.lon); if (to == i || m < 300 && speed < 3 && metresBetween(lat, lon, l.end.lat, l.end.lon) > m + 200) return Snag(Snag.Kind.LEFT, i) }
+            if (!gone) { if (l.cancelled) return Snag(Snag.Kind.CANCELLED, i); if (to == i && there > l.from.real + 30_000) return Snag(Snag.Kind.LATE, i); before?.let { if (l.from.real < it.end.real) return Snag(Snag.Kind.CHANGE, i) } }
+            before = l }
+        return null
+    }
+
+    fun json(): JSONObject { fun halt(h: Halt) = JSONObject().put("n", h.name).put("a", h.lat).put("o", h.lon).put("p", h.planned).put("r", h.real).put("t", h.track).put("u", h.uic)
+        return JSONObject().put("source", source).put("cuts", JSONArray(cuts)).put("legs", JSONArray().apply { legs.forEach { l -> put(JSONObject().put("kind", l.kind).put("line", l.line).put("to", l.to).put("from", halt(l.from)).put("end", halt(l.end)).put("off", l.cancelled)
             .put("via", JSONArray().apply { l.via.forEach { put(halt(it)) } }).put("shape", JSONArray().apply { l.shape.forEach { put(it[0]); put(it[1]) } })) } }) }
     companion object {
-        fun of(o: JSONObject): Connection { fun halt(h: JSONObject) = Halt(h.getString("n"), h.getDouble("a"), h.getDouble("o"), h.getLong("p"), h.getLong("r"), h.getString("t"))
+        fun of(o: JSONObject): Connection { fun halt(h: JSONObject) = Halt(h.getString("n"), h.getDouble("a"), h.getDouble("o"), h.getLong("p"), h.getLong("r"), h.getString("t"), h.optInt("u"))
             val a = o.getJSONArray("legs")
             return Connection(List(a.length()) { i -> val l = a.getJSONObject(i); val v = l.getJSONArray("via"); val s = l.getJSONArray("shape")
-                Leg(l.getString("kind"), l.getString("line"), l.getString("to"), halt(l.getJSONObject("from")), halt(l.getJSONObject("end")), List(v.length()) { halt(v.getJSONObject(it)) }, List(s.length() / 2) { doubleArrayOf(s.getDouble(it * 2), s.getDouble(it * 2 + 1)) }, l.getBoolean("off")) }, o.getString("source")) }
+                Leg(l.getString("kind"), l.getString("line"), l.getString("to"), halt(l.getJSONObject("from")), halt(l.getJSONObject("end")), List(v.length()) { halt(v.getJSONObject(it)) }, List(s.length() / 2) { doubleArrayOf(s.getDouble(it * 2), s.getDouble(it * 2 + 1)) }, l.getBoolean("off")) }, o.getString("source"), o.optJSONArray("cuts")?.let { c -> List(c.length()) { c.getInt(it) } }.orEmpty()) }
     }
 }
 
@@ -75,7 +92,7 @@ object Transit {
     }
     private fun swissOne(c: JSONObject): Connection? { val s = c.getJSONArray("sections"); val legs = ArrayList<Leg>()
         fun halt(o: JSONObject, leaving: Boolean): Halt { val st = o.getJSONObject("station"); val p = st.getJSONObject("coordinate"); var t = o.optLong(if (leaving) "departureTimestamp" else "arrivalTimestamp"); if (t == 0L) t = o.optLong(if (leaving) "arrivalTimestamp" else "departureTimestamp")
-            val late = if (o.isNull("delay")) 0 else o.optInt("delay"); val new = o.optJSONObject("prognosis")?.text("platform").orEmpty(); return Halt(st.text("name"), p.optDouble("x", 0.0), p.optDouble("y", 0.0), t * 1000, (t + late * 60) * 1000, new.ifEmpty { o.text("platform") }) }
+            val late = if (o.isNull("delay")) 0 else o.optInt("delay"); val new = o.optJSONObject("prognosis")?.text("platform").orEmpty(); return Halt(st.text("name"), p.optDouble("x", 0.0), p.optDouble("y", 0.0), t * 1000, (t + late * 60) * 1000, new.ifEmpty { o.text("platform") }.trimEnd('!'), st.text("id").trimStart('0').takeIf { it.length == 7 }?.toIntOrNull() ?: 0) }
         for (i in 0 until s.length()) { val x = s.getJSONObject(i); val a = halt(x.getJSONObject("departure"), true); val b = halt(x.getJSONObject("arrival"), false); val j = x.optJSONObject("journey")
             if (j == null) { legs.add(Leg("walk", "", "", a, b, emptyList(), listOf(doubleArrayOf(a.lat, a.lon), doubleArrayOf(b.lat, b.lon)), false)); continue }
             val cat = j.text("category"); val nr = j.text("number").trimStart('0'); val kind = when (cat) { "B", "BUS", "BN", "EV", "NFB", "KB", "CAR", "RUF" -> "bus"; "T", "TRAM", "NFT" -> "tram"; "BAT", "FAE", "KAT" -> "ferry"; "FUN", "GB", "PB", "SL", "LB", "CC", "ASC" -> "cable"; else -> "train" }

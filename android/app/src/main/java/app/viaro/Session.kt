@@ -24,7 +24,9 @@ sealed interface Mode {
     data class Preview(val trip: Trip, val countdown: Int?) : Mode
     data class Driving(val trip: Trip) : Mode
     /** Trains and buses to [place]. [list] is null while asking; [chosen] is the connection the user takes. */
-    data class Ride(val place: Place, val time: Long?, val list: List<Connection>?, val error: Boolean = false, val more: Boolean = false, val chosen: Connection? = null) : Mode
+    data class Ride(val place: Place, val time: Long?, val list: List<Connection>?, val error: Boolean = false, val more: Boolean = false, val chosen: Connection? = null,
+        /** The ride the user walks to, or -1; what is wrong with the connection, and what can be taken instead (null: not asked yet). */
+        val to: Int = -1, val snag: Snag? = null, val next: List<Connection>? = null) : Mode
 }
 data class Road(val name: String, val ref: String, val limit: Int)
 
@@ -91,10 +93,14 @@ class Session(private val app: ViaroApp) {
 
     // ---- trains and buses ----
     /** The connection the user is on. It stays while walking to a stop, and when Android removes the app. */
-    private var kept: Mode.Ride? = null
-    private fun keep(m: Mode.Ride?) { kept = m; prefs.edit().apply { if (m?.chosen == null) remove("ride") else putString("ride", org.json.JSONObject().put("place", Place.json(listOf(m.place))).put("way", m.chosen.json()).toString()) }.apply() }
+    private var kept: Mode.Ride? = null; private var watch: Job? = null; private var refreshed = 0L; private var lookedFor: Any? = null
+    /** The same for the screen while walking. */
+    val onRide = MutableStateFlow<Mode.Ride?>(null)
+    /** The app is in front. */
+    @Volatile var visible = false
+    private fun keep(m: Mode.Ride?) { kept = m; onRide.value = m; if (m?.chosen != null && watch?.isActive != true) watch = scope.launch { delay(1500); while (kept?.chosen != null) { try { check() } catch (e: java.io.IOException) { Log.w("viaro", "timetable: ${e.message}") }; delay(8000) } }; prefs.edit().apply { if (m?.chosen == null) remove("ride") else putString("ride", org.json.JSONObject().put("place", Place.json(listOf(m.place))).put("way", m.chosen.json()).put("to", m.to).toString()) }.apply() }
     private fun restore() { val t = prefs.getString("ride", null) ?: return
-        try { val o = org.json.JSONObject(t); val c = Connection.of(o.getJSONObject("way")); if (c.end + 30 * 60_000 > System.currentTimeMillis()) kept = Mode.Ride(Place.list(o.getString("place")).first(), null, null, chosen = c) else keep(null) } catch (e: Exception) { Log.w("viaro", "ride: ${e.message}"); keep(null) } }
+        try { val o = org.json.JSONObject(t); val c = Connection.of(o.getJSONObject("way")); if (c.end + 30 * 60_000 > System.currentTimeMillis()) keep(Mode.Ride(Place.list(o.getString("place")).first(), null, null, chosen = c, to = o.optInt("to", -1))) else keep(null) } catch (e: Exception) { Log.w("viaro", "ride: ${e.message}"); keep(null) } }
     private suspend fun position(): Fix? { var waited = 0; while (app.locator.fix.value == null && waited++ < 40) { if (waited == 4) message.value = if (app.locator.allowed && app.locator.switchedOn) R.string.waiting_gps else R.string.no_position; delay(500) }; return app.locator.fix.value }
     private suspend fun ask(f: Fix, p: Place, time: Long) = withContext(Dispatchers.IO) { Transit.test = app.settings.transitUrl; Transit.find(f.lat, f.lon, p.lat, p.lon, time) }
     /** Connections to [p] from here, from [time] on or from now on. */
@@ -105,13 +111,39 @@ class Session(private val app: ViaroApp) {
     fun later() { val m = _mode.value as? Mode.Ride ?: return; val l = m.list ?: return; val f = app.locator.fix.value ?: return; if (m.more || l.isEmpty()) return; _mode.value = m.copy(more = true)
         work = scope.launch { val new = try { ask(f, m.place, l.maxOf { it.start } + 60_000) } catch (e: java.io.IOException) { message.value = R.string.ride_failed; emptyList() } catch (e: org.json.JSONException) { message.value = R.string.ride_failed; emptyList() }
             val now = _mode.value as? Mode.Ride ?: return@launch; _mode.value = now.copy(list = (now.list.orEmpty() + new).distinctBy { it.key }.sortedWith(Transit.ORDER), more = false) } }
-    fun choose(c: Connection) { val m = _mode.value as? Mode.Ride ?: return; work?.cancel(); val n = m.copy(chosen = c, more = false); keep(n); _mode.value = n }
+    fun choose(c: Connection) { val m = _mode.value as? Mode.Ride ?: return; work?.cancel(); val n = m.copy(chosen = c, more = false, to = -1, snag = null, next = null); keep(n); _mode.value = n }
+    /** Puts a changed connection where the user sees it. */
+    private fun renew(m: Mode.Ride) { keep(m); if (_mode.value is Mode.Ride) _mode.value = m }
     /** New delays and platforms of the chosen connection. */
-    suspend fun refresh() { val m = _mode.value as? Mode.Ride ?: return; val c = m.chosen ?: return; val a = c.legs.first().from; val now = System.currentTimeMillis(); if (now > c.end || now < c.start - 2 * 3_600_000L) return
-        val new = try { ask(Fix(a.lat, a.lon, 0.0, -1.0, 10.0, 0.0), m.place, a.planned) } catch (e: java.io.IOException) { return } catch (e: org.json.JSONException) { return }
-        val x = new.firstOrNull { it.key == c.key } ?: return; val n = _mode.value as? Mode.Ride ?: return; if (n.chosen?.key != c.key) return; val k = n.copy(chosen = x, list = n.list?.map { if (it.key == x.key) x else it }); keep(k); _mode.value = k }
-    /** Guides on foot to a stop of the chosen connection, or from the last one to the destination. */
-    fun walk(to: Place) { val m = _mode.value as? Mode.Ride ?: return; app.settings.way = 3; keep(m); plan(listOf(to), true) }
+    suspend fun refresh() { val m = kept ?: return; val c = m.chosen ?: return; val now = System.currentTimeMillis(); if (now > c.end || now < c.start - 2 * 3_600_000L) return; refreshed = now
+        val parts = c.parts; val new = parts.mapIndexed { i, x -> if (x.end < now) return@mapIndexed x; val a = x.legs.first().from; val z = if (i == parts.size - 1) m.place else x.legs.last().end.let { Place(it.name, it.lat, it.lon) }
+            try { ask(Fix(a.lat, a.lon, 0.0, -1.0, 10.0, 0.0), z, a.planned).firstOrNull { it.key == x.key } } catch (e: java.io.IOException) { null } catch (e: org.json.JSONException) { null } ?: x }
+        val n = kept ?: return; if (n.chosen?.key != c.key) return; val x = Connection(new.flatMap { it.legs }, c.source, new.dropLast(1).runningFold(0) { a, p -> a + p.legs.size }.drop(1))
+        val old = c.legs.getOrNull(n.to)?.from; val stop = x.legs.getOrNull(n.to)?.from; renew(n.copy(chosen = x, list = n.list?.map { if (it.key == x.key) x else it }))
+        if (driving && old != null && stop != null && old.track != stop.track && stop.track.isNotEmpty()) { app.voice.beep(); message.value = R.string.ride_moved; reroute(listOf(stopOf(x, n.to)), true) } }
+
+    /** Where to stand for the ride [i]: the platform itself when the map knows it. */
+    private suspend fun stopOf(c: Connection, i: Int): Place { val l = c.legs[i]; val h = l.from; val track = h.track; val name = if (track.isEmpty()) h.name else h.name + " · " + app.getString(R.string.ride_track, track)
+        val at = if (track.isEmpty()) null else withContext(Dispatchers.Default) { app.regions.all.value.firstNotNullOfOrNull { r -> try { Engine.platform(r.handle, h.lat, h.lon, track.toByteArray(), h.uic, l.kind == "train") } catch (e: java.io.IOException) { null } } }
+        Log.i("viaro", "stop ${if (at == null) "station" else "platform"}"); return Place(name, at?.get(0) ?: h.lat, at?.get(1) ?: h.lon, cls = "station") }
+    /** Guides on foot to the ride [i] of the chosen connection, or with -1 from the last one to the destination. */
+    fun walk(i: Int) { val m = _mode.value as? Mode.Ride ?: return; val c = m.chosen ?: return; app.settings.way = 3; scope.launch { val p = if (i < 0) m.place else stopOf(c, i); if (_mode.value !is Mode.Ride) return@launch; keep((kept ?: m).copy(to = i)); plan(listOf(p), true) } }
+
+    /** Looks every few seconds whether the connection still works, and what goes instead. */
+    private suspend fun check() { var m = kept ?: return; if (!visible && !driving) return
+        if (driving && System.currentTimeMillis() - refreshed > (if (m.chosen?.source == "ch") 60_000 else 180_000)) { refresh(); m = kept ?: return }
+        val c = m.chosen ?: return; val f = app.locator.fix.value ?: return; val now = System.currentTimeMillis(); val s = _nav.value; val to = if (driving) m.to else -1
+        val there = if (driving && s != null && !s.off) now + (s.seconds * 1000).toLong() else 0; val x = c.snag(now, f.lat, f.lon, f.speed, to, there)
+        if (x != m.snag) { if (x != null && driving) app.voice.beep(); renew(m.copy(snag = x, next = null)); m = kept ?: return }
+        if (x == null) { lookedFor = null; return }; if (m.next != null || lookedFor == c.key to x) return; lookedFor = c.key to x
+        // From here when the user is at the stop or on the way to it; else from the stop where the change fails.
+        val before = c.legs.take(x.leg).lastOrNull { !it.walk }; val here = before == null || before.end.real < now; val h = c.legs[x.leg].from
+        val from = if (here) f else Fix(h.lat, h.lon, 0.0, -1.0, 10.0, 0.0); val time = if (here) now else before!!.end.real + 60_000
+        val l = try { ask(from, m.place, time) } catch (e: java.io.IOException) { lookedFor = null; throw e } catch (e: org.json.JSONException) { emptyList() }
+        val n = kept ?: return; if (n.snag != x || n.chosen?.key != c.key) return
+        renew(n.copy(next = l.filter { o -> !o.cancelled && o.missed < 0 && o.rides.first().from.real >= (if (here) maxOf(time, there) else time) && o.rides.first().let { r -> r.line != c.legs[x.leg].line || r.from.planned != h.planned } }.map { if (here) it else c.join(x.leg, it) }.take(3))) }
+    /** Takes another connection instead; someone on foot is led to its first stop at once. */
+    fun take(c: Connection) { val m = kept ?: return; val i = c.legs.indexOfFirst { !it.walk && it.from.real > System.currentTimeMillis() - 60_000 }; renew(m.copy(chosen = c, snag = null, next = null, to = if (driving) i else -1)); if (driving && i >= 0) scope.launch { reroute(listOf(stopOf(c, i)), true) } }
     private fun drop() { work?.cancel(); (_mode.value as? Mode.Preview)?.trip?.close() }
 
     @Volatile private var why = R.string.no_route

@@ -18,6 +18,7 @@ class ViaroApp : Application() {
     lateinit var relief: Relief; private set
     val trips by lazy { TripLog(this, settings) }
     val flags by lazy { Flags(this, settings) }
+    val edits by lazy { Edits(this, settings) }
     val memo by lazy { Memo(this) }
     val session by lazy { Session(this) }
 

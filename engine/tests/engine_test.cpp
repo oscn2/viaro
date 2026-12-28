@@ -68,10 +68,20 @@ int main(int c, char** v) {
   CHECK(foldText("Zürich-Œx ÉÇ") == "zurich-oex ec"); CHECK(splitWords("a-b  c1").size() == 3);
   { auto l = parseLanes("left|through|through;right"); CHECK(l.size() == 3 && l[2].arrows == (AThrough | ARight)); CHECK(parseLanes("").empty() && parseLanes("|").size() == 2); }
   CHECK(cameraLimit("80") == 80 && cameraLimit("50 mph") == 80 && cameraLimit("none") == 0 && cameraLimit("") == 0 && cameraLimit("9999") == 0 && cameraLimit("80;60") == 0);
+  {  // platforms: numbers of the station first, the place where people stand before the track
+    std::vector<Platform> v; Pt const o = project(47.35, 7.9); double const m = 1 / metresPerUnit(o.y); auto at = [&](double dx, double dy) { return Pt{int32_t(o.x + dx * m), int32_t(o.y + dy * m)}; };
+    pbf::Tags stop{{{"public_transport", "stop_position"}, {"railway", "stop"}, {"local_ref", "7"}, {"uic_ref", "8500218"}}}, area{{{"railway", "platform"}, {"ref", "4;7"}}}, bus{{{"highway", "bus_stop"}, {"local_ref", "B2"}}}, other{{{"railway", "stop"}, {"ref", "7"}, {"uic_ref", "8500999"}}}, none{{{"railway", "platform"}}}, street{{{"highway", "residential"}, {"ref", "7"}}};
+    addPlatforms(stop, at(300, 0), v); addPlatforms(area, at(330, 6), v); addPlatforms(bus, at(40, 40), v); addPlatforms(other, at(20, 0), v); { Line const ring{at(0, 0), at(200, 0), at(200, 9), at(0, 9), at(0, 0)}; std::vector<Pt> const st{at(-5, 4), at(20, 5), at(90, 20), at(150, 4)}; CHECK(wayUp(st, ring, at(100, 4)) == at(150, 4)); CHECK(wayUp({}, ring, at(100, 4)) == at(100, 4)); }
+    addPlatforms(none, o, v); addPlatforms(street, o, v); CHECK(v.size() == 5); sortPlatforms(v);
+    std::string_view const s(reinterpret_cast<char const*>(v.data()), v.size() * sizeof(Platform)); Pt q; auto is = [&](Pt e) { return q == e; };
+    CHECK(findPlatform(s, o, "7", 8500218, true, q) && is(at(330, 6))); CHECK(findPlatform(s, o, "7A-C", 8500218, true, q) && is(at(330, 6))); CHECK(findPlatform(s, o, "7", 8500999, true, q) && is(at(20, 0)));
+    CHECK(findPlatform(s, o, "4", 8500218, true, q) && is(at(330, 6))); CHECK(findPlatform(s, o, "b2", 0, false, q) && is(at(40, 40))); CHECK(!findPlatform(s, o, "B2", 0, true, q)); CHECK(!findPlatform(s, o, "9", 8500218, true, q)); CHECK(!findPlatform({}, o, "7", 0, true, q));
+  }
   // import, twice with different thread counts: identical files
   importRegion({pbf, out, dir, 4, {}}); importRegion({pbf, dir + "/t1.viaro", dir, 1, {}});
   Pack a(out), b(dir + "/t1.viaro"); a.verify(); CHECK(a.tileCount() > 100 && a.tileCount() == b.tileCount()); std::string x, y;
   for (size_t i = 0; i < a.tileCount(); ++i) { auto k = a.entry(i).key; int z = int(k >> 56); uint32_t tx = uint32_t(k >> 28) & 0xfffffff, ty = uint32_t(k) & 0xfffffff; CHECK(a.tile(z, tx, ty, x) && b.tile(z, tx, ty, y) && x == y); }
+  CHECK(!a.section("plat").empty() && a.section("plat") == b.section("plat"));
   CHECK(!a.tile(14, 1, 1, x));
   CHECK(a.section("cams").size() >= sizeof(Camera) && a.section("cams") == b.section("cams"));
   for (char const* n : {"rnodes", "rhalf", "redges", "rattr", "rban", "rgeom", "rstr", "sdocs", "swords", "sposts", "saddr", "sstr", "omatrix"}) CHECK(!a.section(n).empty() || std::string(n) == "rban");

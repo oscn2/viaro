@@ -43,6 +43,9 @@ int main(int c, char** v) try {
     if (std::string(v[3]) == "-") { while (std::scanf("%lf,%lf %lf,%lf", &a, &b, &x, &y) == 4) one(); } else if (c > 4 && std::sscanf(v[3], "%lf,%lf", &a, &b) == 2 && std::sscanf(v[4], "%lf,%lf", &x, &y) == 2) one();
     return 0;
   }
+  if (cmd == "plat" && c == 3) { Pack p(v[2]); auto d = p.section("plat"); for (size_t i = 1; i < d.size() / sizeof(Platform); ++i) { Platform x; std::memcpy(&x, d.data() + i * sizeof x, sizeof x); double la, lo; unproject({x.x, x.y}, la, lo); std::printf("%.6f %.6f %u %d %s\n", la, lo, x.uic, x.flags, std::string(x.number()).c_str()); } return 0; }
+  if (cmd == "plat" && c == 7) {  // plat file lat,lon number station-number rail(1|0) : where to go
+    double a, b, x, y; if (std::sscanf(v[3], "%lf,%lf", &a, &b) != 2) return 1; Region r(v[2]); if (!r.platform(a, b, v[4], uint32_t(std::atoi(v[5])), v[6][0] == '1', x, y)) { std::printf("not known\n"); return 2; } std::printf("%.6f,%.6f\n", x, y); return 0; }
   if (cmd == "cams" && c == 3) { Pack p(v[2]); auto d = p.section("cams"); for (size_t i = 1; i < d.size() / sizeof(Camera); ++i) { Camera x; std::memcpy(&x, d.data() + i * sizeof x, sizeof x); double la, lo; unproject({x.x, x.y}, la, lo); std::printf("%.6f %.6f %u\n", la, lo, x.limit); } return 0; }
   if (cmd == "cams" && c == 5) {  // cams file lat,lon lat,lon : the line of the route, then the cameras on it
     double a, b, x, y; if (std::sscanf(v[3], "%lf,%lf", &a, &b) != 2 || std::sscanf(v[4], "%lf,%lf", &x, &y) != 2) return 1; Trip t(std::make_shared<Region const>(v[2]), {a, b, x, y}, -1, {}); auto l = t.line();
@@ -84,7 +87,7 @@ int main(int c, char** v) try {
     auto all = std::make_shared<Atlas const>(r, true); RouteOptions o; o.mode = std::string(v[2]) == "foot" ? Mode::Foot : Mode::Bike; auto t1 = now(); Trip t(all, {a, b, x, y}, -1, o); auto t2 = now();
     if (!std::getenv("VIARO_QUIET")) for (auto const& m : t.guide().turns) { double la, lo; unproject(t.guide().pointAt(m.at), la, lo); std::printf("%8.0f %-12s %s|%s  %.5f,%.5f\n", m.at, kTurnNames[size_t(m.turn)], m.ref.c_str(), m.name.c_str(), la, lo); }
     std::string const js = t.json(); std::printf("%s ", js.substr(js.find("\"up\""), 24).c_str());
-    std::printf("%.2f km %.0f min; %.0f ms, %zu steps, %zu turns\n", t.guide().metres() / 1000, t.guide().seconds() / 60, t2 - t1, all->net->settled, t.guide().turns.size()); return 0;
+    std::printf("%.2f km %.0f min, ends %.0f m away; %.0f ms, %zu steps, %zu turns\n", t.guide().metres() / 1000, t.guide().seconds() / 60, [&] { Pt e = t.guide().pts.back(), w = project(x, y); return std::hypot(double(e.x) - w.x, double(e.y) - w.y) * metresPerUnit(w.y); }(), t2 - t1, all->net->settled, t.guide().turns.size()); return 0;
   }
   if (cmd == "across" && c >= 5) {  // across lat,lon lat,lon file... : instructions for a route through several files
     double a, b, x, y; if (std::sscanf(v[2], "%lf,%lf", &a, &b) != 2 || std::sscanf(v[3], "%lf,%lf", &x, &y) != 2) return 1; auto t0 = now(); auto all = atlas(4); auto t1 = now(); Trip t(all, {a, b, x, y}, -1, {}); auto t2 = now();
