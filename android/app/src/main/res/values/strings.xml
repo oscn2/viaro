@@ -382,4 +382,5 @@
     <string name="edit_pin_end">End</string>
     <string name="edit_redo">Was the stretch too long? Choose the old limit, then mark only the wrong part.</string>
     <string name="edit_comment_change">Change the comment</string>
+    <string name="edit_to_flag">Show my flag</string>
 </resources>

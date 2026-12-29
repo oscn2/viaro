@@ -39,7 +39,7 @@ import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.hypot
 
-/** A marked place: "flag" (where the user set it), "begin", "end" or "place". */
+/** A marked place: "flag" (where the user set it), "other" (another flag), "begin", "end" or "place". */
 data class Pin(val kind: String, val lat: Double, val lon: Double, val text: String = "")
 /** What a correction shows on the map: the street it is about ([pale] while only proposed) with the new limit as a [sign], the places, the [way] driven at the flag. [see]: what must be in view. */
 data class Mark(val line: List<DoubleArray> = emptyList(), val pins: List<Pin> = emptyList(), val sign: String = "", val pale: Boolean = false, val way: List<DoubleArray> = emptyList(), val see: List<Spot> = emptyList(), val zoom: Double = 17.0)
@@ -102,7 +102,8 @@ class MapDriver(private val c: Context, private val session: Session, private va
         s.addLayer(SymbolLayer("marks", "marks").withProperties(iconImage(Expression.get("i")), iconAnchor(Property.ICON_ANCHOR_BOTTOM), iconAllowOverlap(true), textField(Expression.get("n")), textFont(arrayOf("Noto Sans Medium")), textSize(13f), textAnchor(Property.TEXT_ANCHOR_TOP), textOptional(true), textColor(if (night) "#FFB068" else "#8A4200"), textHaloColor(if (night) "#14171C" else "#FFFFFF"), textHaloWidth(1.5f)).apply { minZoom = 11f })
         s.addLayer(SymbolLayer("pins", "pins").withProperties(iconImage("pin"), iconAnchor(Property.ICON_ANCHOR_BOTTOM), iconAllowOverlap(true), iconIgnorePlacement(true), iconSize(1.25f)))
         fun spots(id: String, vararg kinds: String) = SymbolLayer(id, "spots").apply { setFilter(Expression.any(*kinds.map { Expression.eq(Expression.get("k"), it) }.toTypedArray())); s.addLayer(this) }.also { it.setProperties(iconImage(Expression.get("i")), iconAllowOverlap(true), iconIgnorePlacement(true), textField(Expression.get("n")), textFont(arrayOf("Noto Sans Medium")), textSize(14f), textAllowOverlap(true), textIgnorePlacement(true), textColor(if (night) "#FFFFFF" else "#1C2430"), textHaloColor(if (night) "#14171C" else "#FFFFFF"), textHaloWidth(2f)) }
-        spots("spot_flag", "flag").setProperties(iconAnchor(Property.ICON_ANCHOR_BOTTOM_LEFT), iconOffset(arrayOf(-4f, 0f)), textAnchor(Property.TEXT_ANCHOR_LEFT), textOffset(arrayOf(2.7f, -3.4f)))
+        spots("spot_flag", "flag").setProperties(iconAnchor(Property.ICON_ANCHOR_BOTTOM_LEFT), iconOffset(arrayOf(-4f, 0f)), textAnchor(Property.TEXT_ANCHOR_BOTTOM), textOffset(arrayOf(1.1f, -5.1f)))
+        spots("spot_other", "other").setProperties(iconAnchor(Property.ICON_ANCHOR_BOTTOM_LEFT), iconOffset(arrayOf(-4f, 0f)), iconSize(.7f))
         spots("spot_sign", "sign").setProperties(iconAnchor(Property.ICON_ANCHOR_CENTER))
         spots("spot_pin", "begin", "end", "pin").setProperties(iconAnchor(Property.ICON_ANCHOR_BOTTOM), textAnchor(Property.TEXT_ANCHOR_TOP), textOffset(arrayOf(0f, .2f)))
         s.addLayer(SymbolLayer("ghost", "ghost").withProperties(iconImage("puck"), iconRotate(Expression.get("b")), iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP), iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_MAP), iconAllowOverlap(true), iconIgnorePlacement(true)))
@@ -125,7 +126,7 @@ class MapDriver(private val c: Context, private val session: Session, private va
         for ((id, l) in listOf("edit" to m.line, "way" to m.way)) if (l.size < 2) src(id)?.setGeoJson(nothing) else src(id)?.setGeoJson(line(l))
         for (l in listOf("edit_case", "edit")) style?.getLayer(l)?.setProperties(lineOpacity(if (m.pale) .4f else 1f))
         fun at(la: Double, lo: Double, kind: String, image: String, text: String) = Feature.fromGeometry(Point.fromLngLat(lo, la)).apply { addStringProperty("k", kind); addStringProperty("i", image); addStringProperty("n", text) }
-        val l = m.pins.map { p -> (if (p.kind == "place") "pin" else p.kind).let { at(p.lat, p.lon, it, it, p.text) } }.toMutableList()
+        val l = m.pins.map { p -> (if (p.kind == "place") "pin" else p.kind).let { at(p.lat, p.lon, it, if (it == "other") "flag" else it, p.text) } }.toMutableList()
         if (m.sign.isNotEmpty() && m.line.size > 1) { val id = "sign${m.sign}"; style?.addImage(id, sign(c, m.sign)); middle(m.line).let { l += at(it[0], it[1], "sign", id, "") } }
         src("spots")?.setGeoJson(FeatureCollection.fromFeatures(l)) }
     private fun middle(l: List<DoubleArray>): DoubleArray {
@@ -263,6 +264,8 @@ class MapDriver(private val c: Context, private val session: Session, private va
         val beside = doubleArrayOf(p[0], p[1], p[2] + 60 * den, p[3] - buttons); val q = if (zoom(beside) > zoom(p)) beside else p; val z = zoom(q); val mid = Math.toDegrees(2 * Math.atan(Math.exp((top + low) * Math.PI)) - Math.PI / 2)
         m.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(LatLng(mid, (x + y) / 2)).zoom(z.coerceIn(2.0, if (margin > 24) 18.0 else 17.0)).tilt(0.0).bearing(0.0).padding(q[0], q[1], q[2], q[3]).build()), 700)
     }
+    /** The flag under a touch: its cloth is far above its foot. */
+    fun flagAt(l: List<Flag>, p: LatLng): Flag? { val m = map?.projection ?: return null; val t = m.toScreenLocation(p); return l.filter { val s = m.toScreenLocation(LatLng(it.lat, it.lon)); t.x - s.x in -14 * den..36 * den && t.y - s.y in -58 * den..12 * den }.minByOrNull { abs(m.toScreenLocation(LatLng(it.lat, it.lon)).x - t.x) } }
     /** Is there a place in view, or just outside, for which [at] holds? */
     fun sees(at: (Double, Double) -> Boolean): Boolean { val b = try { map?.projection?.visibleRegion?.latLngBounds } catch (_: Exception) { null } ?: return true; val h = b.latitudeSpan; val w = b.longitudeSpan
         for (i in -2..10) for (k in -2..10) if (at((b.latitudeSouth + h * i / 8).coerceIn(-85.0, 85.0), (b.longitudeWest + w * k / 8).coerceIn(-180.0, 180.0))) return true; return false }

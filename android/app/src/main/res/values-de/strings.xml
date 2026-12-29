@@ -379,4 +379,5 @@
     <string name="edit_pin_end">Ende</string>
     <string name="edit_redo">War die Strecke zu lang? Das alte Limit wählen, dann nur den falschen Teil markieren.</string>
     <string name="edit_comment_change">Kommentar ändern</string>
+    <string name="edit_to_flag">Meine Markierung zeigen</string>
 </resources>

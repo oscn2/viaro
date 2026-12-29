@@ -42,7 +42,9 @@ private class Ready(val old: Thing?, val tags: Map<String, String>, val comment:
     val user by app.edits.user.collectAsStateWithLifecycle(); val c = LocalContext.current; val scope = rememberCoroutineScope(); val res = androidx.compose.ui.platform.LocalResources.current; val flags by app.flags.all.collectAsStateWithLifecycle()
     var found by remember { mutableStateOf<Found?>(null) }; var failed by remember { mutableStateOf(false) }; var again by remember { mutableIntStateOf(0) }
     var pick by remember { mutableStateOf<Thing?>(null) }; var draft by remember(t.what) { mutableStateOf<Ready?>(null) }; var said by remember { mutableStateOf("") }; var busy by remember { mutableStateOf(false) }; var unsure by remember { mutableLongStateOf(0L) }
-    val limit = t.what == "limit"; val road = limit || t.what == "name"; val origin = remember { Spot(t.lat, t.lon) }; val flag = flags.firstOrNull { it.id == t.flag }; val a = t.a; val b = t.b
+    val limit = t.what == "limit"; val road = limit || t.what == "name"; val origin = remember { Spot(t.lat, t.lon) }; val linked = flags.firstOrNull { it.id == t.flag }
+    // Begun on the map or from an older correction: the nearest flag is the one meant.
+    val flag = linked ?: remember(flags, origin) { flags.map { it to metresBetween(it.lat, it.lon, origin.lat, origin.lon) }.filter { it.second < 500 }.minByOrNull { it.second }?.first }; val a = t.a; val b = t.b
     fun go(x: Task) { onTouch(); said = ""; app.edits.task.value = x }
     LaunchedEffect(t.lat, t.lon, road, user.isEmpty(), again) {
         if (user.isEmpty() || t.sent > 0) return@LaunchedEffect
@@ -71,11 +73,11 @@ private class Ready(val old: Thing?, val tags: Map<String, String>, val comment:
     val words = Triple(stringResource(R.string.edit_your_flag), stringResource(R.string.edit_pin_begin), stringResource(R.string.edit_pin_end)); val entered = remember(t.step, t.what) { listOfNotNull(a ?: Spot(t.lat, t.lon), b?.takeIf { t.step == 2 }) }
     val ends = if (!part || t.step == 0) emptyList() else { val s = span?.takeIf { t.step >= 2 }?.line; val x = s?.first()?.let { Spot(it[0], it[1]) } ?: here; val y = s?.last()?.let { Spot(it[0], it[1]) } ?: there; listOfNotNull(x?.let { Pin("begin", it.lat, it.lon, words.second) }, y?.takeIf { t.step >= 2 }?.let { Pin("end", it.lat, it.lon, words.third) }) }
     val mark = Mark(line, listOfNotNull(flag?.let { Pin("flag", it.lat, it.lon, words.first) }) + ends + (if (road) emptyList() else listOf((if (t.what == "data") pick?.line?.first() else null).let { Pin("place", it?.get(0) ?: t.lat, it?.get(1) ?: t.lon) })), if (limit && t.step >= 2) t.value else "", limit && t.step < 2, flag?.way.orEmpty().map { doubleArrayOf(it.lat, it.lon) },
-        when { t.step == t.last && line.size > 1 -> line.map { Spot(it[0], it[1]) } + listOfNotNull(flag?.takeIf { f -> line.any { metresBetween(it[0], it[1], f.lat, f.lon) < 1000 } }?.let { Spot(it.lat, it.lon) }); else -> entered }, if (limit && t.step == 2) 16.2 else 17.0)
+        when { t.step == t.last && line.size > 1 -> line.map { Spot(it[0], it[1]) } + listOfNotNull(flag?.takeIf { f -> line.any { metresBetween(it[0], it[1], f.lat, f.lon) < 1000 } }?.let { Spot(it.lat, it.lon) }); else -> entered + listOfNotNull(flag?.takeIf { f -> entered.all { metresBetween(it.lat, it.lon, f.lat, f.lon) in 15.0..1500.0 } }?.let { Spot(it.lat, it.lon) }) }, if (limit && t.step == 2) 16.2 else 17.0)
     val show = remember(line, pick, a, b, t, flag, here, there, span, words) { mark }; LaunchedEffect(show) { onMark(show) }
     DisposableEffect(Unit) { onDispose { onMark(Mark()) } }
 
-    fun note(text: String = "") { val p = if (limit && a != null) here ?: a else Spot(t.lat, t.lon); val f = flag ?: app.flags.set(p.lat, p.lon, false)
+    fun note(text: String = "") { val p = if (limit && a != null) here ?: a else Spot(t.lat, t.lon); val f = linked ?: app.flags.set(p.lat, p.lon, false)
         app.flags.change(f.id) { it.copy(lat = p.lat, lon = p.lon, text = it.text.ifEmpty { text }, kind = it.kind.ifEmpty { if (limit) "limit" else if (t.what == "name") "road" else "place" }) }; onClose(app.flags.all.value.firstOrNull { it.id == f.id }) }
     fun unknown() = note("Speed limit ${t.value} begins here" + (if (t.heading >= 0 && a != null && metresBetween(a.lat, a.lon, origin.lat, origin.lon) < 30) " (driving ${listOf("north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west")[Math.round(t.heading / 45).toInt() % 8]})" else "") + ". I have not seen where it ends.")
     // The correction as it would be sent.

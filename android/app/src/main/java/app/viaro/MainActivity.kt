@@ -131,7 +131,10 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(drawn) { if (drawn) { delay(6000); app.edits.first() } }
         val rail = (mode as? Mode.Ride)?.chosen; LaunchedEffect(trace, drawn, flag?.way?.size, flagId, driving0, rail?.key, task == null) { val old = if (trace == null && !driving0 && task == null) flag?.way.orEmpty().map { doubleArrayOf(it.lat, it.lon) } else emptyList(); val l = rail?.line ?: trace?.second.orEmpty().map { doubleArrayOf(it.lat, it.lon) }; driver.setTrace(l.ifEmpty { old }); if (l.size > 1) { session.follow.value = false; delay(200); driver.showAll(l) } }
         val busyMark = task != null || own != null
-        LaunchedEffect(marked, busyMark, flag?.lat, flag?.lon) { driver.setMark(if (busyMark) marked else Mark(pins = listOfNotNull(flag?.let { Pin("flag", it.lat, it.lon) }))) }
+        // Flags are always there; while driving only when something is being corrected, and those already sent only then too.
+        val calmFlags = mode is Mode.Driving && !busyMark
+        LaunchedEffect(marked, busyMark, flags, flagId, calmFlags) { val m = if (busyMark) marked else Mark(pins = listOfNotNull(flag?.let { Pin("flag", it.lat, it.lon) }))
+            driver.setMark(m.copy(pins = (if (calmFlags) emptyList() else flags.filter { f -> (busyMark || !f.done) && m.pins.none { it.kind == "flag" && it.lat == f.lat && it.lon == f.lon } }.map { Pin("other", it.lat, it.lon) }) + m.pins)) }
         LaunchedEffect(marked.see, marked.zoom, drawn) { val l = marked.see; if (l.isNotEmpty() && drawn) { session.follow.value = false; delay(250); if (l.size == 1) driver.goTo(l[0].lat, l[0].lon, marked.zoom) else driver.showAll(l.map { doubleArrayOf(it.lat, it.lon) }, 70) } }  // after the panel has its new height
         LaunchedEffect(mode) { if (mode !is Mode.Browse) trace = null }
         LaunchedEffect(flagId, task == null) { val f = app.flags.all.value.firstOrNull { it.id == flagId }; if (f != null && task == null && !session.driving && !flagShort) { trace = null; delay(120); driver.goTo(f.lat, f.lon, 17.0) } }
@@ -163,6 +166,7 @@ class MainActivity : ComponentActivity() {
                 session.stopCountdown()
                 app.edits.task.value?.let { app.edits.task.value = it.touched(p.latitude, p.longitude); return@MapScreen }; if (mineSet != 0L) { mineSet = 0; return@MapScreen }
                 val m = session.mode.value; if (flagId != 0L && !flagShort) { app.flags.change(flagId) { it.copy(lat = p.latitude, lon = p.longitude) }; return@MapScreen }
+                if (m is Mode.Browse || m is Mode.Show) driver.flagAt(flags.filter { !it.done }, p)?.let { session.browse(); flagShort = false; flagId = it.id; return@MapScreen }
                 if (m is Mode.Browse || m is Mode.Show) scope.launch { val z = driver.map?.cameraPosition?.zoom ?: 15.0; val reach = 24 * 40_075_000 * Math.cos(Math.toRadians(p.latitude)) / 512 / Math.pow(2.0, z)
                     val mark = marks.firstOrNull { metresBetween(it.place.lat, it.place.lon, p.latitude, p.longitude) < reach * 1.6 }?.place
                     if (mark == null && app.regions.looked.value && !app.health.safeMode && !app.regions.known(p.latitude, p.longitude)) { wish = Wish(p.latitude, p.longitude); return@launch }
@@ -186,7 +190,9 @@ class MainActivity : ComponentActivity() {
                     if (onRoad && session.way != 2 && !(flagMore && WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0)) SpeedBadge(fix?.speed ?: 0.0, road?.limit ?: 0, driving && nav?.estimated == true)
                     Spacer(Modifier.weight(1f))
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (onRoad && flag == null) FloatingActionButton({ session.flag()?.let { flagShort = true; flagId = it.id } }, containerColor = MaterialTheme.colorScheme.secondaryContainer) { Icon(Icons.flag, stringResource(R.string.flag)) }
+                        val own0 = if (task == null) null else marked.pins.firstOrNull { it.kind == "flag" }
+                        if (own0 != null) FloatingActionButton({ driver.goTo(own0.lat, own0.lon, 17.0) }, containerColor = Color(0xFFF57C00), contentColor = Color.White) { Icon(Icons.flag, stringResource(R.string.edit_to_flag)) }
+                        if (onRoad && flag == null && task == null) FloatingActionButton({ session.flag()?.let { flagShort = true; flagId = it.id } }, containerColor = MaterialTheme.colorScheme.secondaryContainer) { Icon(Icons.flag, stringResource(R.string.flag)) }
                         if (!driving) FilledTonalButton({ driver.map?.let { x -> val c = x.cameraPosition; session.follow.value = false; x.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(c).tilt(if (c.tilt < 20) 55.0 else 0.0).build()), 500) } }) { Text("3D") }
                         if (!following) FloatingActionButton({ if (app.locator.allowed) { if (!app.locator.switchedOn) session.message.value = R.string.no_position; session.follow.value = true } else askLocation.launch(LOCATION) }) { Icon(Icons.here, stringResource(R.string.my_position)) }
                     }
