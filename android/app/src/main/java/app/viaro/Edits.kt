@@ -8,6 +8,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.FormBody
@@ -55,7 +56,27 @@ class Thing(val type: String, val id: Long, val version: Long, val tags: Map<Str
 }
 
 /** What the user is correcting: "limit", "name", "data" (an existing place) or "new". [flag]: the flag it began with, or 0. */
-data class Task(val what: String, val lat: Double, val lon: Double, val heading: Double = -1.0, val name: String = "", val flag: Long = 0)
+data class Task(val what: String, val lat: Double, val lon: Double, val heading: Double = -1.0, val name: String = "", val flag: Long = 0,
+    /** A limit only from [a] to [b]. [redo]: the own correction that is being changed. */
+    val span: Boolean = false, val a: Spot? = null, val b: Spot? = null, val redo: Long = 0) {
+    /** The map was touched: the beginning, then the end, then whichever is nearer. */
+    fun touched(la: Double, lo: Double): Task { val s = Spot(la, lo); fun far(x: Spot) = metresBetween(x.lat, x.lon, la, lo)
+        return if (what != "limit" || !span) copy(lat = la, lon = lo, heading = -1.0, name = "") else if (a == null) copy(a = s) else if (b == null) copy(b = s) else if (far(a) <= far(b)) copy(a = s) else copy(b = s) }
+}
+
+/** What is sent at once: one thing with other tags (or a new place), or another limit on a stretch. */
+sealed interface Change {
+    class One(val old: Thing?, val tags: Map<String, String>, val lat: Double, val lon: Double) : Change
+    class Stretch(val span: Span, val value: String) : Change
+}
+
+/** A correction of the user. [set]: its number; [watch]: ask when passing there; [ok]: seen to be right; [asked]: when last asked. */
+data class Mine(val set: Long, val at: Long, val what: String, val lat: Double, val lon: Double, val a: Spot?, val b: Spot?, val text: String, val watch: Boolean, val ok: Boolean = false, val asked: Long = 0) {
+    /** The new limit or name, as far as the comment tells it. */
+    val value get() = Regex(if (what == "limit") "-> (\\d+(?: mph)?) on " else "-> (.+), seen").find(text)?.groupValues?.get(1).orEmpty()
+}
+/** How the server has it now. [now]: the limits or names there; [later]: somebody else changed it since. */
+class Look(val what: String, val lat: Double, val lon: Double, val name: String, val line: List<DoubleArray>, val now: List<String>, val later: Boolean)
 
 /** Corrections sent to OpenStreetMap in the name of the user, one at a time, each looked at before. Nothing is sent by itself. */
 class Edits(c: Context, private val settings: Settings) {
@@ -96,7 +117,7 @@ class Edits(c: Context, private val settings: Settings) {
                 t to try { JSONObject(ask(Request.Builder().url("$api/api/0.6/user/details.json"), t)).getJSONObject("user").getString("display_name") } catch (e: Exception) { Log.w("viaro", "osm: ${e.message}"); "" } }
             p.edit().putString("token", t).putString("user", n).apply(); user.value = n.ifEmpty { "OpenStreetMap" }; true } catch (e: Exception) { Log.w("viaro", "osm: ${e.message}"); false }) } }
     /** Also takes the key back at the server when it can be reached. */
-    fun signOut() { val t = p.getString("token", "").orEmpty(); p.edit().clear().apply(); user.value = ""
+    fun signOut() { val t = p.getString("token", "").orEmpty(); p.edit().clear().apply(); user.value = ""; _mine.value = emptyList(); passing.value = null
         if (t.isNotEmpty()) scope.launch(Dispatchers.IO) { try { ask(Request.Builder().url("$web/oauth2/revoke").post(FormBody.Builder().add("token", t).add("client_id", client).build()), "") } catch (e: IOException) { Log.w("viaro", "osm: ${e.message}") } } }
 
     private fun ask(b: Request.Builder, token: String = p.getString("token", "").orEmpty()): String {
@@ -122,14 +143,66 @@ class Edits(c: Context, private val settings: Settings) {
             Thing(o.getString("type"), o.getLong("id"), o.getLong("version"), tags.keys().asSequence().associateWith { tags.getString(it) }, refs, if (refs.isEmpty()) listOf(at.getValue(o.getLong("id"))) else refs.mapNotNull { at[it] }) }.filter { it.line.isNotEmpty() }
     } catch (e: JSONException) { throw IOException("unreadable answer") }
 
+    /** What is missing between two places. [done]: where was looked already. */
+    fun between(a: Spot, b: Spot, done: MutableList<Spot>): List<Thing> { val n = (metresBetween(a.lat, a.lon, b.lat, b.lon) / 250).toInt() + 1; val out = ArrayList<Thing>()
+        for (i in 0..n) { val s = Spot(a.lat + (b.lat - a.lat) * i / n, a.lon + (b.lon - a.lon) * i / n); if (done.any { metresBetween(it.lat, it.lon, s.lat, s.lon) < 60 }) continue
+            val y = 170 / 111_320.0; val x = y / cos(Math.toRadians(s.lat)); out += things(ask(Request.Builder().url(String.format(Locale.ROOT, "%s/api/0.6/map.json?bbox=%.6f,%.6f,%.6f,%.6f", api, s.lon - x, s.lat - y, s.lon + x, s.lat + y)), "")); done += s }
+        return out }
+    private fun elements(s: String): List<JSONObject> = try { val a = JSONObject(s).getJSONArray("elements"); List(a.length()) { a.getJSONObject(it) } } catch (e: JSONException) { throw IOException("unreadable answer") }
+    private fun ways(ids: Collection<Long>) = ids.chunked(100).flatMap { elements(ask(Request.Builder().url("$api/api/0.6/ways.json?ways=${it.joinToString(",")}"))) }
+    private fun refs(o: JSONObject): List<Long> = o.optJSONArray("nodes")?.let { n -> List(n.length()) { n.getLong(it) } }.orEmpty()
+
+    // ---- the user's corrections: kept here, and read from the server for those sent before or from another phone
+    private val _mine = MutableStateFlow(try { val a = org.json.JSONArray(p.getString("mine", "[]")); List(a.length()) { a.getJSONObject(it) }.map { o -> fun spot(k: String) = o.optJSONArray(k)?.let { Spot(it.getDouble(0), it.getDouble(1)) }
+        Mine(o.getLong("set"), o.getLong("at"), o.getString("what"), o.getDouble("lat"), o.getDouble("lon"), spot("a"), spot("b"), o.getString("text"), o.getBoolean("watch"), o.getBoolean("ok"), o.getLong("asked")) } } catch (e: JSONException) { emptyList() })
+    /** Newest first. */ val mine: StateFlow<List<Mine>> = _mine
+    /** The one the user is just passing. */ val passing = MutableStateFlow<Mine?>(null)
+    private fun keep(l: List<Mine>) { _mine.value = l.sortedByDescending { it.set }; val a = org.json.JSONArray(); fun spot(s: Spot?) = s?.let { org.json.JSONArray().put(it.lat).put(it.lon) }
+        for (m in _mine.value) a.put(JSONObject().put("set", m.set).put("at", m.at).put("what", m.what).put("lat", m.lat).put("lon", m.lon).put("a", spot(m.a)).put("b", spot(m.b)).put("text", m.text).put("watch", m.watch).put("ok", m.ok).put("asked", m.asked)); p.edit().putString("mine", a.toString()).apply() }
+    fun add(m: Mine) = keep(_mine.value.filter { it.set != m.set } + m)
+    fun change(set: Long, f: (Mine) -> Mine) { keep(_mine.value.map { if (it.set == set) f(it) else it }); passing.value?.let { x -> if (x.set == set) passing.value = null } }
+    /** Asks the server for corrections made with Viaro that are not known here. */
+    suspend fun refresh(): Boolean { val name = p.getString("user", "").orEmpty(); if (name.isEmpty() || user.value.isEmpty()) return false
+        val l = try { withContext(Dispatchers.IO) { val a = JSONObject(ask(Request.Builder().url(Uri.parse("$api/api/0.6/changesets.json").buildUpon().appendQueryParameter("display_name", name).build().toString()))).getJSONArray("changesets"); List(a.length()) { a.getJSONObject(it) } } } catch (e: IOException) { Log.w("viaro", "osm: ${e.message}"); return false } catch (e: JSONException) { return false }
+        val new = l.mapNotNull { o -> val t = o.optJSONObject("tags"); val text = t?.optString("comment").orEmpty(); if (t == null || !t.optString("created_by").startsWith("Viaro") || o.optInt("changes_count") == 0 || !o.has("min_lat") || _mine.value.any { it.set == o.getLong("id") }) null else {
+            val at = try { java.time.Instant.parse(o.getString("created_at")).toEpochMilli() } catch (_: Exception) { 0L }; val what = if (text.startsWith("Speed limit")) "limit" else if (text.startsWith("Road name")) "name" else "data"
+            Mine(o.getLong("id"), at, what, (o.getDouble("min_lat") + o.getDouble("max_lat")) / 2, (o.getDouble("min_lon") + o.getDouble("max_lon")) / 2, null, null, text, what != "data" && System.currentTimeMillis() - at < 60 * 86_400_000L) } }
+        if (user.value.isEmpty()) return false; if (new.isNotEmpty()) keep(_mine.value + new); p.edit().putBoolean("read", true).apply(); return true }
+    /** Once, for corrections sent before Viaro kept them. */
+    suspend fun first() { if (possible && user.value.isNotEmpty() && !p.getBoolean("read", false)) refresh() }
+    /** One correction as it is on the server now. */
+    fun look(m: Mine): Look { val own = _mine.value.map { it.set }.toSet() + m.set
+        val sent = Regex("<(way|node) [^>]*>").findAll(ask(Request.Builder().url("$api/api/0.6/changeset/${m.set}/download"))).mapNotNull { x ->
+            fun of(k: String) = Regex("\\b$k=\"(\\d+)\"").find(x.value)?.groupValues?.get(1)?.toLong()
+            (of("id") ?: return@mapNotNull null) to (x.groupValues[1] to (of("version") ?: 0L)) }.toList()
+        val lines = sent.filter { it.second.first == "way" }.take(12); val points = sent.filter { it.second.first == "node" }
+        val now = (if (lines.isNotEmpty()) ways(lines.map { it.first }) else elements(ask(Request.Builder().url("$api/api/0.6/nodes.json?nodes=${points.take(12).joinToString(",") { "${it.first}" }}"))))
+        val later = now.any { o -> !o.optBoolean("visible", true) || (sent.firstOrNull { it.first == o.getLong("id") }?.let { o.getLong("version") > it.second.second } == true && o.optLong("changeset") !in own) }
+        val whole = lines.mapNotNull { l -> if (now.any { it.getLong("id") == l.first && it.optBoolean("visible", true) }) things(ask(Request.Builder().url("$api/api/0.6/way/${l.first}/full.json"))).firstOrNull { it.type == "way" && it.id == l.first } else null } + if (lines.isEmpty()) things(JSONObject().put("elements", org.json.JSONArray(now)).toString()) else emptyList()
+        val span = if (m.a != null && m.b != null) Cut.span(between(m.a, m.b, ArrayList()).distinctBy { it.type to it.id }, m.a, m.b) else null
+        val l = span?.parts?.map { it.way } ?: whole.filter { m.what == "limit" && it.tags["maxspeed"] == m.value }.ifEmpty { whole }; val x = l.maxByOrNull { it.metres }; val what = if (m.what == "data" && x?.road == true) "limit" else m.what; val line = span?.line ?: x?.line?.takeIf { x.type == "way" }.orEmpty()
+        val mid = if (span == null && x != null) Cut.point(x, (x.line.size - 1) / 2.0) else doubleArrayOf(m.lat, m.lon)
+        return Look(what, mid[0], mid[1], x?.name.orEmpty(), line, l.mapNotNull { if (what == "limit") it.tags["maxspeed"] else it.tags["name"] }.distinct(), later) }
+    /** Every position: is one of the user's corrections here? Asked once per passing, and not right after sending. */
+    fun pass(lat: Double, lon: Double) { val now = System.currentTimeMillis(); fun far(m: Mine) = listOfNotNull(Spot(m.lat, m.lon), m.a, m.b).minOf { metresBetween(it.lat, it.lon, lat, lon) }
+        passing.value?.let { if (far(it) > 800) passing.value = null; return }
+        val m = _mine.value.firstOrNull { it.watch && !it.ok && now - it.at > 3_600_000 && now - it.asked > 12 * 3_600_000L && far(it) < 120 } ?: return; change(m.set) { it.copy(asked = now) }; passing.value = m }
+
     // ---- sending
-    /** Sends one change and returns the number of the changeset. [old]: null for a new place at [lat], [lon]. [before]: number of a try whose end is not known. */
-    fun send(old: Thing?, tags: Map<String, String>, lat: Double, lon: Double, comment: String, before: Long): Long {
+    /** Cuts the roads of a stretch as they are now, with all bus lines and turn bans that use them. */
+    private fun plan(c: Change.Stretch): Cut.Plan { val x = Cut.cut(c.span) { limit(it.tags, c.value) ?: throw Changed() }
+        val now = ways(x.pieces.keys).associate { it.getLong("id") to it.getLong("version") }; if (x.versions.any { now[it.key] != it.value }) throw Changed()
+        val l = x.pieces.filter { it.value.size > 1 }.keys.flatMap { id -> elements(ask(Request.Builder().url("$api/api/0.6/way/$id/relations.json"))) }.distinctBy { it.getLong("id") }.map { o -> val m = o.getJSONArray("members"); val t = o.optJSONObject("tags") ?: JSONObject()
+            Relation(o.getLong("id"), o.getLong("version"), t.keys().asSequence().associateWith { t.getString(it) }, List(m.length()) { m.getJSONObject(it).let { y -> Member(y.getString("type"), y.getLong("ref"), y.getString("role")) } }) }
+        val need = Cut.neighbours(x, l); return Cut.relations(x, l, if (need.isEmpty()) emptyMap() else ways(need).associate { it.getLong("id") to refs(it) }) }
+    /** Sends one change and returns the number of the changeset. [before]: number of a try whose end is not known. */
+    fun send(c: Change, comment: String, before: Long): Long {
         if (before > 0 && arrived(before)) return before
         // The way as it is now, not as it was when the user began to type.
+        val old = (c as? Change.One)?.old; val plan = (c as? Change.Stretch)?.let { plan(it) }
         if (old != null) { val now = things(ask(Request.Builder().url("$api/api/0.6/${old.type}/${old.id}" + (if (old.type == "way") "/full" else "") + ".json"))).firstOrNull { it.type == old.type && it.id == old.id } ?: throw Changed(); if (now.version != old.version) throw Changed() }
         val set = ask(Request.Builder().url("$api/api/0.6/changeset/create").put("<osm><changeset>${xml(mapOf("created_by" to "Viaro ${BuildConfig.VERSION_NAME}", "comment" to comment, "source" to "survey"))}</changeset></osm>".toRequestBody(XML))).trim().toLongOrNull() ?: throw IOException("unreadable answer")
-        try { ask(Request.Builder().url("$api/api/0.6/changeset/$set/upload").post(change(old, tags, lat, lon, set).toRequestBody(XML))) }
+        try { ask(Request.Builder().url("$api/api/0.6/changeset/$set/upload").post((if (c is Change.One) change(old, c.tags, c.lat, c.lon, set) else Cut.xml(plan!!, set)).toRequestBody(XML))) }
         catch (e: IOException) { if (e is SignedOut) throw e; if (e is Changed || e is Refused) { close(set); throw e }
             if (try { arrived(set) } catch (_: IOException) { throw Unsure(set) }) { close(set); return set }  // it was the answer that got lost
             close(set); throw e }
@@ -143,9 +216,9 @@ class Edits(c: Context, private val settings: Settings) {
     companion object {
         const val BACK = "app.viaro:/osm"
         private val XML = "text/xml; charset=utf-8".toMediaType()
-        private fun esc(s: String) = buildString { for (c in s) when { c == '&' -> append("&amp;"); c == '<' -> append("&lt;"); c == '>' -> append("&gt;"); c == '"' -> append("&quot;"); c < ' ' -> append(' '); else -> append(c) } }
-        private fun xml(t: Map<String, String>) = t.entries.joinToString("") { (k, v) -> "<tag k=\"${esc(k)}\" v=\"${esc(v)}\"/>" }
-        private fun deg(d: Double) = String.format(Locale.ROOT, "%.7f", d)
+        fun esc(s: String) = buildString { for (c in s) when { c == '&' -> append("&amp;"); c == '<' -> append("&lt;"); c == '>' -> append("&gt;"); c == '"' -> append("&quot;"); c < ' ' -> append(' '); else -> append(c) } }
+        fun xml(t: Map<String, String>) = t.entries.joinToString("") { (k, v) -> "<tag k=\"${esc(k)}\" v=\"${esc(v)}\"/>" }
+        fun deg(d: Double) = String.format(Locale.ROOT, "%.7f", d)
         fun change(old: Thing?, tags: Map<String, String>, lat: Double, lon: Double, set: Long): String { val t = xml(tags)
             return "<osmChange version=\"0.6\" generator=\"Viaro\">" + when {
                 old == null -> "<create><node id=\"-1\" changeset=\"$set\" lat=\"${deg(lat)}\" lon=\"${deg(lon)}\">$t</node></create>"

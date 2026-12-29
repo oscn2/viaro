@@ -345,4 +345,26 @@
     <string name="ride_in">in %1$s</string>
     <string name="ride_moved">The platform has changed. The way is new.</string>
     <string name="edit_touch_data">Touch the place on the map.</string>
+    <string name="edit_whole">Whole road</string>
+    <string name="edit_from_to">From – to</string>
+    <string name="edit_begin">Touch the map where the limit begins.</string>
+    <string name="edit_end">The begin is set. Now touch where the limit ends.</string>
+    <string name="edit_end_unknown">You don\'t know the end? Choose the limit: it becomes a note for others.</string>
+    <string name="edit_part_now">%1$s, now: %2$s</string>
+    <string name="edit_move_end">Touch the map to move the nearer end.</string>
+    <string name="edit_again">Set begin and end again</string>
+    <string name="edit_far">Too far apart. Please do it in parts of up to 3 km.</string>
+    <string name="edit_no_way">No road joins these two places. Touch closer to the road.</string>
+    <string name="edit_cut">Only on these %1$s. The rest of the road stays as it is.</string>
+    <string name="edit_tangled">This road cannot be divided safely here. Please write a note.</string>
+    <string name="edit_redo">Was the stretch too long? Choose From – to, mark only the wrong part and give it the old limit.</string>
+    <string name="mine">My corrections</string>
+    <string name="mine_none">No corrections yet.</string>
+    <string name="mine_now">On the map now: %1$s</string>
+    <string name="mine_later">Somebody else has changed it since.</string>
+    <string name="mine_change">Change</string>
+    <string name="mine_watch">Ask me when I pass here</string>
+    <string name="mine_right">Is your correction right?</string>
+    <string name="mine_no">No, set a flag</string>
+    <string name="yes">Yes</string>
 </resources>

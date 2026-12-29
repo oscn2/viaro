@@ -214,7 +214,7 @@ class Session(private val app: ViaroApp) {
     }
 
     private fun onFix(f: Fix) {
-        lastFix = f.time.coerceAtLeast(lastFix)
+        lastFix = f.time.coerceAtLeast(lastFix); app.edits.pass(f.lat, f.lon)
         if (driving) step { Engine.tripUpdate(it.handle, f.lat, f.lon, f.speed, f.bearing, f.accuracy, f.time) }
         else if (f.speed > 3) scope.launch {
             val r = withContext(engine) { app.regions.at(f.lat, f.lon) } ?: run { _road.value = null; return@launch }; app.regions.prepare()

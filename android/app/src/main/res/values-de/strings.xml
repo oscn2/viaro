@@ -342,4 +342,26 @@
     <string name="ride_in">in %1$s</string>
     <string name="ride_moved">Das Gleis hat gewechselt. Der Weg ist neu.</string>
     <string name="edit_touch_data">Den Ort auf der Karte antippen.</string>
+    <string name="edit_whole">Ganze Strasse</string>
+    <string name="edit_from_to">Von – bis</string>
+    <string name="edit_begin">Auf der Karte antippen, wo das Limit beginnt.</string>
+    <string name="edit_end">Der Anfang ist gesetzt. Jetzt antippen, wo das Limit endet.</string>
+    <string name="edit_end_unknown">Ende unbekannt? Limit wählen: Daraus wird ein Hinweis für andere.</string>
+    <string name="edit_part_now">%1$s, jetzt: %2$s</string>
+    <string name="edit_move_end">Karte antippen, um das nähere Ende zu verschieben.</string>
+    <string name="edit_again">Anfang und Ende neu setzen</string>
+    <string name="edit_far">Zu weit auseinander. Bitte in Teilen bis 3 km.</string>
+    <string name="edit_no_way">Keine Strasse verbindet diese zwei Punkte. Bitte näher an der Strasse antippen.</string>
+    <string name="edit_cut">Nur auf diesen %1$s. Der Rest der Strasse bleibt, wie er ist.</string>
+    <string name="edit_tangled">Diese Strasse lässt sich hier nicht sicher teilen. Bitte einen Hinweis schreiben.</string>
+    <string name="edit_redo">War die Strecke zu lang? Von – bis wählen, nur den falschen Teil markieren und ihm das alte Limit geben.</string>
+    <string name="mine">Meine Korrekturen</string>
+    <string name="mine_none">Noch keine Korrekturen.</string>
+    <string name="mine_now">Jetzt auf der Karte: %1$s</string>
+    <string name="mine_later">Jemand anderes hat es seither geändert.</string>
+    <string name="mine_change">Ändern</string>
+    <string name="mine_watch">Beim Vorbeifahren nachfragen</string>
+    <string name="mine_right">Stimmt Ihre Korrektur?</string>
+    <string name="mine_no">Nein, Markierung setzen</string>
+    <string name="yes">Ja</string>
 </resources>

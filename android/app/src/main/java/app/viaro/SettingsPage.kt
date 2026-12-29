@@ -40,6 +40,7 @@ import kotlinx.coroutines.withContext
                 row("bookmark", stringResource(R.string.my_places), "${marks.size}") { onPage("places") }
                 row("route", stringResource(R.string.trips), if (s.logTrips || trips.isNotEmpty()) "${trips.size}" else off) { onPage("trips") }
                 row("flag", stringResource(R.string.flags), "${flags.count { !it.done }}") { onPage("flags") }
+                if (app.edits.possible && user.isNotEmpty()) { val mine by app.edits.mine.collectAsStateWithLifecycle(); row("pencil", stringResource(R.string.mine), "${mine.size}") { onPage("mine") } }
                 HorizontalDivider(Modifier.padding(vertical = 6.dp))
                 row("map", stringResource(R.string.set_maps), maps.joinToString { it.source.name }) { onPage("maps") }
                 row("peak", stringResource(R.string.map_look), stringResource(R.string.relief) + ": " + say(s.relief)) { sub = "map" }
