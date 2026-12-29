@@ -92,7 +92,7 @@ private val mainRoad = Color(0xFF1450A0)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(System.currentTimeMillis() + (left * 1000).toLong())), fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                Text(showTime(left) + " · " + showMetres(n?.left ?: t.metres), maxLines = 1)
+                Text(showTime(left) + " · " + showMetres(n?.left ?: t.metres), maxLines = 2)
                 if (stops.size > 1) Text(stringResource(R.string.via, stops[0].name), color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Icon(if (settings.voiceOn) Icons.volume else Icons.mute, stringResource(R.string.voice), Modifier.clip(CircleShape).clickable { settings.voiceOn = !settings.voiceOn; if (!settings.voiceOn) voice.stop() }.padding(12.dp).size(26.dp))
@@ -112,7 +112,8 @@ private val mainRoad = Color(0xFF1450A0)
         Row(verticalAlignment = Alignment.CenterVertically) { Text(stringResource(R.string.on_the_way), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium); IconButton(onClose) { Icon(Icons.close, stringResource(R.string.close)) } }
         val mode by session.mode.collectAsStateWithLifecycle(); val trip = (mode as? Mode.Driving)?.trip
         if (trip != null && session.remaining(trip).size > 1) TextButton({ session.skipStop(); onClose() }) { Text(stringResource(R.string.skip_stop, session.remaining(trip)[0].name)) }
-        if (kind == null) @OptIn(ExperimentalLayoutApi::class) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { kinds.forEach { (k, r) -> FilledTonalButton({ onTouch(); kind = k }, Modifier.height(52.dp)) { SignText(k.substringBefore(','), stringResource(r), size = 22.dp) } } }
+        // Two equal columns with room between them: to be hit without looking twice.
+        if (kind == null) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { kinds.chunked(2).forEach { two -> Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) { two.forEach { (k, r) -> FilledTonalButton({ onTouch(); kind = k }, Modifier.weight(1f).height(56.dp), contentPadding = PaddingValues(horizontal = 14.dp)) { SignText(k.substringBefore(','), stringResource(r), Modifier.fillMaxWidth(), size = 22.dp) } }; if (two.size == 1) Spacer(Modifier.weight(1f)) } } }
         if (kind == null && flags > 0) TextButton({ onTouch(); onFlags() }) { SignText("flag", stringResource(R.string.flags) + " ($flags)") }
         if (kind == null) Unit
         else if (found == null) LinearProgressIndicator(Modifier.fillMaxWidth())

@@ -38,17 +38,17 @@ private fun day(m: Mine) = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, Dat
 @Composable fun Watch(app: ViaroApp, m: Mine) = Row(Modifier.fillMaxWidth().clickable { app.edits.change(m.set) { it.copy(watch = !m.watch, ok = false, asked = 0) } }, verticalAlignment = Alignment.CenterVertically) { Text(stringResource(R.string.mine_watch), Modifier.weight(1f)); Switch(m.watch, { on -> app.edits.change(m.set) { it.copy(watch = on, ok = false, asked = 0) } }) }
 
 /** One correction: how the map has it now, and the way to change it. */
-@Composable fun MinePanel(app: ViaroApp, m: Mine, modifier: Modifier, onMark: (List<DoubleArray>) -> Unit, onPlace: (Double, Double) -> Unit, onClose: () -> Unit) {
+@Composable fun MinePanel(app: ViaroApp, m: Mine, modifier: Modifier, onMark: (Mark) -> Unit, onClose: () -> Unit) {
     val c = LocalContext.current; var look by remember(m.set) { mutableStateOf<Look?>(null) }; var failed by remember(m.set) { mutableStateOf(false) }; var again by remember(m.set) { mutableIntStateOf(0) }
-    DisposableEffect(m.set) { onDispose { onMark(emptyList()) } }
-    LaunchedEffect(m.set, again) { failed = false; onPlace(m.lat, m.lon); try { val l = withContext(Dispatchers.IO) { app.edits.look(m) }; look = l; if (l.line.size > 1) onMark(l.line) else onPlace(l.lat, l.lon) } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; android.util.Log.w("viaro", "osm: ${e.message}"); failed = true } }
+    DisposableEffect(m.set) { onDispose { onMark(Mark()) } }
+    LaunchedEffect(m.set, again) { failed = false; onMark(Mark(see = listOf(Spot(m.lat, m.lon)), zoom = 16.5)); try { val l = withContext(Dispatchers.IO) { app.edits.look(m) }; look = l; onMark(if (l.line.size > 1) Mark(l.line, if (m.a != null && m.b != null) l.line.let { x -> listOf(Pin("begin", x.first()[0], x.first()[1]), Pin("end", x.last()[0], x.last()[1])) } else emptyList(), if (l.what == "limit") l.now.singleOrNull().orEmpty() else "", see = l.line.map { Spot(it[0], it[1]) }) else Mark(pins = listOf(Pin("place", l.lat, l.lon)), see = listOf(Spot(l.lat, l.lon)))) } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; android.util.Log.w("viaro", "osm: ${e.message}"); failed = true } }
     ElevatedCard(modifier) { Column(Modifier.padding(14.dp), Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { SignText("pencil", title(m), style = MaterialTheme.typography.titleMedium); Text(day(m), style = MaterialTheme.typography.bodySmall) }; IconButton(onClose) { Icon(Icons.close, stringResource(R.string.close)) } }
         val l = look
         if (failed) { Text(stringResource(R.string.edit_no_net)); OutlinedButton({ again++ }) { Text(stringResource(R.string.retry)) } } else if (l == null) { Text(stringResource(R.string.edit_loading)); LinearProgressIndicator(Modifier.fillMaxWidth()) }
         else { Text(stringResource(R.string.mine_now, l.now.joinToString().ifEmpty { stringResource(R.string.edit_none) })); if (l.later) Text(stringResource(R.string.mine_later), color = MaterialTheme.colorScheme.error) }
         Watch(app, m)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Button({ if (l != null) { onClose(); app.edits.task.value = Task(l.what, l.lat, l.lon, name = l.name, span = m.a != null && m.b != null, a = m.a, b = m.b, redo = m.set) } }, enabled = l != null) { SignText("pencil", stringResource(R.string.mine_change)) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Button({ if (l != null) { onClose(); app.edits.task.value = Task(l.what, l.lat, l.lon, name = l.name, a = m.a, b = m.b, redo = m.set) } }, enabled = l != null) { SignText("pencil", stringResource(R.string.mine_change)) }
             OutlinedButton({ try { c.startActivity(Intent(Intent.ACTION_VIEW, app.edits.page(m.set))) } catch (_: Exception) {} }) { Text("openstreetmap.org") } }
     } }
 }

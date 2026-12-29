@@ -55,13 +55,16 @@ class Thing(val type: String, val id: Long, val version: Long, val tags: Map<Str
     }
 }
 
-/** What the user is correcting: "limit", "name", "data" (an existing place) or "new". [flag]: the flag it began with, or 0. */
+/** What the user is correcting: "limit", "name", "data" (an existing place) or "new". [flag]: the flag it began with, or 0.
+ *  One question at a time: [step] counts from 0, the last one is the preview. A limit asks for the number, the begin, the end; the others for the place, then what is there. */
 data class Task(val what: String, val lat: Double, val lon: Double, val heading: Double = -1.0, val name: String = "", val flag: Long = 0,
-    /** A limit only from [a] to [b]. [redo]: the own correction that is being changed. */
-    val span: Boolean = false, val a: Spot? = null, val b: Spot? = null, val redo: Long = 0) {
-    /** The map was touched: the beginning, then the end, then whichever is nearer. */
-    fun touched(la: Double, lo: Double): Task { val s = Spot(la, lo); fun far(x: Spot) = metresBetween(x.lat, x.lon, la, lo)
-        return if (what != "limit" || !span) copy(lat = la, lon = lo, heading = -1.0, name = "") else if (a == null) copy(a = s) else if (b == null) copy(b = s) else if (far(a) <= far(b)) copy(a = s) else copy(b = s) }
+    /** The limit [value] holds from [a] to [b], or on the [whole] road at [a]. [redo]: the own correction that is being changed. [sent]: number of the changeset once it is done. */
+    val step: Int = 0, val value: String = "", val a: Spot? = null, val b: Spot? = null, val whole: Boolean = false, val redo: Long = 0, val sent: Long = 0) {
+    val last get() = if (what == "limit") 3 else 2
+    /** The map was touched: sets only what is being asked for right now. */
+    fun touched(la: Double, lo: Double) = when { sent > 0 -> this; what == "limit" -> if (step == 1) copy(a = Spot(la, lo)) else if (step == 2) copy(b = Spot(la, lo)) else this
+        step == 0 -> copy(lat = la, lon = lo, heading = -1.0, name = ""); else -> this }
+    fun back(): Task? = if (sent > 0 || step == 0) null else copy(step = if (what == "limit" && step == 3 && whole) 1 else step - 1)
 }
 
 /** What is sent at once: one thing with other tags (or a new place), or another limit on a stretch. */

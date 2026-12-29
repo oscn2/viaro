@@ -21,4 +21,4 @@ for i in $(seq 8); do $A shell input keyevent HOME; start >/dev/null; $A shell "
 $A shell settings put global always_finish_activities 0
 p2=$($A shell pidof $PKG); echo "screen re-created: 8, process before/after: $p1 / $p2"
 sleep 1; c=$($A logcat -d -b crash | grep -cE "FATAL|signal|Process:"); a=$($A logcat -d | grep -c "ANR in $PKG"); echo "crashes: $c, freezes: $a"
-[ "$bad$c$a" = 000 ] && [ "$p0" = "$p1" ] && [ "$p1" = "$p2" ] && echo PASSED || { echo FAILED; $A logcat -d -b crash | head -40; exit 1; }
+[ -n "$p0" ] && [ "$bad$c$a" = 000 ] && [ "$p0" = "$p1" ] && [ "$p1" = "$p2" ] && echo PASSED || { echo FAILED; $A logcat -d -b crash | head -40; exit 1; }

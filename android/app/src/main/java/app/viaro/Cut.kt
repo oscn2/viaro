@@ -33,6 +33,8 @@ object Cut {
         val n = w.line.size - 1.0; val i = floor(at).toInt().coerceAtMost(w.line.size - 2); val t = at - i; val l = leg(w, i)
         at = when { metres(w, 0.0, at) < 10 -> 0.0; metres(w, at, n) < 10 -> n; t * l < 4 -> i.toDouble(); (1 - t) * l < 4 -> i + 1.0; key(w.refs[i], w.refs[i + 1]) in shared -> if (t < .5) i.toDouble() else i + 1.0; else -> at }
         return Near(w, at, best) }
+    /** The place on the nearest road, or null when there is none close by. */
+    fun snap(all: List<Thing>, s: Spot): Spot? = all.filter(::usable).map { near(it, s, emptySet()) }.filter { it.away < 40 }.minByOrNull { it.away }?.let { val p = point(it.way, it.at); Spot(p[0], p[1]) }
     private fun key(a: Long, b: Long) = if (a < b) a to b else b to a
 
     private class Edge(val to: Long, val way: Thing, val i: Int, val j: Int)
