@@ -89,6 +89,25 @@ int main(int c, char** v) try {
     std::string const js = t.json(); std::printf("%s ", js.substr(js.find("\"up\""), 24).c_str());
     std::printf("%.2f km %.0f min, ends %.0f m away; %.0f ms, %zu steps, %zu turns\n", t.guide().metres() / 1000, t.guide().seconds() / 60, [&] { Pt e = t.guide().pts.back(), w = project(x, y); return std::hypot(double(e.x) - w.x, double(e.y) - w.y) * metresPerUnit(w.y); }(), t2 - t1, all->net->settled, t.guide().turns.size()); return 0;
   }
+  if (cmd == "through" && c >= 5) {  // through file lat,lon[:metres] ... : stops, with metres only an area to come through
+    std::vector<double> pts, wide; for (int i = 3; i < c; ++i) { double a, b, m = 0; if (std::sscanf(v[i], "%lf,%lf:%lf", &a, &b, &m) < 2) return 1; pts.push_back(a); pts.push_back(b); if (i > 3) wide.push_back(m); }
+    auto all = std::make_shared<Atlas const>(std::vector{std::make_shared<Region const>(v[2])}); auto t1 = now(); Trip t(all, pts, -1, {}, nullptr, wide); auto t2 = now(); auto const& g = t.guide();
+    for (auto const& m : g.turns) { double la, lo; unproject(g.pointAt(m.at), la, lo); std::printf("%8.0f %-12s %s|%s  %.5f,%.5f\n", m.at, kTurnNames[size_t(m.turn)], m.ref.c_str(), m.name.c_str(), la, lo); }
+    for (size_t i = 0; i < g.stops.size(); ++i) { double la, lo; Pt const at = g.pointAt(g.stops[i]), w = project(pts[i * 2 + 2], pts[i * 2 + 3]); unproject(at, la, lo); std::printf("stop %zu at %.0f m: %.5f,%.5f, %.0f m from its middle, road %s\n", i, g.stops[i], la, lo, std::hypot(double(at.x) - w.x, double(at.y) - w.y) * metresPerUnit(w.y), std::string(g.stretch(g.stops[i]).name).c_str()); }
+    std::printf("%.1f km %.0f min, %.0f ms, %zu steps\n", g.metres() / 1000, g.seconds() / 60, t2 - t1, all->net->settled); return 0;
+  }
+  if (cmd == "areas" && c >= 4) {  // areas file n : random routes through an area. With shortcuts and without the same, never dearer than through single roads there
+    Pack p(v[2]); Roads r(p); Overlay ov(p, r); Router fast(r), slow(r); fast.overlay = &ov; std::srand(c > 4 ? unsigned(std::atoi(v[4])) : 5); int const n = std::atoi(v[3]); int bad = 0, had = 0; double tf = 0, most = 0, td = 0; std::vector<Pt> l;
+    for (int i = 0; i < n; ++i) {
+      auto pick = [&] { auto const& x = r.nodes[(size_t(std::rand()) << 16 ^ size_t(std::rand())) % r.meta.nodes]; return Pt{x.x + 40, x.y - 60}; }; Pt const a = pick(), b = pick(); Area const m{pick(), 300. + std::rand() % 4000}; RouteOptions o; o.noMotorway = i % 4 == 3;
+      auto t1 = now(); auto x = fast.route(a, b, -1, o, {}, &m); auto t2 = now(); auto y = slow.route(a, b, -1, o, {}, &m); auto t3 = now(); auto z = fast.route(a, b, -1, o); auto t4 = now(); tf += t2 - t1; td += t4 - t3; most = std::max(most, t2 - t1);
+      if (x.parts.empty() != y.parts.empty() || x.cost != y.cost) { ++bad; std::printf("different: %u / %u\n", x.cost, y.cost); continue; } if (x.parts.empty()) continue; ++had;
+      auto const in = fast.inside(m); if (!std::binary_search(in.begin(), in.end(), x.parts[x.pass].half >> 1) || x.cost < z.cost) { ++bad; std::printf("not through the area\n"); }
+      for (size_t k = 1; k < x.parts.size(); ++k) if (r.head(x.parts[k - 1].half) != r.tail(x.parts[k].half) || fast.turnCost(x.parts[k - 1].half, x.parts[k].half) >= Router::kNever) { ++bad; std::printf("not joined\n"); break; }
+      for (int k = 0; k < 6; ++k) { uint32_t const e = in[size_t(std::rand()) % in.size()]; l.clear(); r.shape(e * 2, l); if (l.size() < 3) continue; Pt const q = l[l.size() / 2]; auto u = fast.route(a, q, -1, o), w = fast.route(q, b, -1, o); if (u.parts.empty() || w.parts.empty() || u.parts.back().half != w.parts[0].half || u.parts.back().half >> 1 != e) continue; if (x.cost > u.cost + w.cost + 200) { ++bad; std::printf("cheaper through one road: %u, %u\n", x.cost, u.cost + w.cost); } }
+    }
+    std::printf("%d routes through areas, %d wrong; %.1f ms (worst %.1f), without an area %.1f ms\n", had, bad, tf / n, most, td / n); return bad != 0;
+  }
   if (cmd == "across" && c >= 5) {  // across lat,lon lat,lon file... : instructions for a route through several files
     double a, b, x, y; if (std::sscanf(v[2], "%lf,%lf", &a, &b) != 2 || std::sscanf(v[3], "%lf,%lf", &x, &y) != 2) return 1; auto t0 = now(); auto all = atlas(4); auto t1 = now(); Trip t(all, {a, b, x, y}, -1, {}); auto t2 = now();
     for (auto const& m : t.guide().turns) { double la, lo; unproject(t.guide().pointAt(m.at), la, lo); std::printf("%8.0f %-12s %s|%s %s  %.5f,%.5f\n", m.at, kTurnNames[size_t(m.turn)], m.ref.c_str(), m.name.c_str(), m.sign.to.c_str(), la, lo); }

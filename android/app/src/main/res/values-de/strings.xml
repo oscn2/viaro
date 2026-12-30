@@ -58,7 +58,6 @@
     <string name="now_lane">Jetzt</string>
     <string name="then">dann</string>
     <string name="on_the_way">Unterwegs</string>
-    <string name="skip_stop">Halt auslassen: %s</string>
     <string name="nothing_ahead">Auf dieser Route kommt nichts mehr.</string>
     <string name="end">Ende</string>
     <string name="end_sure">Wirklich?</string>
@@ -380,4 +379,19 @@
     <string name="edit_redo">War die Strecke zu lang? Das alte Limit wählen, dann nur den falschen Teil markieren.</string>
     <string name="edit_comment_change">Kommentar ändern</string>
     <string name="edit_to_flag">Meine Markierung zeigen</string>
+    <string name="stops">Zwischenziele</string>
+    <string name="stop_add">Zwischenziel</string>
+    <string name="stop_search">Ort oder Adresse unterwegs</string>
+    <string name="stop_area">Gebiet</string>
+    <string name="stop_exact">Genauer Ort</string>
+    <string name="stop_area_text">Im Umkreis von %s vorbei</string>
+    <string name="stop_exact_text">Genau dorthin</string>
+    <string name="stop_remove">Zwischenziel entfernen</string>
+    <string name="stop_smaller">Kleiner</string>
+    <string name="stop_bigger">Grösser</string>
+    <string name="stop_earlier">Früher</string>
+    <string name="stop_later">Später</string>
+    <string name="stop_skip">Auslassen</string>
+    <string name="stop_skipped">%s ausgelassen</string>
+    <string name="undo">Rückgängig</string>
 </resources>

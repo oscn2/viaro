@@ -25,6 +25,7 @@ class Trip(val handle: Long, val targets: List<Place>, /** 0 car, 1 bicycle, 2 f
     /** Metres of climbing and going down; only for bicycle and foot. */
     val up: Int; val down: Int
     val metres: Double; val seconds: Double; val turns: List<Maneuver>; val hints: List<Hint>; val cams: List<Cam>; /** Like "A 1". */ val motorways: List<String>
+    /** Where each target is reached, in metres from the start. */ val stops: List<Double>
     /** lat, lon, metres, ... */
     val line: DoubleArray = Engine.tripLine(handle) ?: throw java.io.IOException("route is gone")
     val points get() = line.size / 3
@@ -35,9 +36,12 @@ class Trip(val handle: Long, val targets: List<Place>, /** 0 car, 1 bicycle, 2 f
         fun <T> JSONArray.each(f: (JSONObject) -> T) = List(length()) { f(getJSONObject(it)) }
         turns = o.getJSONArray("turns").each { Maneuver(it.getString("t"), it.getDouble("at"), it.getDouble("lane"), it.getInt("exit"), it.getInt("angle"), it.getString("name"), it.getString("ref"), it.getString("nr"), it.getString("junction"), lanes(it), sign(it, "sign"), sign(it, "other")) }
         cams = o.getJSONArray("cams").let { a -> List(a.length()) { i -> a.getJSONArray(i).let { Cam(it.getDouble(0), it.getInt(1), it.getInt(2)) } } }
+        stops = o.getJSONArray("stops").let { a -> List(a.length()) { a.getDouble(it) } }
         motorways = o.optString("motorways").split(';').map { it.trim() }.filter { it.isNotEmpty() }
         hints = o.getJSONArray("hints").each { Hint(it.getDouble("at"), it.getString("nr"), it.getString("junction"), lanes(it), sign(it, "sign"), sign(it, "other")) }
     }
+    /** The place where one arrives at [m]. */
+    fun targetAt(m: Double) = targets.indices.filter { targets[it].area == 0 }.minByOrNull { kotlin.math.abs((stops.getOrNull(it) ?: metres) - m) }?.let { targets[it] } ?: targets.last()
     /** Index of the last point at or before [m]. */
     fun indexAt(m: Double): Int { var a = 0; var b = points - 1; while (a < b) { val k = (a + b + 1) / 2; if (line[k * 3 + 2] <= m) a = k else b = k - 1 }; return a.coerceAtMost(points - 2).coerceAtLeast(0) }
     /** Fills lat, lon, bearing into [out]. */

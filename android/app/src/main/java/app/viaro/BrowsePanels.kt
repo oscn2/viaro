@@ -46,7 +46,7 @@ import java.util.Date
     if (p.metres >= 0) Text(showMetres(p.metres), Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodyMedium)
 }
 
-@Composable fun SearchScreen(app: ViaroApp, centre: () -> Pair<Double, Double>, onClose: () -> Unit, onPlaces: () -> Unit, onPick: (Place) -> Unit) {
+@Composable fun SearchScreen(app: ViaroApp, centre: () -> Pair<Double, Double>, onClose: () -> Unit, onPlaces: () -> Unit, hint: Int = R.string.search_hint, onType: () -> Unit = {}, onPick: (Place) -> Unit) {
     var q by rememberSaveable { mutableStateOf("") }; var found by remember { mutableStateOf<List<Place>>(emptyList()) }; var asked by remember { mutableStateOf("") }
     val marks by app.bookmarks.all.collectAsStateWithLifecycle(); val topics by app.bookmarks.topics.collectAsStateWithLifecycle(); val focus = remember { FocusRequester() }; val near = remember { app.locator.fix.value?.let { it.lat to it.lon } ?: centre() }
     LaunchedEffect(Unit) { delay(80); try { focus.requestFocus() } catch (_: IllegalStateException) {} }
@@ -61,7 +61,7 @@ app.regions.all.value.flatMap { r -> try { Place.answers(Engine.find(r.handle, t
         asked = text
     }
     Surface(Modifier.fillMaxSize()) { Column(Modifier.safeDrawingPadding()) {
-        OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth().padding(10.dp).focusRequester(focus), singleLine = true, placeholder = { Text(stringResource(R.string.search_hint)) },
+        OutlinedTextField(q, { q = it; onType() }, Modifier.fillMaxWidth().padding(10.dp).focusRequester(focus), singleLine = true, placeholder = { Text(stringResource(hint)) },
             leadingIcon = { IconButton(onClose) { Icon(Icons.back, stringResource(R.string.close)) } }, trailingIcon = { if (q.isNotEmpty()) IconButton({ q = "" }) { Icon(Icons.close, stringResource(R.string.clear)) } },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { found.firstOrNull()?.let(onPick) }))
         if (q.isBlank()) {
@@ -126,16 +126,22 @@ app.regions.all.value.flatMap { r -> try { Place.answers(Engine.find(r.handle, t
     return false
 }
 
-@Composable fun PreviewPanel(app: ViaroApp, m: Mode.Preview, modifier: Modifier = Modifier) = ElevatedCard(modifier) { Column(Modifier.padding(16.dp), Arrangement.spacedBy(10.dp)) {
-    val s = app.session; val t = m.trip
+@Composable fun PreviewPanel(app: ViaroApp, m: Mode.Preview, modifier: Modifier = Modifier, onStop: (Place?) -> Unit, onAdd: () -> Unit) = ElevatedCard(modifier) { Column(Modifier.padding(16.dp), Arrangement.spacedBy(10.dp)) {
+    val s = app.session; val t = m.trip; val draft by s.draft.collectAsStateWithLifecycle()
     Row { Column(Modifier.weight(1f)) { Text(showTime(t.seconds) + "  ·  " + showMetres(t.metres), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         Text(t.targets.last().name + " · " + stringResource(R.string.arrival, DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(System.currentTimeMillis() + (t.seconds * 1000).toLong()))), maxLines = 1, overflow = TextOverflow.Ellipsis) }
         IconButton({ s.browse() }) { Icon(Icons.close, stringResource(R.string.close)) } }
+    // The start button stays in view, however much there is above it.
+    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), Arrangement.spacedBy(10.dp)) {
+    var stop by remember { mutableStateOf<Place?>(null) }; DisposableEffect(Unit) { onDispose { onStop(null) } }
+    StopList(draft ?: t.targets, draft != null, onAdd, { stop = it; onStop(it) }) { s.change(it) }
+    if (stop == null) {  // while a stop is being set, the map needs the room
     val troubles by s.troubles.collectAsStateWithLifecycle(); TroubleSummary(s, troubles)
     if (t.way != 0 && (t.up > 5 || t.down > 5)) Climb(t.up, t.down)
     val end = t.targets.last(); Ways(app, end.lat, end.lon) { if (!it) s.stopCountdown() else if (app.settings.way != 3) s.plan(t.targets) else if (app.settings.transitKnown) s.ride(end) else s.show(end) }
     if (m.countdown == null && t.way == 0) Avoid(app.settings) { s.plan(t.targets) }
-    Button({ s.start() }, Modifier.fillMaxWidth().height(58.dp)) { Text(stringResource(R.string.start) + (m.countdown?.let { "  ($it)" } ?: ""), fontSize = 20.sp) }
+    } }
+    Button({ s.start() }, Modifier.fillMaxWidth().height(58.dp), enabled = draft == null) { Text(stringResource(R.string.start) + (m.countdown?.let { "  ($it)" } ?: ""), fontSize = 20.sp) }
     m.countdown?.let { LinearProgressIndicator({ it / Session.COUNTDOWN.toFloat() }, Modifier.fillMaxWidth()) }
 } }
 

@@ -61,7 +61,6 @@
     <string name="now_lane">Now</string>
     <string name="then">then</string>
     <string name="on_the_way">On the way</string>
-    <string name="skip_stop">Skip stop: %s</string>
     <string name="nothing_ahead">Nothing ahead on this route.</string>
     <string name="end">End</string>
     <string name="end_sure">Really?</string>
@@ -383,4 +382,19 @@
     <string name="edit_redo">Was the stretch too long? Choose the old limit, then mark only the wrong part.</string>
     <string name="edit_comment_change">Change the comment</string>
     <string name="edit_to_flag">Show my flag</string>
+    <string name="stops">Stops</string>
+    <string name="stop_add">Add a stop</string>
+    <string name="stop_search">Town or address on the way</string>
+    <string name="stop_area">Area</string>
+    <string name="stop_exact">Exact place</string>
+    <string name="stop_area_text">Pass within %s</string>
+    <string name="stop_exact_text">Go right there</string>
+    <string name="stop_remove">Remove stop</string>
+    <string name="stop_smaller">Smaller</string>
+    <string name="stop_bigger">Bigger</string>
+    <string name="stop_earlier">Earlier</string>
+    <string name="stop_later">Later</string>
+    <string name="stop_skip">Skip</string>
+    <string name="stop_skipped">%s skipped</string>
+    <string name="undo">Undo</string>
 </resources>

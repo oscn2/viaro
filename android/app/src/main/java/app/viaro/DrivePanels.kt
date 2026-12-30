@@ -53,7 +53,7 @@ private val mainRoad = Color(0xFF1450A0)
             Column(Modifier.padding(start = 12.dp).weight(1f)) {
                 Text(if (n.inLane || n.toNext < 15) stringResource(R.string.now_lane) else showMetres(n.toNext), color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                 val road = listOf(m.ref, m.name).filter { it.isNotEmpty() }.joinToString("  ")
-                val last = m.type == "arrive"; Text(if (last) t.targets.getOrNull(t.targets.size - n.stops.coerceAtLeast(1))?.name ?: "" else if (road.isEmpty() || m.sign != null && m.sign.to.isNotEmpty()) Words.turn(LocalContext.current, m) else road, color = Color(0xFFD5DCE6), fontSize = 18.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                val last = m.type == "arrive"; Text(if (last) placeName(t.targetAt(m.at)) else if (road.isEmpty() || m.sign != null && m.sign.to.isNotEmpty()) Words.turn(LocalContext.current, m) else road, color = Color(0xFFD5DCE6), fontSize = 18.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
         val near = if (m.type.startsWith("exit") || m.type.startsWith("keep")) 3000 else 1200
@@ -84,16 +84,16 @@ private val mainRoad = Color(0xFF1450A0)
 }
 
 /** Arrival, distance left, and what one can do on the way. */
-@Composable fun TripBar(t: Trip, n: NavState?, session: Session, settings: Settings, modifier: Modifier = Modifier, onAlong: () -> Unit) {
+@Composable fun TripBar(t: Trip, n: NavState?, session: Session, settings: Settings, modifier: Modifier = Modifier, onStops: () -> Unit, onAlong: () -> Unit) {
     val voice = (LocalContext.current.applicationContext as ViaroApp).voice; var sure by remember { mutableStateOf(false) }
     LaunchedEffect(sure) { if (sure) { kotlinx.coroutines.delay(5000); sure = false } }
     ElevatedCard(modifier) { Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
-        val left = n?.seconds ?: t.seconds; val stops = session.remaining(t)
+        val left = n?.seconds ?: t.seconds; val draft by session.draft.collectAsStateWithLifecycle(); val stops = draft ?: session.remaining(t); val gone by session.skipped.collectAsStateWithLifecycle()
+        NextStop(stops, gone, session, onStops)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(System.currentTimeMillis() + (left * 1000).toLong())), fontSize = 24.sp, fontWeight = FontWeight.Bold)
                 Text(showTime(left) + " · " + showMetres(n?.left ?: t.metres), maxLines = 2)
-                if (stops.size > 1) Text(stringResource(R.string.via, stops[0].name), color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Icon(if (settings.voiceOn) Icons.volume else Icons.mute, stringResource(R.string.voice), Modifier.clip(CircleShape).clickable { settings.voiceOn = !settings.voiceOn; if (!settings.voiceOn) voice.stop() }.padding(12.dp).size(26.dp))
             FilledTonalButton(onAlong, contentPadding = PaddingValues(horizontal = 14.dp)) { Text(stringResource(R.string.on_the_way)) }
@@ -104,17 +104,16 @@ private val mainRoad = Color(0xFF1450A0)
 }
 
 /** Fuel, parking, food ... ahead on the route; one tap adds a stop. */
-@Composable fun AlongPanel(session: Session, modifier: Modifier = Modifier, onTouch: () -> Unit, flags: Int, onFlags: () -> Unit, onClose: () -> Unit) {
+@Composable fun AlongPanel(session: Session, modifier: Modifier = Modifier, onTouch: () -> Unit, flags: Int, onFlags: () -> Unit, onStops: () -> Unit, onClose: () -> Unit) {
     val kinds = listOf("fuel" to R.string.k_fuel, "charging" to R.string.k_charging, "rest_area,services" to R.string.k_rest, "parking" to R.string.k_parking, "restaurant,fast_food,cafe" to R.string.k_food, "toilets" to R.string.k_toilets, "supermarket" to R.string.k_supermarket)
     var kind by remember { mutableStateOf<String?>(null) }; var found by remember { mutableStateOf<List<Place>?>(null) }
     LaunchedEffect(kind) { found = null; kind?.let { found = session.along(it) } }
     ElevatedCard(modifier) { Column(Modifier.padding(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) { Text(stringResource(R.string.on_the_way), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium); IconButton(onClose) { Icon(Icons.close, stringResource(R.string.close)) } }
-        val mode by session.mode.collectAsStateWithLifecycle(); val trip = (mode as? Mode.Driving)?.trip
-        if (trip != null && session.remaining(trip).size > 1) TextButton({ session.skipStop(); onClose() }) { Text(stringResource(R.string.skip_stop, session.remaining(trip)[0].name)) }
         // Two equal columns with room between them: to be hit without looking twice.
         if (kind == null) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { kinds.chunked(2).forEach { two -> Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) { two.forEach { (k, r) -> FilledTonalButton({ onTouch(); kind = k }, Modifier.weight(1f).height(56.dp), contentPadding = PaddingValues(horizontal = 14.dp)) { SignText(k.substringBefore(','), stringResource(r), Modifier.fillMaxWidth(), size = 22.dp) } }; if (two.size == 1) Spacer(Modifier.weight(1f)) } } }
-        if (kind == null && flags > 0) TextButton({ onTouch(); onFlags() }) { SignText("flag", stringResource(R.string.flags) + " ($flags)") }
+        if (kind == null) Row(Modifier.padding(top = 10.dp), Arrangement.spacedBy(10.dp)) { FilledTonalButton({ onTouch(); onStops() }, Modifier.weight(1f).height(56.dp), contentPadding = PaddingValues(horizontal = 14.dp)) { SignText("area", stringResource(R.string.stops), Modifier.fillMaxWidth(), size = 22.dp) }
+            if (flags > 0) FilledTonalButton({ onTouch(); onFlags() }, Modifier.weight(1f).height(56.dp), contentPadding = PaddingValues(horizontal = 14.dp)) { SignText("flag", stringResource(R.string.flags) + " ($flags)", Modifier.fillMaxWidth(), size = 22.dp) } else Spacer(Modifier.weight(1f)) }
         if (kind == null) Unit
         else if (found == null) LinearProgressIndicator(Modifier.fillMaxWidth())
         else if (found!!.isEmpty()) Text(stringResource(R.string.nothing_ahead), Modifier.padding(12.dp))

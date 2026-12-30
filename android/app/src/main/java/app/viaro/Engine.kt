@@ -33,7 +33,7 @@ object Engine {
     @Throws(IOException::class) external fun describe(handle: Long, lat: Double, lon: Double, metres: Double): ByteArray?
     @Throws(IOException::class) external fun roadAt(handle: Long, lat: Double, lon: Double, heading: Double): ByteArray?
     /** Goes from region to region as needed; pass all of them. [points]: lat, lon, ... from start to destination. [avoid]: 1 motorway, 2 toll, 4 ferry, 8 unpaved; plus 16 for bicycle, 32 for foot. A trip keeps its region alive. */
-    @Throws(IOException::class) external fun route(regions: LongArray, points: DoubleArray, heading: Double, avoid: Int): Long
+    @Throws(IOException::class) external fun route(regions: LongArray, points: DoubleArray, areas: DoubleArray, heading: Double, avoid: Int): Long
     external fun closeTrip(trip: Long)
     /** Traffic messages are kept once for all regions; [route] uses what is known at that moment. */
     @Throws(IOException::class) external fun trafficTables(dir: String)

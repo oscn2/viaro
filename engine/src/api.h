@@ -34,9 +34,10 @@ public:
 };
 class Trip {
 public:
-  Trip(std::shared_ptr<Region const> r, std::vector<double> const& points, double heading, RouteOptions const& o, std::shared_ptr<TrafficNow const> traffic = nullptr) : Trip(std::make_shared<Atlas const>(std::vector{std::move(r)}), points, heading, o, std::move(traffic)) {}
+  Trip(std::shared_ptr<Region const> r, std::vector<double> const& points, double heading, RouteOptions const& o, std::shared_ptr<TrafficNow const> traffic = nullptr, std::vector<double> const& areas = {}) : Trip(std::make_shared<Atlas const>(std::vector{std::move(r)}), points, heading, o, std::move(traffic), areas) {}
   // points: lat, lon, ... start, stops, destination. Throws Error with "no route" when there is none.
-  Trip(std::shared_ptr<Atlas const> all, std::vector<double> const& points, double heading, RouteOptions const& o, std::shared_ptr<TrafficNow const> traffic = nullptr);
+  // areas: for each place after the start 0, or the metres around it that are enough to come through (never the last).
+  Trip(std::shared_ptr<Atlas const> all, std::vector<double> const& points, double heading, RouteOptions const& o, std::shared_ptr<TrafficNow const> traffic = nullptr, std::vector<double> const& areas = {});
   // Messages ahead of the driver as JSON; `new` marks those the route was not calculated with.
   std::string troubles(TrafficNow const& t, double at) const;
   std::string json() const;  // with "cams": [[metres from the start, limit, number], ...]

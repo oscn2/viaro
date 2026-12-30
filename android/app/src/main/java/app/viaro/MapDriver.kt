@@ -21,6 +21,7 @@ import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.FillLayer
 import org.maplibre.android.style.layers.HillshadeLayer
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
@@ -87,7 +88,7 @@ class MapDriver(private val c: Context, private val session: Session, private va
         style = s; dark = night
         s.addImage("puck", arrow(c, 34f)); s.addImage("pin", pin(c, 0xFFD32F2F.toInt())); s.addImage("mark", pin(c, 0xFFF57C00.toInt())); s.addImage("home", pin(c, 0xFF1565C0.toInt())); s.addImage("head", head(c))
         s.addImage("begin", letter(c, 0xFF2E7D32.toInt(), "A")); s.addImage("end", letter(c, 0xFFC62828.toInt(), "B")); s.addImage("flag", flag(c))
-        for (id in listOf("ghost", "way", "edit", "spots", "trace", "route", "trouble", "passed", "turn", "turnhead", "pins", "marks", "puck")) s.addSource(GeoJsonSource(id))
+        for (id in listOf("areas", "ghost", "way", "edit", "spots", "trace", "route", "trouble", "passed", "turn", "turnhead", "pins", "marks", "puck")) s.addSource(GeoJsonSource(id))
         val below = "waterway_name"; val w = { extra: Float -> Expression.interpolate(Expression.exponential(1.4f), Expression.zoom(), Expression.stop(6, 3f + extra), Expression.stop(13, 6f + extra), Expression.stop(17, 14f + extra * 1.5f), Expression.stop(19, 26f + extra * 2)) }
         fun line(id: String, src: String, colour: String, extra: Float) = s.addLayerBelow(LineLayer(id, src).withProperties(lineColor(colour), lineWidth(w(extra)), lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND)), below)
         line("trace_case", "trace", if (night) "#3A1E5C" else "#5B2A91", 2f); line("trace", "trace", if (night) "#B98AF0" else "#9355DB", 0f)
@@ -96,6 +97,7 @@ class MapDriver(private val c: Context, private val session: Session, private va
         s.addLayerBelow(LineLayer("turn_case", "turn").withProperties(lineColor("#23324A"), lineWidth(w(1f)), lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND)).apply { minZoom = 14f }, below)
         s.addLayerBelow(LineLayer("turn", "turn").withProperties(lineColor("#FFFFFF"), lineWidth(w(-2f)), lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND)).apply { minZoom = 14f }, below)
         s.addLayerBelow(LineLayer("way", "way").withProperties(lineColor(if (night) "#9FB3CC" else "#44597A"), lineWidth(3f), lineDasharray(arrayOf(1.2f, 1.6f))), below)
+        s.addLayerBelow(FillLayer("areas", "areas").withProperties(fillColor("#1E6FE0"), fillOpacity(if (night) .22f else .14f)), below); s.addLayerBelow(LineLayer("areas_edge", "areas").withProperties(lineColor(if (night) "#7FB2FF" else "#1E6FE0"), lineWidth(2.5f), lineDasharray(arrayOf(2f, 1.5f))), below)
         line("edit_case", "edit", "#4A148C", 3f); line("edit", "edit", "#D05CFF", 0f)
         s.addLayer(SymbolLayer("turnhead", "turnhead").withProperties(iconImage("head"), iconRotate(Expression.get("b")), iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP), iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_MAP), iconAllowOverlap(true), iconIgnorePlacement(true)).apply { minZoom = 14f })
         s.addLayer(CircleLayer("marks_far", "marks").withProperties(circleColor("#F57C00"), circleRadius(5f), circleStrokeColor("#FFFFFF"), circleStrokeWidth(2f)).apply { maxZoom = 11f })
@@ -183,7 +185,9 @@ class MapDriver(private val c: Context, private val session: Session, private va
     }
     private var lastMoved = 0L
     fun setPins(l: List<Place>) { if (l != pins) { pins = l; drawPins() } }
-    private fun drawPins() { src("pins")?.setGeoJson(FeatureCollection.fromFeatures(pins.map { Feature.fromGeometry(Point.fromLngLat(it.lon, it.lat)) })) }
+    private fun drawPins() {
+        src("areas")?.setGeoJson(FeatureCollection.fromFeatures(pins.filter { it.area > 0 }.map { p -> Feature.fromGeometry(org.maplibre.geojson.Polygon.fromLngLats(listOf(List(73) { i -> val a = Math.toRadians(i * 5.0); Point.fromLngLat(p.lon + p.area / 111_320.0 / cos(Math.toRadians(p.lat)) * kotlin.math.sin(a), p.lat + p.area / 111_320.0 * cos(a)) }))) }))
+        src("pins")?.setGeoJson(FeatureCollection.fromFeatures(pins.filter { it.area == 0 }.map { Feature.fromGeometry(Point.fromLngLat(it.lon, it.lat)) })) }
     fun setMarks(l: List<Bookmark>) { if (l != marks) { marks = l; drawMarks() } }
     private fun drawMarks() { src("marks")?.setGeoJson(FeatureCollection.fromFeatures(marks.map { b -> Feature.fromGeometry(Point.fromLngLat(b.place.lon, b.place.lat)).apply { addStringProperty("n", b.place.name); addStringProperty("i", if (b.home) "home" else "mark") } })) }
     /** A new answer of the engine about the trip. */

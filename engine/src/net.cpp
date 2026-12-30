@@ -80,5 +80,5 @@ Net::Net(std::vector<Source> const& s) {
     if (i == v.end() || order(*i) != want) throw Error("damaged road data"); x.back = uint32_t(i - v.begin());
   }
 }
-RouteResult Net::route(Pt a, Pt b, double heading, RouteOptions const& o, std::span<Extra const> extra) { return routeAcross(m_layers, a, b, heading, o, extra, settled); }
+RouteResult Net::route(Pt a, Pt b, double heading, RouteOptions const& o, std::span<Extra const> extra, Area const* area, Going const* going) { return routeAcross(m_layers, a, b, heading, o, extra, settled, area, going); }
 }  // namespace viaro

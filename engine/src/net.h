@@ -11,7 +11,7 @@ public:
   struct Source { Roads const* roads; Overlay const* overlay; };
   explicit Net(std::vector<Source> const& s);
   // extra: per network. A road that is in several files must be named in each: see alike().
-  RouteResult route(Pt from, Pt to, double heading, RouteOptions const& o, std::span<Extra const> extra = {});
+  RouteResult route(Pt from, Pt to, double heading, RouteOptions const& o, std::span<Extra const> extra = {}, Area const* area = nullptr, Going const* going = nullptr);
   template <class F> void alike(uint32_t layer, Half h, F&& f) const {  // f(layer, half) for the same road elsewhere
     for (uint32_t k = 0; k < m_layers.size(); ++k) if (auto i = m_twins.find({layer, k}); i != m_twins.end()) { auto const& v = i->second; auto p = std::lower_bound(v.begin(), v.end(), std::pair{h >> 1, 0u}); if (p != v.end() && p->first == h >> 1) f(k, p->second * 2 + (h & 1)); }
 for (auto i = m_shared.lower_bound({layer, h}); i != m_shared.end() && i->first == std::pair{layer, h}; ++i) f(i->second.first, i->second.second);

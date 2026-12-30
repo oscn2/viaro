@@ -152,7 +152,7 @@ class Session(private val app: ViaroApp) {
         val dark = (p.indices step 2).any { !app.regions.known(p[it], p[it + 1]) }; why = if (dark) R.string.no_map_there else R.string.no_route
         if (dark) return@withContext null  // the engine would take the nearest road it knows, which may be far off
         val way = app.settings.move; if (way != 0) { if ((p.indices step 2).any { i -> app.regions.all.value.none { it.paths && Engine.detailed(it.handle, p[i], p[i + 1]) } }) { why = R.string.paths_missing; return@withContext null }; if (app.settings.relief) try { app.relief.feed(p) } catch (e: Exception) { Log.w("viaro", "heights: ${e.message}") } }
-        try { val h = Engine.route(app.regions.roads(), p, if (from.speed > 2) from.bearing else -1.0, app.settings.avoid); try { Trip(h, targets, way) } catch (e: Exception) { Engine.closeTrip(h); throw e } }
+        try { val h = Engine.route(app.regions.roads(), p, DoubleArray(targets.size) { targets[it].area.toDouble() }, if (from.speed > 2) from.bearing else -1.0, app.settings.avoid); try { Trip(h, targets, way) } catch (e: Exception) { Engine.closeTrip(h); throw e } }
         catch (e: Exception) { Log.w("viaro", "route: ${e.message}"); null }
     }
     /** A trip for which maps are missing, maybe only on the way. */
@@ -199,7 +199,7 @@ class Session(private val app: ViaroApp) {
     }
     fun end() {
         val m = _mode.value as? Mode.Driving ?: return
-        app.trips.end(); clock?.cancel(); work?.cancel(); _mode.value = kept ?: Mode.Browse; _nav.value = null; rerouting.value = false; remember(emptyList())
+        app.trips.end(); clock?.cancel(); work?.cancel(); _mode.value = kept ?: Mode.Browse; _nav.value = null; rerouting.value = false; draft.value = null; waiting = null; skipped.value = null; remember(emptyList())
         app.locator.need("trip", false); NavService.stop(app); val t = m.trip; scope.launch(engine) { t.close() }
     }
     private fun remember(l: List<Place>) { if (l.isNotEmpty() && app.settings.way != 0) app.settings.way = app.settings.way  // still on the way like this
@@ -232,9 +232,9 @@ class Session(private val app: ViaroApp) {
             if (!rerouting.value) { s.say.forEach { app.voice.turn(t, it) }; if (s.say.isEmpty() && (s.next < 0 || s.toNext > 700 || s.toNext < 0)) warn(s.at) }
             cameras(t, s)
             if (!s.estimated) speed(app.locator.fix.value?.speed ?: 0.0, s.limit)
-            if (System.currentTimeMillis() - noted > 60_000) { noted = System.currentTimeMillis(); remember(t.targets.takeLast(s.stops.coerceAtLeast(1))) }
+            if (System.currentTimeMillis() - noted > 60_000) { noted = System.currentTimeMillis(); remember(remaining(t)) }
             if (s.done && !arriving) { arriving = true; scope.launch { delay(9000); arriving = false; if ((_mode.value as? Mode.Driving)?.trip === t) end() } }
-            else if (s.off && !s.done) reroute(t.targets.takeLast(s.stops.coerceAtLeast(1)), false)
+            else if (s.off && !s.done) reroute(remaining(t), false)
         }
     }
     /** Remembers for a while what is shown, in case the driver sets a flag. */
@@ -247,21 +247,48 @@ class Session(private val app: ViaroApp) {
 
     private fun reroute(targets: List<Place>, wanted: Boolean) {
         val now = SystemClock.elapsedRealtimeNanos() / 1e9; val f = app.locator.fix.value ?: return
-        if (rerouting.value || (!wanted && now - lastReroute < 5)) return
+        if (rerouting.value) { if (wanted) waiting = targets; return }; if (!wanted && now - lastReroute < 5) return
         lastReroute = now; rerouting.value = true
         if (!wanted && now - spokenReroute > 60) { spokenReroute = now; app.voice.rerouting() }
         scope.launch {
-            val t = calculate(f, targets); rerouting.value = false
+            val t = calculate(f, targets); rerouting.value = false; val more = waiting; waiting = null
+            if (more != null && driving) { t?.close(); reroute(more, true); return@launch }  // the driver changed something meanwhile
+            draft.value = null
             val old = (_mode.value as? Mode.Driving)?.trip; if (old == null) { t?.close(); return@launch }
             if (t == null) { if (wanted) message.value = why; return@launch }
             if (t.way == 0) app.traffic.way(t); _mode.value = Mode.Driving(t); _nav.value = null; _troubles.value = emptyList(); scope.launch { look(false) }; remember(targets); if (targets.last() != old.targets.last()) app.trips.call(targets.last().name); withContext(engine) { old.close() }
             app.locator.fix.value?.let { onFix(it) }
         }
     }
-    /** Adds a stop in front of the remaining ones, or removes the next one. */
-    fun addStop(p: Place) { val t = (_mode.value as? Mode.Driving)?.trip ?: return; reroute(listOf(p) + remaining(t), true) }
-    fun skipStop() { val t = (_mode.value as? Mode.Driving)?.trip ?: return; val r = remaining(t); if (r.size > 1) reroute(r.drop(1), true) }
-    fun remaining(t: Trip) = t.targets.takeLast((_nav.value?.stops ?: t.targets.size).coerceAtLeast(1))
+    // ---- stops on the way ----
+    /** The stops as the user just set them, while the route for them is being looked for. */
+    val draft = MutableStateFlow<List<Place>?>(null); private var waiting: List<Place>? = null
+    /** The stop skipped last, for a few seconds. */
+    val skipped = MutableStateFlow<Place?>(null)
+    /** What still lies ahead, the destination last. An area is done as soon as the car is in it, wherever it drives there. */
+    fun remaining(t: Trip): List<Place> { val l = t.targets.takeLast((_nav.value?.stops ?: t.targets.size).coerceAtLeast(1)); val f = app.locator.fix.value; val s = _nav.value; if (f == null || !driving) return l
+        return if (l.size > 1 && l[0].area > 0 && s != null && metresBetween(f.lat, f.lon, l[0].lat, l[0].lon) <= l[0].area) l.drop(1) else l }
+    private fun targets() = draft.value ?: when (val m = _mode.value) { is Mode.Driving -> remaining(m.trip); is Mode.Preview -> m.trip.targets; else -> null }
+    /** Other stops, in this order; the last one is the destination. A route that cannot be found leaves everything as it was. */
+    fun change(l: List<Place>) {
+        if (l.isEmpty()) return; if (driving) { draft.value = l; reroute(l, true); if (!rerouting.value) draft.value = null; return }
+        stopCountdown(); if (_mode.value !is Mode.Preview) return; val busy = draft.value != null; draft.value = l; if (busy) return
+        scope.launch {
+            while (true) { val old = _mode.value as? Mode.Preview ?: break; val want = draft.value ?: break; val f = app.locator.fix.value; if (f == null) { message.value = R.string.no_position; break }
+                val t = calculate(f, want); if ((_mode.value as? Mode.Preview)?.trip !== old.trip) { t?.close(); break }; if (draft.value != want) { t?.close(); continue }
+                if (t == null) { if (why == R.string.no_map_there) missing.value = Missing(f, want) else message.value = why; break }
+                _mode.value = Mode.Preview(t, null); old.trip.close(); if (t.way == 0) app.traffic.way(t); scope.launch { look(false) }; break }
+            draft.value = null
+        }
+    }
+    /** Adds a stop where it is least out of the way; one found along the route where it lies. */
+    fun addStop(p: Place) { val l = targets() ?: return; val t = (_mode.value as? Mode.Driving)?.trip; val f = app.locator.fix.value
+        val i = if (t != null && p.ahead >= 0) { val at = (_nav.value?.at ?: 0.0) + p.ahead; l.dropLast(1).count { x -> (t.stops.getOrNull(t.targets.indexOf(x)) ?: 0.0) < at } }
+            else l.indices.minByOrNull { k -> val a = if (k > 0) l[k - 1].lat to l[k - 1].lon else f?.let { it.lat to it.lon } ?: (p.lat to p.lon); val b = l[k]; metresBetween(a.first, a.second, p.lat, p.lon) + metresBetween(p.lat, p.lon, b.lat, b.lon) - metresBetween(a.first, a.second, b.lat, b.lon) } ?: 0
+        change(l.take(i) + p.copy(metres = -1.0, ahead = -1.0) + l.drop(i)) }
+    /** Leads on from here without the next stop. */
+    fun skipStop() { val l = targets() ?: return; if (!driving || l.size < 2) return; val p = l[0]; skipped.value = p; change(l.drop(1)); scope.launch { delay(10_000); if (skipped.value === p) skipped.value = null } }
+    fun unskip() { val p = skipped.value ?: return; skipped.value = null; val l = targets() ?: return; if (driving) change(listOf(p) + l) }
 
     private fun speed(v: Double, limit: Int) {
         val k = v * 3.6; val known = limit in 5..200

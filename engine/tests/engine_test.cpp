@@ -92,9 +92,19 @@ int main(int c, char** v) {
     for (int i = 0; i < 30 && !ok; ++i) { for (int k = 0; k < 3; ++k) { auto& z = n[q() % (n.size() - 1)]; unproject({z.x, z.y}, la[k], lo[k]); }
       try { Trip tr(rg, {la[0], lo[0], la[1], lo[1], la[2], lo[2]}, -1, {}); ok = tr.guide().stops.size() == 2 && tr.line().size() > 6 && tr.along("fuel,restaurant", 0, 9).front() == '[' && !tr.update({la[0], lo[0], 0, -1, 5, 1}).empty(); } catch (Error const&) {} }
     CHECK(ok); CHECK(throws([&] { Trip x(rg, {la[0], lo[0]}, -1, {}); })); CHECK(throws([&] { rg->find("x", NAN, 0, 3); })); CHECK(rg->find("vaduz", 47.1, 9.5, 5).size() > 20); }
+  {  // through areas: in order, without an arrival there, and one way without gaps
+    auto rg = std::make_shared<Region>(out); auto const& n = rg->roads.nodes; std::mt19937 q(3); int good = 0;
+    for (int i = 0; i < 60; ++i) {
+      std::vector<double> p, wide; for (int k = 0; k < 5; ++k) { auto& z = n[q() % (n.size() - 1)]; double la, lo; unproject({z.x, z.y}, la, lo); p.push_back(la); p.push_back(lo); if (k) wide.push_back(k == 4 || (i & 1 && k == 2) ? 0 : 200. + q() % 1500); }
+      try { Trip t(rg, p, -1, {}, nullptr, wide); auto const& g = t.guide(); ++good; CHECK(g.stops.size() == 4 && std::is_sorted(g.stops.begin(), g.stops.end()) && std::abs(g.stops[3] - g.metres()) < 2); CHECK(std::count_if(g.turns.begin(), g.turns.end(), [](auto const& m) { return m.turn == Turn::Arrive; }) == (i & 1 ? 2 : 1));
+        for (size_t k = 1; k < g.pts.size(); ++k) CHECK(std::abs(std::hypot(double(g.pts[k].x) - g.pts[k - 1].x, double(g.pts[k].y) - g.pts[k - 1].y) * metresPerUnit(g.pts[k].y) - (g.dist[k] - g.dist[k - 1])) < 60);
+        CHECK(t.json().find("\"stops\":[") != std::string::npos); } catch (Error const&) {}
+    }
+    CHECK(good > 30);
+  }
   {  // the same region twice as one network: every road is known to both, routes stay as cheap
     auto r1 = std::make_shared<Region const>(out), r2 = std::make_shared<Region const>(dir + "/t1.viaro"); Atlas two({r1, r2}); std::mt19937 q(5); auto const& n = r1->roads.nodes; int seen = 0;
-    for (int i = 0; i < 30; ++i) { auto &a1 = n[q() % (n.size() - 1)], &b1 = n[q() % (n.size() - 1)]; auto one = r1->ready().route({a1.x, a1.y}, {b1.x, b1.y}, -1, {}), both = two.net->route({a1.x, a1.y}, {b1.x, b1.y}, -1, {}); CHECK(one.cost == both.cost); seen += !both.parts.empty(); int alike = 0; if (!both.parts.empty()) { two.net->alike(both.parts[0].layer, both.parts[0].half, [&](uint32_t, Half) { ++alike; }); CHECK(alike == 1); } }
+    for (int i = 0; i < 30; ++i) { auto &a1 = n[q() % (n.size() - 1)], &b1 = n[q() % (n.size() - 1)]; auto one = r1->ready().route({a1.x, a1.y}, {b1.x, b1.y}, -1, {}), both = two.net->route({a1.x, a1.y}, {b1.x, b1.y}, -1, {}); CHECK(one.cost == both.cost); { auto& m = n[q() % (n.size() - 1)]; Area const w{{m.x, m.y}, 800}; auto x = r1->ready().route({a1.x, a1.y}, {b1.x, b1.y}, -1, {}, {}, &w), y = two.net->route({a1.x, a1.y}, {b1.x, b1.y}, -1, {}, {}, &w); CHECK(x.cost == y.cost && x.parts.empty() == y.parts.empty() && x.cost >= one.cost); } seen += !both.parts.empty(); int alike = 0; if (!both.parts.empty()) { two.net->alike(both.parts[0].layer, both.parts[0].half, [&](uint32_t, Half) { ++alike; }); CHECK(alike == 1); } }
     CHECK(seen > 15); Atlas none({}); CHECK(none.net->route({1, 1}, {2, 2}, -1, {}).parts.empty());
   }
   // cancel keeps the old file and leaves nothing behind

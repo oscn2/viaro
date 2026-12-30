@@ -19,7 +19,7 @@ struct Stretch { double from; uint8_t cls, limit; uint16_t flags; std::string_vi
 
 class Guide {  // immutable; one per route
 public:
-  Guide(std::span<Roads const* const> layers, RouteResult const& route, std::vector<double> const& stops);
+  Guide(std::span<Roads const* const> layers, RouteResult const& route, std::vector<double> const& stops, std::vector<uint8_t> const& quiet = {});  // quiet: 1 for stops where nobody arrives, areas driven through
   Guide(Roads const& r, RouteResult const& route, std::vector<double> const& stops);
   std::vector<Pt> pts; std::vector<double> dist, time;  // cumulative metres and seconds per point
   std::vector<Maneuver> turns; std::vector<LaneHint> hints; std::vector<Stretch> stretches; std::vector<double> stops;

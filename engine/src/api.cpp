@@ -40,21 +40,37 @@ Atlas::Atlas(std::vector<std::shared_ptr<Region const>> r, bool paths) : regions
   net = std::make_unique<Net>(s);
 }
 
-Trip::Trip(std::shared_ptr<Atlas const> all_, std::vector<double> const& p, double heading, RouteOptions const& o, std::shared_ptr<TrafficNow const> traffic) : m_all(std::move(all_)) {
+Trip::Trip(std::shared_ptr<Atlas const> all_, std::vector<double> const& p, double heading, RouteOptions const& o, std::shared_ptr<TrafficNow const> traffic, std::vector<double> const& areas) : m_all(std::move(all_)) {
   if (o.mode != Mode::Car) { heading = -1; traffic = nullptr; }  // they turn on the spot
   auto const& roads = m_all->roads; Net& net = *m_all->net; if (roads.empty()) throw Error("no road data"); if (p.size() < 4 || p.size() % 2) throw Error("two places are needed");
   std::vector<Extra> extra(roads.size()); std::map<std::pair<uint32_t, Half>, uint32_t> cost; std::map<std::string, Incident const*> met;
   // With traffic: look what lies on the route, make those roads cost more, look again. Ends when nothing new turns up.
   for (int round = 0;; ++round) {
-    RouteResult all; std::vector<double> stops; m_up = m_down = 0; double h = heading;
+    RouteResult all; std::vector<double> stops; std::vector<uint8_t> quiet; m_up = m_down = 0; double h = heading;
     { std::lock_guard l(net.busy);
-      for (size_t i = 0; i + 3 < p.size(); i += 2) {
-        auto q = net.route(at(p[i], p[i + 1]), at(p[i + 2], p[i + 3]), h, o, extra); if (q.parts.empty()) throw Error("no route");
-        if (!i) { uint32_t const l = q.parts[0].layer; turnFirst(*roads[l], net.router(l), q, h); }
-        for (auto const& x : q.parts) all.parts.push_back(x); all.seconds += q.seconds; all.metres += q.metres; m_up += q.up; m_down += q.down; all.cost += q.cost; stops.push_back(all.metres);
-        if (o.mode == Mode::Car) h = roads[q.parts.back().layer]->arriving(q.parts.back().half) * 360. / 256;
+      size_t const n = p.size() / 2 - 1; auto place = [&](size_t i) { return at(p[i * 2 + 2], p[i * 2 + 3]); }; auto area = [&](size_t i) { return i + 1 < n && i < areas.size() && areas[i] > 0 ? std::min(areas[i], 50000.) : 0.; };
+      auto apart = [](Pt a, Pt b) { return std::hypot(double(a.x) - b.x, double(a.y) - b.y) * metresPerUnit(a.y); };
+      Pt here = at(p[0], p[1]); Going going{}; bool on = false; quiet.assign(n, 0);
+      for (size_t i = 0; i < n;) {
+        double wide = area(i); quiet[i] = wide > 0; if (wide > 0 && apart(here, place(i)) <= wide) { stops.push_back(all.metres); ++i; continue; }  // already there
+        // Through an area towards the place after it. If that is an area too, only the way to the first one counts, and from there it goes on.
+        size_t const to = wide > 0 ? i + 1 : i; bool const more = to > i && area(to) > 0; Area const a{place(i), wide}; bool const within = to > i && !more && apart(place(to), a.middle) <= wide; bool const through = to > i && !within;
+        auto q = net.route(here, place(to), h, o, extra, through ? &a : nullptr, on ? &going : nullptr); if (q.parts.empty()) throw Error("no route");
+        if (all.parts.empty()) { uint32_t const l = q.parts[0].layer; size_t const had = q.parts.size(); turnFirst(*roads[l], net.router(l), q, h); q.pass += q.parts.size() - had; }
+        double passed = 0; if (through) for (size_t k = 0; k <= q.pass; ++k) { auto const& x = q.parts[k]; passed += roads[x.layer]->length(x.half) * (x.to - x.from) * (k == q.pass ? .5 : 1); }
+        if (more) {
+          double const share = q.metres > 0 ? passed / q.metres : 0; q.parts.resize(q.pass + 1); auto& x = q.parts.back(); double const mid = (x.from + x.to) / 2; x.to = mid; x.seconds /= 2; going = {x.layer, x.half, mid}; q.seconds = 0; for (auto const& y : q.parts) q.seconds += y.seconds;
+          q.metres = passed; q.up *= share; q.down *= share; q.cost = uint32_t(q.cost * share); std::vector<Pt> s; roads[x.layer]->shape(x.half, s); double full = 0, left; for (size_t k = 1; k < s.size(); ++k) full += std::hypot(double(s[k].x) - s[k - 1].x, double(s[k].y) - s[k - 1].y);
+          left = full * mid; here = s.back(); for (size_t k = 1; k < s.size(); ++k) { double const d = std::hypot(double(s[k].x) - s[k - 1].x, double(s[k].y) - s[k - 1].y); if (left <= d && d > 0) { here = {int32_t(std::lround(s[k - 1].x + (double(s[k].x) - s[k - 1].x) * left / d)), int32_t(std::lround(s[k - 1].y + (double(s[k].y) - s[k - 1].y) * left / d))}; break; } left -= d; }
+        }
+        double const before = all.metres; size_t skip = 0;
+        if (on && !all.parts.empty() && all.parts.back().half == q.parts[0].half && all.parts.back().layer == q.parts[0].layer) { all.parts.back().to = q.parts[0].to; all.parts.back().seconds += q.parts[0].seconds; skip = 1; }  // the same road goes on
+        all.parts.insert(all.parts.end(), q.parts.begin() + long(skip), q.parts.end()); all.seconds += q.seconds; all.metres += q.metres; m_up += q.up; m_down += q.down; all.cost += q.cost;
+        if (to > i) stops.push_back(within ? all.metres : before + passed);
+        if (!more) { stops.push_back(all.metres); here = place(to); if (o.mode == Mode::Car) h = roads[q.parts.back().layer]->arriving(q.parts.back().half) * 360. / 256; }
+        on = more; i = more ? i + 1 : to + 1;
       } }
-    m_guide = std::make_unique<Guide>(roads, all, stops); m_guide->mode = o.mode;
+    m_guide = std::make_unique<Guide>(roads, all, stops, quiet); m_guide->mode = o.mode;
     if (traffic) {
       auto const here = onRoute(*traffic, *m_guide); bool fresh = false;
       for (auto const& x : here) {
@@ -78,6 +94,7 @@ Trip::Trip(std::shared_ptr<Atlas const> all_, std::vector<double> const& p, doub
 std::string Trip::json() const {
   std::string o = m_guide->json(); o.pop_back(); o += ",\"cams\":["; bool f = true;
   for (auto const& c : m_cams) { if (!f) o += ','; f = false; o += "[" + std::to_string(int(c.at)) + "," + std::to_string(c.limit) + "," + std::to_string(c.index) + "]"; }
+  o += "],\"stops\":["; for (size_t i = 0; i < m_guide->stops.size(); ++i) { if (i) o += ','; o += std::to_string(int(m_guide->stops[i])); }
   o += "],\"up\":" + std::to_string(int(m_up)) + ",\"down\":" + std::to_string(int(m_down)) + ",\"motorways\":"; std::string all; for (auto const& s : m_guide->stretches) if (s.cls <= MotorwayLink && !s.ref.empty() && (";" + all + ";").find(";" + std::string(s.ref) + ";") == std::string::npos) { if (!all.empty()) all += ';'; all += s.ref; }
   quote(o, all); return o + "}";
 }

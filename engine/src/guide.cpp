@@ -190,7 +190,7 @@ void signJson(std::string& o, char const* k, Sign const& s) { if (s.to.empty() &
 }  // namespace
 
 Guide::Guide(Roads const& r, RouteResult const& q, std::vector<double> const& st) : Guide(std::array<Roads const*, 1>{&r}, q, st) {}
-Guide::Guide(std::span<Roads const* const> layers, RouteResult const& q, std::vector<double> const& st) : stops(st) {
+Guide::Guide(std::span<Roads const* const> layers, RouteResult const& q, std::vector<double> const& st, std::vector<uint8_t> const& quiet) : stops(st) {
   std::vector<double> start; double at = 0, t = 0; std::vector<Pt> s;
   for (auto const& p : q.parts) {
     Roads const& r = *layers[p.layer]; start.push_back(at); double const len = r.length(p.half) * (p.to - p.from); s.clear(); r.shape(p.half, s);
@@ -212,7 +212,7 @@ Guide::Guide(std::span<Roads const* const> layers, RouteResult const& q, std::ve
     for (e = i + 1; e < q.parts.size() && q.parts[e].layer == q.parts[i].layer;) ++e;
     std::vector<RoutePart> const piece(q.parts.begin() + long(i), q.parts.begin() + long(e)); Builder(*layers[q.parts[i].layer], piece, *this).run({start.begin() + long(i), start.begin() + long(e)});
   }
-  for (double x : stops) { Maneuver m{Turn::Arrive, x, x}; turns.push_back(m); }
+  for (size_t i = 0; i < stops.size(); ++i) if (i >= quiet.size() || !quiet[i]) turns.push_back({Turn::Arrive, stops[i], stops[i]});
   if (stops.empty() || stops.back() < at - 1) { turns.push_back({Turn::Arrive, at, at}); stops.push_back(at); }
   std::stable_sort(turns.begin(), turns.end(), [](auto& a, auto& b) { return a.at < b.at; });
 }
