@@ -41,7 +41,7 @@
     <string name="voice_on">Spoken instructions</string>
     <string name="speak_names">Also say names and directions (system voice)</string>
     <string name="warnings">Warnings</string>
-    <string name="speed_tone">Tone when driving too fast (from +3 km/h)</string>
+    <string name="speed_tone">Tone when driving too fast</string>
     <string name="avoid">Avoid</string>
     <string name="import_places">Import (KML, KMZ, GPX)</string>
     <string name="delete_old_maps">Delete maps of the previous app (%1$s)</string>
@@ -133,6 +133,12 @@
     <string name="avoiding_jam">Avoiding a traffic jam</string>
     <string name="say_in_km">In %d kilometres:</string>
     <string name="say_in_m">In %d metres:</string>
+    <string name="say_in_yards">In %d yards:</string>
+    <plurals name="say_in_miles"><item quantity="one">In %d mile:</item><item quantity="other">In %d miles:</item></plurals>
+    <string name="units">Distances and speeds</string>
+    <string name="units_auto">As on the signs</string>
+    <string name="units_km">Kilometres</string>
+    <string name="units_miles">Miles</string>
     <string name="say_delay">The delay is about %d minutes.</string>
     <string name="x_jam">Traffic jam</string>
     <string name="x_slow">Slow traffic</string>
@@ -276,6 +282,7 @@
     <string name="ride_none">No connection found.</string>
     <string name="ride_failed">The timetable cannot be reached.</string>
     <string name="again">Try again</string>
+    <string name="ride_pole">Stop %s</string>
     <string name="ride_track">Platform %s</string>
     <string name="ride_direct">Direct</string>
     <string name="ride_changes">Changes: %d</string>
@@ -287,6 +294,8 @@
     <string name="ride_dir">to %s</string>
     <string name="ride_source_ch">Timetable data: opentransportdata.swiss</string>
     <string name="ride_source_world">Timetable data: transitous.org/sources</string>
+    <string name="ride_source_tfl">Powered by TfL Open Data</string>
+    <string name="toll">Toll</string>
     <string name="edit">Correct</string>
     <string name="edit_self">Correct it yourself</string>
     <string name="edit_show">Show my correction</string>

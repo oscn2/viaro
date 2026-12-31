@@ -5,6 +5,8 @@
     <string name="avoiding_jam">Evitando un atasco</string>
     <string name="say_in_km">En %d kilómetros:</string>
     <string name="say_in_m">En %d metros:</string>
+    <string name="say_in_yards">En %d yardas:</string>
+    <plurals name="say_in_miles"><item quantity="one">En %d milla:</item><item quantity="other">En %d millas:</item></plurals>
     <string name="say_delay">El retraso es de unos %d minutos.</string>
     <string name="x_jam">Atasco</string>
     <string name="x_slow">Tráfico lento</string>

@@ -1,4 +1,6 @@
 #include "limit.h"
+#include "hours.h"
+#include <random>
 #include "../src/importer.h"
 #include "../src/api.h"
 #include "../src/guide.h"
@@ -56,6 +58,7 @@ int main(int c, char** v) try {
     auto lanes = [](std::vector<Lane> const& l) { std::string o; for (auto const& z : l) { static char const* n[] = {"l", "sl", "xl", "t", "r", "sr", "xr", "u", "ml", "mr"}; o += z.use ? " [" : " "; for (int i = 0; i < 10; ++i) if (z.arrows >> i & 1) o += std::string(n[i]) + (z.arrows >> (i + 1) ? "+" : ""); if (!z.arrows) o += "-"; if (z.use) o += "]"; } return o; };
     if (c == 5) for (auto const& m : g.turns) std::printf("%8.0f %-12s%s %4d %s|%s%s%s%s%s%s%s%s\n", m.at, kTurnNames[size_t(m.turn)], m.exit ? std::to_string(m.exit).c_str() : "", m.angle, m.ref.c_str(), m.name.c_str(), m.sign.to.empty() ? "" : ("  ->" + m.sign.ref + " " + m.sign.to).c_str(), m.exitName.empty() ? "" : ("  @" + m.exitRef + " " + m.exitName).c_str(), m.laneStart < m.at ? ("  lane " + std::to_string(int(m.at - m.laneStart)) + "m").c_str() : "", m.lanes.empty() ? "" : (std::string("  ") + (m.lanesGuessed ? "~" : "") + lanes(m.lanes)).c_str(), "", "", "");
     std::printf("%.1f km %.0f min, %zu turns, %zu lane hints\n", g.metres() / 1000, g.seconds() / 60, g.turns.size(), g.hints.size());
+    Navigator::miles = std::getenv("VIARO_MILES") != nullptr;
     if (c > 5) { Navigator n(g); int off = 0; std::srand(3); for (double t = 0, at = 0; at < g.metres(); ++t) { auto const& z = g.stretch(at); double sp = edgeSpeed(RoadAttr{z.cls, {z.limit, z.limit}, {}, 0, z.flags, 0, 0, {}, {}, {}, {}, 0}, 0, 0) / 3.6; at += sp; double br; Pt u = g.pointAt(at, &br); u.x += std::rand() % 120 - 60; u.y += std::rand() % 120 - 60; double la, lo; unproject(u, la, lo); auto st = z.flags & Tunnel ? n.tick(t) : n.update({la, lo, sp, br, 8, t}); off += st.offRoute; if (std::abs(st.at - at) > (st.estimated ? 400 : 60)) std::printf("  !! position %.0f instead of %.0f%s\n", st.at, at, st.estimated ? " (tunnel)" : "");
         for (auto const& k : st.say) std::printf("%6.0fs %7.0f m  in %4d m: %s%s%s\n", t, at, k.metres, kTurnNames[size_t(g.turns[size_t(k.turn)].turn)], k.then >= 0 ? " then " : "", k.then >= 0 ? kTurnNames[size_t(g.turns[size_t(k.then)].turn)] : ""); } std::printf("off route %d times\n", off); }
     return 0;
@@ -89,12 +92,27 @@ int main(int c, char** v) try {
     std::string const js = t.json(); std::printf("%s ", js.substr(js.find("\"up\""), 24).c_str());
     std::printf("%.2f km %.0f min, ends %.0f m away; %.0f ms, %zu steps, %zu turns\n", t.guide().metres() / 1000, t.guide().seconds() / 60, [&] { Pt e = t.guide().pts.back(), w = project(x, y); return std::hypot(double(e.x) - w.x, double(e.y) - w.y) * metresPerUnit(w.y); }(), t2 - t1, all->net->settled, t.guide().turns.size()); return 0;
   }
+  if (cmd == "hours" && c >= 5) {  // hours file n seconds-since-1970 : random trips at that time, with and without looking at closing hours
+    auto reg = std::make_shared<Region const>(v[2]); auto all = std::make_shared<Atlas const>(std::vector{reg}); int64_t const when = std::atoll(v[4]); std::mt19937 rnd(7); auto const& nd = reg->roads.nodes; double la, lo; int bad[2]{}, trips = 0, longer = 0; double ms[2]{}, sec[2]{}, worst = 0;
+    std::printf("%zu roads with hours\n", reg->roads.timed.size()); Trip warm(all, {51.5, -.1, 51.51, -.12}, -1, {});
+    for (int i = 0; i < std::atoi(v[3]); ++i) {
+      std::vector<double> p; for (int k = 0; k < 2; ++k) { do { unproject({nd[rnd() % (nd.size() - 1)].x, nd[rnd() % 1].y}, la, lo); auto const& q = nd[rnd() % (nd.size() - 1)]; unproject({q.x, q.y}, la, lo); } while (std::abs(la - 51.51) > .1 || std::abs(lo + .1) > .2); p.push_back(la); p.push_back(lo); }
+      double s[2]{}; bool ok = true;
+      for (int way = 0; way < 2 && ok; ++way) try {  // 0: as if it were Sunday, 3 in the morning
+        Trip::clock = way ? when : 1798945200; auto t0 = now(); Trip t(all, p, -1, {}); double const took = now() - t0; ms[way] += took; if (way) worst = std::max(worst, took); s[way] = t.guide().seconds(); auto const& z = t.guide().stretches; bool hit = false;
+        for (size_t k = 0; k < z.size(); ++k) if (!z[k].hours.empty()) { double const mid = (z[k].from + (k + 1 < z.size() ? z[k + 1].from : t.guide().metres())) / 2; if (closedAt(z[k].hours, z[k].direction, minuteOfWeek(when + int64_t(t.guide().timeAt(mid))))) { hit = true; if (way && c > 5) { double a, b; unproject(t.guide().pointAt(mid), a, b); std::printf("  through %s %.5f,%.5f\n", std::string(z[k].name).c_str(), a, b); } } }
+        bad[way] += hit;
+      } catch (Error const&) { ok = false; }
+      if (!ok) continue; ++trips; sec[0] += s[0]; sec[1] += s[1]; longer += s[1] > s[0] + 1;
+    }
+    std::printf("%d trips: through closed roads %d before, %d now; %d trips changed, %.1f -> %.1f min; %.1f -> %.1f ms, worst %.1f\n", trips, bad[0], bad[1], longer, sec[0] / trips / 60, sec[1] / trips / 60, ms[0] / trips, ms[1] / trips, worst); return 0;
+  }
   if (cmd == "through" && c >= 5) {  // through file lat,lon[:metres] ... : stops, with metres only an area to come through
     std::vector<double> pts, wide; for (int i = 3; i < c; ++i) { double a, b, m = 0; if (std::sscanf(v[i], "%lf,%lf:%lf", &a, &b, &m) < 2) return 1; pts.push_back(a); pts.push_back(b); if (i > 3) wide.push_back(m); }
-    auto all = std::make_shared<Atlas const>(std::vector{std::make_shared<Region const>(v[2])}); auto t1 = now(); Trip t(all, pts, -1, {}, nullptr, wide); auto t2 = now(); auto const& g = t.guide();
+    auto all = std::make_shared<Atlas const>(std::vector{std::make_shared<Region const>(v[2])}); RouteOptions o; o.noToll = std::getenv("VIARO_NOTOLL"); if (char const* k = std::getenv("VIARO_CLOCK")) Trip::clock = std::atoll(k); auto t1 = now(); Trip t(all, pts, -1, o, nullptr, wide); auto t2 = now(); auto const& g = t.guide();
     for (auto const& m : g.turns) { double la, lo; unproject(g.pointAt(m.at), la, lo); std::printf("%8.0f %-12s %s|%s  %.5f,%.5f\n", m.at, kTurnNames[size_t(m.turn)], m.ref.c_str(), m.name.c_str(), la, lo); }
     for (size_t i = 0; i < g.stops.size(); ++i) { double la, lo; Pt const at = g.pointAt(g.stops[i]), w = project(pts[i * 2 + 2], pts[i * 2 + 3]); unproject(at, la, lo); std::printf("stop %zu at %.0f m: %.5f,%.5f, %.0f m from its middle, road %s\n", i, g.stops[i], la, lo, std::hypot(double(at.x) - w.x, double(at.y) - w.y) * metresPerUnit(w.y), std::string(g.stretch(g.stops[i]).name).c_str()); }
-    std::printf("%.1f km %.0f min, %.0f ms, %zu steps\n", g.metres() / 1000, g.seconds() / 60, t2 - t1, all->net->settled); return 0;
+    { auto j = t.json(); size_t const f = j.find("\"fees\""); std::printf("%s\n", j.substr(f, j.find(']', f) - f + 1).c_str()); } std::printf("%.1f km %.0f min, %.0f ms, %zu steps\n", g.metres() / 1000, g.seconds() / 60, t2 - t1, all->net->settled); return 0;
   }
   if (cmd == "areas" && c >= 4) {  // areas file n : random routes through an area. With shortcuts and without the same, never dearer than through single roads there
     Pack p(v[2]); Roads r(p); Overlay ov(p, r); Router fast(r), slow(r); fast.overlay = &ov; std::srand(c > 4 ? unsigned(std::atoi(v[4])) : 5); int const n = std::atoi(v[3]); int bad = 0, had = 0; double tf = 0, most = 0, td = 0; std::vector<Pt> l;

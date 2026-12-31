@@ -1,4 +1,6 @@
 // Self-contained tests: viaro_test <small.osm.pbf> <tempdir>
+#include "hours.h"
+#include "zones.h"
 #include "../tools/limit.h"
 #include "../src/api.h"
 #include "../src/geom.h"
@@ -50,7 +52,19 @@ static int useAll(Pack const& p, std::mt19937& rnd, int trips) {
   return found;
 }
 
+static void hoursTest() {
+  auto pack = [](std::vector<pbf::Tag> t) { pbf::Tags x; x.items = std::move(t); return packHours(x); }; constexpr int tue = 1440, sat = 5 * 1440, sun = 6 * 1440;
+  auto h = pack({{"motor_vehicle:conditional", "no @ (Mo-Fr 08:15-09:15,14:45-15:45; SH off)"}}); CHECK(closedAt(h, 0, tue + 500)); CHECK(closedAt(h, 1, tue + 900)); CHECK(!closedAt(h, 0, tue + 600)); CHECK(!closedAt(h, 0, sat + 500));
+  h = pack({{"motor_vehicle:conditional", "no @ (Mo-Fr 07:00-10:00;15:00-19:00); yes @ permit"}}); CHECK(closedAt(h, 0, tue + 16 * 60)); CHECK(!closedAt(h, 0, sun + 16 * 60));
+  h = pack({{"motor_vehicle:backward:conditional", "no @ (Mo-Sa 08:00-19:00)"}}); CHECK(!closedAt(h, 0, tue + 700)); CHECK(closedAt(h, 1, tue + 700));
+  h = pack({{"vehicle:conditional", "destination @ (Mo-Su 20:00-04:00)"}}); CHECK(closedAt(h, 0, tue + 60)); CHECK(closedAt(h, 0, tue + 1300)); CHECK(!closedAt(h, 0, tue + 300)); CHECK(closedAt(h, 0, 60));  // Monday 1:00 belongs to Sunday
+  h = pack({{"motor_vehicle:conditional", "no @ (07:00-22:00); yes @ (Sa,Su 10:00-12:00)"}}); CHECK(!closedAt(h, 0, sat + 660)); CHECK(closedAt(h, 0, sat + 800)); CHECK(closedAt(h, 0, tue + 660));
+  CHECK(pack({{"motor_vehicle:conditional", "no @ (weight>3.5)"}}).empty()); CHECK(pack({{"motor_vehicle:conditional", "no @ (Mo-Fr 07:00-19:00 AND weight>7.5)"}}).empty()); CHECK(pack({{"motor_vehicle:conditional", "no @ (Nov-May)"}}).empty()); CHECK(pack({{"motor_vehicle:conditional", "yes @ (08:00-10:00)"}}).empty()); CHECK(pack({{"motor_vehicle:conditional", "no @ ("}, {"access:conditional", "@@;;(("}}).empty());
+  h = pack({{"access:conditional", "no @ (Su)"}}); CHECK(closedAt(h, 0, sun + 5)); CHECK(!closedAt(h, 0, sat + 700)); CHECK(weeklyMinutes("(Mo-Sa 07:00-19:00)") == 72 * 60); CHECK(weeklyMinutes("(24/7)") == 10080);
+  auto const& z = zones()[0]; CHECK(z.inside(51.5113, -.1281)); CHECK(!z.inside(51.5308, -.1238)); CHECK(!z.inside(51.4627, -.1145)); CHECK(z.charged(tue + 700, 105)); CHECK(!z.charged(tue + 1200, 105)); CHECK(!z.charged(sat + 600, 109)); CHECK(!z.charged(tue + 700, 1228));
+}
 int main(int c, char** v) {
+  hoursTest();
   memoryLimit(); if (c < 3) return 2;
   std::string const pbf = v[1], dir = v[2], out = dir + "/t.viaro";
   // geometry

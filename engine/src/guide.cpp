@@ -44,12 +44,12 @@ private:
 
   // What the sign above this road says: the first destination on it before the next fork.
   Sign signOf(Half h) const {
-    Sign s; double walked = 0; auto const& first = r.attr(h); s.motorway = first.cls <= MotorwayLink;
+    Sign s; double walked = 0; auto const& first = r.attr(h); s.motorway = first.cls <= MotorwayLink; bool trunk = first.cls == Trunk || first.cls == TrunkLink;
     for (int n = 0; n < 40 && walked < 1500; ++n) {
       auto const& a = r.attr(h); int d = h & 1;
       if (s.to.empty()) { s.to = text(a.dest[d]); if (s.to.empty() && a.destLanes[d]) { SV l = r.str(a.destLanes[d]); for (char c : l) s.to += c == '|' ? ';' : c; } }
       if (s.ref.empty()) s.ref = text(a.destRef[d]);
-      if (a.cls <= MotorwayLink) s.motorway = s.motorway || a.cls == Motorway;
+      if (a.cls <= MotorwayLink) s.motorway = s.motorway || a.cls == Motorway; trunk = trunk || a.cls == Trunk;
       if (!s.to.empty() || (!isLink(a.cls) && n)) break;
       walked += r.length(h); Half nxt = 0; int c = 0; for (Half o : r.out(r.head(h))) if (o != (h ^ 1) && drivable(r, o)) { nxt = o; ++c; }
       if (c != 1) break; h = nxt;
@@ -58,7 +58,7 @@ private:
     // "a;b;a" -> "a;b"
     std::string out; std::vector<std::string> seen; size_t b = 0;
     while (b <= s.to.size()) { size_t e = std::min(s.to.find(';', b), s.to.size()); std::string x = s.to.substr(b, e - b); while (!x.empty() && x[0] == ' ') x.erase(0, 1); if (!x.empty() && std::find(seen.begin(), seen.end(), x) == seen.end()) { out += (out.empty() ? "" : ";") + x; seen.push_back(x); } b = e + 1; }
-    s.to = out; return s;
+    s.to = out; s.trunk = trunk && !s.motorway; return s;
   }
   void describe(Maneuver& m, Half b) const { auto const& a = r.attr(b); m.name = text(a.name); m.ref = text(a.ref); }
 
@@ -186,7 +186,7 @@ void quote(std::string& o, SV s) {
 }
 std::string num(double v) { char b[32]; std::snprintf(b, sizeof b, "%.1f", v); return b; }
 void lanesJson(std::string& o, std::vector<Lane> const& l) { o += '['; for (size_t i = 0; i < l.size(); ++i) { if (i) o += ','; o += std::to_string(l[i].use ? int(l[i].arrows) + 4096 : int(l[i].arrows)); } o += ']'; }
-void signJson(std::string& o, char const* k, Sign const& s) { if (s.to.empty() && s.ref.empty()) return; o += ",\""; o += k; o += "\":{\"to\":"; quote(o, s.to); o += ",\"ref\":"; quote(o, s.ref); o += s.motorway ? ",\"mw\":1}" : ",\"mw\":0}"; }
+void signJson(std::string& o, char const* k, Sign const& s) { if (s.to.empty() && s.ref.empty()) return; o += ",\""; o += k; o += "\":{\"to\":"; quote(o, s.to); o += ",\"ref\":"; quote(o, s.ref); o += s.motorway ? ",\"mw\":1}" : s.trunk ? ",\"mw\":2}" : ",\"mw\":0}"; }
 }  // namespace
 
 Guide::Guide(Roads const& r, RouteResult const& q, std::vector<double> const& st) : Guide(std::array<Roads const*, 1>{&r}, q, st) {}
@@ -202,8 +202,8 @@ Guide::Guide(std::span<Roads const* const> layers, RouteResult const& q, std::ve
       if (c.size() >= 2) s = c;
     }
     double full = 0; for (size_t i = 1; i < s.size(); ++i) full += std::hypot(double(s[i].x) - s[i - 1].x, double(s[i].y) - s[i - 1].y);
-    double w = 0; auto const& a = r.attr(p.half); Stretch z{at, a.cls, a.speed[p.half & 1], a.flags, r.str(a.name), r.str(a.ref)};
-    if (stretches.empty() || std::tie(stretches.back().cls, stretches.back().limit, stretches.back().flags, stretches.back().name, stretches.back().ref) != std::tie(z.cls, z.limit, z.flags, z.name, z.ref)) stretches.push_back(z);
+    double w = 0; auto const& a = r.attr(p.half); Stretch z{at, a.cls, a.speed[p.half & 1], a.flags, r.str(a.name), r.str(a.ref), a.cls == Ferry || a.cls == CarTrain ? SV() : r.str(a.minutes), uint8_t(p.half & 1)};
+    if (stretches.empty() || std::tie(stretches.back().cls, stretches.back().limit, stretches.back().flags, stretches.back().name, stretches.back().ref, stretches.back().hours, stretches.back().direction) != std::tie(z.cls, z.limit, z.flags, z.name, z.ref, z.hours, z.hours.empty() ? stretches.back().direction : z.direction)) stretches.push_back(z);
     for (size_t i = pts.empty() ? 0 : 1; i < s.size(); ++i) { if (i) w += std::hypot(double(s[i].x) - s[i - 1].x, double(s[i].y) - s[i - 1].y); double k = full > 0 ? w / full : 1; pts.push_back(s[i]); dist.push_back(at + len * k); time.push_back(t + p.seconds * k); }
     at += len; t += p.seconds;
   }
@@ -288,6 +288,7 @@ State Navigator::tick(double time) {
   }
   m_time = time; return make(time);
 }
+std::atomic<bool> Navigator::miles{false};
 State Navigator::make(double) {
   State s; s.at = m_at; s.p = m_g.pointAt(m_at, &s.bearing); s.estimated = m_est; s.road = m_g.stretch(m_at); s.left = m_g.metres() - m_at; s.seconds = m_g.seconds() - m_g.timeAt(m_at); s.arrived = s.left < (m_g.mode == Mode::Foot ? 12 : 25);
   for (double x : m_g.stops) s.stopsLeft += x > m_at + 25;
@@ -298,12 +299,13 @@ State Navigator::make(double) {
     // Announcements. Each turn: early, middle, close, now. Distances are ones people say.
     bool const quick = fast(s.road.cls) && m_speed > 17; double const d = s.inLane ? std::min(s.toNext, m_speed * 4) : s.toNext; int& said = m_said[size_t(s.next)];
     double const now = std::max(28.0, m_speed * (quick ? 5 : 4)); double lim[4] = {quick ? 2000. : m_speed > 17 ? 1000. : 0, quick ? 1000. : m_speed > 17 ? 400. : 300, quick ? 400. : 100, now};
+    bool const mi = miles; if (mi) { lim[0] = quick ? 1640 : m_speed > 17 ? 820 : 0; lim[1] = quick ? 820 : m_speed > 17 ? 370 : 280; lim[2] = quick ? 370 : 95; }
     if (m_g.mode != Mode::Car) { bool const bike = m_g.mode == Mode::Bike; lim[0] = 0; lim[1] = bike ? 200 : 0; lim[2] = bike ? 80 : 50; lim[3] = bike ? std::max(18.0, m_speed * 4) : 12; }
     if (it->turn == Turn::Merge) lim[0] = lim[1] = lim[2] = 0; if (it->turn == Turn::Merge) lim[3] = 0;
     int level = -1; for (int k = 0; k < 4; ++k) if (lim[k] > 0 && d <= lim[k] && said < k) level = k;
     if (level >= 0) {
       Spoken y{s.next, 0, -1}; said = level;
-      if (level < 3) { static constexpr int say[] = {50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000, 1500, 2000, 2500}; double b = 1e9; for (int q : say) if (std::abs(q - d) < b) { b = std::abs(q - d); y.metres = q; } }
+      if (level < 3) { static constexpr int say[] = {50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000, 1500, 2000, 2500}, yards[] = {46, 91, 183, 274, 366, 805, 1207, 1609, 2414, 3219}; double b = 1e9; for (int q : mi ? std::span<int const>(yards) : std::span<int const>(say)) if (std::abs(q - d) < b) { b = std::abs(q - d); y.metres = q; } }
       auto n = it + 1; while (n != m_g.turns.end() && n->turn == Turn::Merge) ++n;
       if (n != m_g.turns.end() && level >= 2 && n->at - it->at < std::max(120.0, m_speed * 9)) y.then = int(n - m_g.turns.begin());
       if (level == 2 && d < now * 1.5) { said = 3; y.metres = 0; }  // too close for two sentences

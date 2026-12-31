@@ -18,7 +18,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 private val SIZES = listOf(500, 1000, 2000, 3000, 5000, 10_000, 20_000)
 @Composable fun placeName(p: Place) = p.name.ifEmpty { Words.kind(LocalContext.current, p.cls) }
-@Composable private fun size(m: Int) = if (m < 1000) "$m m" else "${m / 1000} km"
+@Composable private fun size(m: Int) = if (Units.miles) showMetres(m.toDouble()) else if (m < 1000) "$m m" else "${m / 1000} km"
 
 /** The stops before the destination: come through an area or go right to a place, order, remove. [l] ends with the destination. */
 @Composable fun StopList(l: List<Place>, busy: Boolean, onAdd: () -> Unit, onOpen: (Place?) -> Unit = {}, change: (List<Place>) -> Unit) = Column {

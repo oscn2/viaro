@@ -16,8 +16,8 @@ android {
         applicationId = "app.viaro"  // never change: updates and Obtainium entries depend on it
         minSdk = 26
         targetSdk = 36
-        versionCode = 26123001  // yyMMddNN, always higher than the last release
-        versionName = "2026.12.30-1"  // equals the release tag without "v"
+        versionCode = 26123101  // yyMMddNN, always higher than the last release
+        versionName = "2026.12.31-1"  // equals the release tag without "v"
         ndk { abiFilters += if (project.hasProperty("phone")) listOf("arm64-v8a") else listOf("arm64-v8a", "x86_64") }  // -Pphone: half the size
         externalNativeBuild { cmake { arguments += listOf("-DANDROID_STL=c++_static"); targets += "viaro_jni" } }
     }

@@ -22,7 +22,7 @@ struct RoadAttr {  // shared by all edges with equal properties; index 0 = forwa
   uint8_t cls; uint8_t speed[2];  // km/h, 0 unknown, 255 no limit
   uint8_t lanes[2]; uint8_t pad; uint16_t flags;
   uint32_t name, ref, dest[2], destRef[2], turn[2], destLanes[2];  // offsets into the string pool, 0 = none
-  uint32_t minutes;  // ferries
+  uint32_t minutes;  // ferries; on other roads the hours when it is closed (string pool, see hours.h), 0 = none
 };
 struct RoadNode { int32_t x, y; uint32_t firstHalf; uint32_t info; };  // info: string "ref\x1fname" of a motorway junction; bit 31 signals
 struct RoadEdge { uint32_t from, to, geom, attr; uint32_t lengthCm; uint8_t flags, curve, bearing[2]; };
@@ -61,7 +61,7 @@ public:
   bool empty() const { return !meta.nodes; }
   RoadMeta meta{};
   std::span<RoadNode const> nodes; std::span<uint32_t const> halves; std::span<RoadEdge const> edges; std::span<RoadAttr const> attrs;
-  std::span<Ban const> bans; std::span<CellEdge const> cells;
+  std::span<Ban const> bans; std::span<CellEdge const> cells; std::span<uint32_t const> timed;  // timed: edges closed at certain hours
   std::string_view str(uint32_t off) const;
   RoadAttr const& attr(Half h) const { return attrs[edges[h >> 1].attr]; }
   uint32_t head(Half h) const { auto const& e = edges[h >> 1]; return h & 1 ? e.from : e.to; }

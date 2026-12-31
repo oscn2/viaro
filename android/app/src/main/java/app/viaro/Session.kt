@@ -11,6 +11,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -57,7 +58,8 @@ class Session(private val app: ViaroApp) {
     var follow = MutableStateFlow(false)
     private var work: Job? = null; private var clock: Job? = null; private var lastFix = 0.0; private var lastReroute = -100.0; private var spokenReroute = -1000.0; private var fast = 0; private var beeped = false
 
-    init { scope.launch { app.locator.fix.collect { if (it != null) onFix(it) } }
+    init { Units.choose(app.settings.units); scope.launch { val l = app.regions.all.first { it.isNotEmpty() }; if (app.locator.fix.value == null) Units.enter(Land.of(l.first().source.url)) }
+        scope.launch { app.locator.fix.collect { if (it != null) onFix(it) } }
         scope.launch { app.traffic.version.collect { if (it > 0) look(true) } }
         scope.launch { _mode.collect { m -> app.traffic.run(m is Mode.Driving || m is Mode.Preview || m is Mode.Calculating); if (m !is Mode.Driving && m !is Mode.Preview) { _troubles.value = emptyList(); avoided.value = ""; warned.clear(); camera.value = null } } } }
 
@@ -123,15 +125,15 @@ class Session(private val app: ViaroApp) {
         if (driving && old != null && stop != null && old.track != stop.track && stop.track.isNotEmpty()) { app.voice.beep(); message.value = R.string.ride_moved; reroute(listOf(stopOf(x, n.to)), true) } }
 
     /** Where to stand for the ride [i]: the platform itself when the map knows it. */
-    private suspend fun stopOf(c: Connection, i: Int): Place { val l = c.legs[i]; val h = l.from; val track = h.track; val name = if (track.isEmpty()) h.name else h.name + " · " + app.getString(R.string.ride_track, track)
-        val at = if (track.isEmpty()) null else withContext(Dispatchers.Default) { app.regions.all.value.firstNotNullOfOrNull { r -> try { Engine.platform(r.handle, h.lat, h.lon, track.toByteArray(), h.uic, l.kind == "train") } catch (e: java.io.IOException) { null } } }
+    private suspend fun stopOf(c: Connection, i: Int): Place { val l = c.legs[i]; val h = l.from; val track = h.track; val name = if (track.isEmpty()) h.name else h.name + " · " + app.getString(h.where, track)
+        val at = if (track.isEmpty()) null else withContext(Dispatchers.Default) { app.regions.all.value.firstNotNullOfOrNull { r -> try { Engine.platform(r.handle, h.lat, h.lon, track.toByteArray(), h.uic, l.kind == "train" || l.kind == "metro") } catch (e: java.io.IOException) { null } } }
         Log.i("viaro", "stop ${if (at == null) "station" else "platform"}"); return Place(name, at?.get(0) ?: h.lat, at?.get(1) ?: h.lon, cls = "station") }
     /** Guides on foot to the ride [i] of the chosen connection, or with -1 from the last one to the destination. */
     fun walk(i: Int) { val m = _mode.value as? Mode.Ride ?: return; val c = m.chosen ?: return; app.settings.way = 3; scope.launch { val p = if (i < 0) m.place else stopOf(c, i); if (_mode.value !is Mode.Ride) return@launch; keep((kept ?: m).copy(to = i)); plan(listOf(p), true) } }
 
     /** Looks every few seconds whether the connection still works, and what goes instead. */
     private suspend fun check() { var m = kept ?: return; if (!visible && !driving) return
-        if (driving && System.currentTimeMillis() - refreshed > (if (m.chosen?.source == "ch") 60_000 else 180_000)) { refresh(); m = kept ?: return }
+        if (driving && System.currentTimeMillis() - refreshed > (if (m.chosen?.source != "world") 60_000 else 180_000)) { refresh(); m = kept ?: return }
         val c = m.chosen ?: return; val f = app.locator.fix.value ?: return; val now = System.currentTimeMillis(); val s = _nav.value; val to = if (driving) m.to else -1
         val there = if (driving && s != null && !s.off) now + (s.seconds * 1000).toLong() else 0; val x = c.snag(now, f.lat, f.lon, f.speed, to, there)
         if (x != m.snag) { if (x != null && driving) app.voice.beep(); renew(m.copy(snag = x, next = null)); m = kept ?: return }
@@ -171,7 +173,7 @@ class Session(private val app: ViaroApp) {
             while (app.locator.fix.value == null && waited++ < 40) { if (waited == 4) message.value = if (app.locator.allowed && app.locator.switchedOn) R.string.waiting_gps else R.string.no_position; delay(500) }
             val f = app.locator.fix.value
             if (f == null) { _mode.value = kept ?: Mode.Show(targets.last()); message.value = R.string.no_position; return@launch }
-            val car = app.settings.move == 0; if (car) { app.traffic.way(sketch(f, targets), emptyList(), true); app.traffic.wait(3500) }  // a slow network must not hold up the route
+            val car = app.settings.move == 0; if (car) { app.traffic.way(sketch(f, targets), emptyList(), true); app.traffic.wait(2000) }  // a slow network must not hold up the route
             var t = calculate(f, targets)
             if (t != null && isActive && car) {  // now the countries and motorways are certain
                 app.traffic.way(t); val before = app.traffic.version.value; app.traffic.wait(2500)
@@ -213,7 +215,12 @@ class Session(private val app: ViaroApp) {
         app.locator.need("trip", true); plan(l, true); return true
     }
 
+    private var countryAt = 0L
+    /** Miles or kilometres, colours of signs: looked at now and then, so it changes behind a border. */
+    private var countryOf: Fix? = null  // far from there, like after a flight: look at once
+    private fun country(f: Fix) { val now = SystemClock.elapsedRealtime(); val o = countryOf; if (countryAt > 0 && now - countryAt < 20_000 && o != null && metresBetween(o.lat, o.lon, f.lat, f.lon) < 3000) return; countryAt = now; countryOf = f; scope.launch { val r = withContext(Dispatchers.Default) { app.regions.at(f.lat, f.lon) }; if (countryOf !== f) return@launch; if (r == null) { if (!app.regions.looked.value) countryAt = 0 } else if (r.source.url.isNotEmpty()) Units.enter(Land.of(r.source.url)) } }
     private fun onFix(f: Fix) {
+        country(f)
         lastFix = f.time.coerceAtLeast(lastFix); app.edits.pass(f.lat, f.lon)
         if (driving) step { Engine.tripUpdate(it.handle, f.lat, f.lon, f.speed, f.bearing, f.accuracy, f.time) }
         else if (f.speed > 3) scope.launch {

@@ -25,20 +25,18 @@ import java.text.DateFormat
 import java.util.Date
 
 private val panel = Color(0xFF1C2430)
-private val motorway = Color(0xFF00703C)  // Swiss motorway signs are green, main roads blue
-private val mainRoad = Color(0xFF1450A0)
 
 /** Destinations as they stand on the sign above the road. */
 @Composable private fun SignBoard(s: Sign, nr: String, junction: String, dim: Boolean, modifier: Modifier = Modifier) {
-    val c = if (s.motorway || s.ref.startsWith("A")) motorway else mainRoad
-    Column(modifier.clip(RoundedCornerShape(8.dp)).background(if (dim) c.copy(alpha = .55f) else c).border(1.5.dp, Color.White.copy(alpha = if (dim) .5f else 1f), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 6.dp)) {
+    val land = Units.land; val fast = s.motorway || land.aIsMotorway && s.ref.startsWith("A"); val (c, ink) = land.sign(fast, s.trunk); val (tag, tagInk) = land.number(fast, s.trunk)
+    Column(modifier.clip(RoundedCornerShape(8.dp)).background(if (dim) c.copy(alpha = .55f) else c).border(1.5.dp, ink.copy(alpha = if (dim) .5f else 1f), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 6.dp)) {
         if (nr.isNotEmpty() || junction.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
-            if (nr.isNotEmpty()) Text(nr, Modifier.background(Color.White, RoundedCornerShape(4.dp)).padding(horizontal = 5.dp), color = Color.Black, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-            Text(junction, Modifier.padding(start = 6.dp), color = Color.White, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (nr.isNotEmpty()) Text(nr, Modifier.background(ink, RoundedCornerShape(4.dp)).padding(horizontal = 5.dp), color = c, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            Text(junction, Modifier.padding(start = 6.dp), color = ink, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (s.ref.isNotEmpty()) Text(s.ref, Modifier.padding(end = 8.dp).background(Color(0xFFC8102E), RoundedCornerShape(3.dp)).padding(horizontal = 5.dp), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-            Text(s.to.take(4).joinToString(" · "), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (s.ref.isNotEmpty()) Text(s.ref, Modifier.padding(end = 8.dp).background(tag, RoundedCornerShape(3.dp)).padding(horizontal = 5.dp), color = tagInk, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            Text(s.to.take(4).joinToString(" · "), color = ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -70,16 +68,16 @@ private val mainRoad = Color(0xFF1450A0)
 @Composable fun CameraBar(x: Cam, at: Double, modifier: Modifier = Modifier) = Row(modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0xFFF9A825)).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
     Sign("camera", 26.dp, tint = Color.Black); Text(stringResource(R.string.camera), Modifier.padding(start = 10.dp).weight(1f), color = Color.Black, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
     Text(showMetres((x.at - at).coerceAtLeast(0.0)), color = Color.Black, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-    if (x.limit > 0) Box(Modifier.padding(start = 10.dp).size(40.dp).background(Color.White, CircleShape).border(4.dp, Color(0xFFD50000), CircleShape), Alignment.Center) { Text("${x.limit}", color = Color.Black, fontSize = 15.sp, fontWeight = FontWeight.Bold) }
+    if (x.limit > 0) Box(Modifier.padding(start = 10.dp).size(40.dp).background(Color.White, CircleShape).border(4.dp, Color(0xFFD50000), CircleShape), Alignment.Center) { Text("${Units.limit(x.limit)}", color = Color.Black, fontSize = 15.sp, fontWeight = FontWeight.Bold) }
 }
 
 @Composable fun SpeedBadge(speed: Double, limit: Int, blind: Boolean, modifier: Modifier = Modifier) {
-    val k = (speed.coerceAtLeast(0.0) * 3.6 + .3).toInt(); val known = limit in 5..200; val over = !blind && known && k > limit + 3
+    val k = Units.speed(speed); val known = limit in 5..200; val sign = Units.limit(limit); val over = !blind && known && k > sign + (if (Units.miles) 2 else 3)
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.clip(RoundedCornerShape(14.dp)).background(if (over) Color(0xFFC62828) else panel).padding(horizontal = 12.dp, vertical = 6.dp).widthIn(min = 44.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(if (blind) "–" else "$k", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold); Text("km/h", color = Color.White.copy(alpha = .8f), fontSize = 11.sp)
+            Text(if (blind) "–" else "$k", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold); Text(Units.speedUnit, color = Color.White.copy(alpha = .8f), fontSize = 11.sp)
         }
-        if (known) Box(Modifier.padding(start = 6.dp).size(52.dp).background(Color.White, CircleShape).border(6.dp, Color(0xFFD50000), CircleShape), Alignment.Center) { Text("$limit", color = Color.Black, fontSize = if (limit > 99) 17.sp else 20.sp, fontWeight = FontWeight.Bold) }
+        if (known) Box(Modifier.padding(start = 6.dp).size(52.dp).background(Color.White, CircleShape).border(6.dp, Color(0xFFD50000), CircleShape), Alignment.Center) { Text("$sign", color = Color.Black, fontSize = if (sign > 99) 17.sp else 20.sp, fontWeight = FontWeight.Bold) }
     }
 }
 

@@ -51,7 +51,7 @@ private fun span(ms: Long) = showTime(ms / 1000.0)
         Text("${DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(x.start))} · ${hour(x.start)}–${hour(x.end)}", style = MaterialTheme.typography.bodyMedium) }; IconButton(onClose) { Icon(Icons.close, stringResource(R.string.close)) } }
     @Composable fun value(name: Int, v: String) = Column { Text(v, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold); Text(stringResource(name), style = MaterialTheme.typography.bodySmall) }
     val moving = (x.took - x.standing).coerceAtLeast(1)
-    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { value(R.string.trip_way, showMetres(x.metres)); value(R.string.trip_time, span(x.took)); value(R.string.trip_standing, span(x.standing)) ; value(R.string.trip_average, "${(x.metres / moving * 3600).toInt()} km/h"); value(R.string.trip_top, "${x.top} km/h") }
+    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { value(R.string.trip_way, showMetres(x.metres)); value(R.string.trip_time, span(x.took)); value(R.string.trip_standing, span(x.standing)) ; value(R.string.trip_average, "${Units.speed(x.metres / moving * 1000)} ${Units.speedUnit}"); value(R.string.trip_top, "${Units.speed(x.top / 3.6)} ${Units.speedUnit}") }
     val (at, h) = profile
     if (h.isNotEmpty()) { val low = h.min(); val high = h.max(); val (up, down) = remember(profile) { TripLog.climb(h) }; val ink = MaterialTheme.colorScheme.primary
         Canvas(Modifier.fillMaxWidth().height(56.dp)) { val top = maxOf(high - low, 60.0); val all = at.last().coerceAtLeast(1.0); val p = Path(); var was = -9f

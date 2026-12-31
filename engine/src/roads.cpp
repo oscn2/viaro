@@ -1,5 +1,6 @@
 #include "roads.h"
 #include "geom.h"
+#include "hours.h"
 #include "overlay.h"
 #include "schema.h"
 #include <algorithm>
@@ -48,6 +49,7 @@ uint8_t parseSpeed(SV v) {
   int n = 0; size_t i = 0;
   while (i < v.size() && v[i] >= '0' && v[i] <= '9' && n < 1000) n = n * 10 + (v[i++] - '0');
   if (!i) {
+    if (v.find("nsl_restricted") != SV::npos) return 48; if (v.find("nsl_single") != SV::npos) return 97; if (v.find("nsl_dual") != SV::npos || v == "GB:motorway" || v == "UK:motorway") return 113;  // British national limits
     if (v.ends_with(":urban")) return 50;
     if (v.ends_with(":rural")) return v.starts_with("DE") || v.starts_with("AT") ? 100 : 80;
     if (v.ends_with(":trunk")) return 100;
@@ -200,7 +202,7 @@ void RoadBuilder::node(pbf::Node const& n, unsigned wi) {
 void RoadBuilder::way(pbf::Way const& v, unsigned wi) {
   auto& w = m->w[wi]; WayTags t;
   if (v.refs.size() < 2 || !(m->paths ? classifyPath(v.tags, t) : classify(v.tags, t))) return;
-  auto& p = m->pool; t.a.name = p.str(t.name); t.a.ref = p.str(t.ref);
+  auto& p = m->pool; if (!m->paths && t.a.cls != Ferry && t.a.cls != CarTrain) t.a.minutes = p.str(packHours(v.tags)); t.a.name = p.str(t.name); t.a.ref = p.str(t.ref);
   for (int i = 0; i < 2; ++i) { t.a.dest[i] = p.str(t.dest[i]); t.a.destRef[i] = p.str(t.destRef[i]); t.a.turn[i] = p.str(t.turn[i]); t.a.destLanes[i] = p.str(t.destLanes[i]); }
   putVarint(w.buf, uint64_t(v.id)); putVarint(w.buf, p.attr(t.a)); putVarint(w.buf, v.refs.size());
   int64_t prev = 0; for (int64_t r : v.refs) { putVarint(w.buf, zigzag(r - prev)); prev = r; }
@@ -209,6 +211,9 @@ void RoadBuilder::way(pbf::Way const& v, unsigned wi) {
 void RoadBuilder::relation(pbf::Relation const& r, unsigned wi) {
   if (m->paths || r.tags.get("type") != "restriction") return;
   SV v = r.tags.get("restriction:motorcar"); if (v.empty()) v = r.tags.get("restriction");
+  if (v.empty()) {  // "no_right_turn @ (Mo-Sa 07:00-19:00)": kept as if it were always so when it holds most of the working day
+    v = r.tags.get("restriction:conditional"); size_t const at = v.find('@'); if (at == SV::npos || weeklyMinutes(v.substr(at + 1)) < 35 * 60) return; v = v.substr(0, at); while (!v.empty() && v.back() == ' ') v.remove_suffix(1);
+  }
   if (v.empty() || r.tags.get("except").find("motorcar") != SV::npos) return;
   bool const only = v.starts_with("only_"); if (!only && !v.starts_with("no_")) return;
   if (in(v, {"no_entry", "no_exit"})) return;
@@ -367,7 +372,8 @@ void RoadBuilder::build(NodeStore& store, PackWriter& out, unsigned th) {
   // Written and given back at once; the rest reads from the file, which the system may drop from memory at any time.
   auto name = [&](char const* n) { std::string s(n); if (m->paths) s[0] = 'p'; return s; };
   auto put = [&](char const* n0, auto& v) { std::string const n = name(n0); out.addSection(n, bytesOf(v)); drop(v); };
-  RoadMeta const kept = meta[0]; put("rmeta", meta); put("rnodes", nodes); put("rhalf", halves); put("redges", edges); put("rattr", m->pool.attrs); put("rban", bans); put("rcells", cells);
+  RoadMeta const kept = meta[0]; { std::vector<uint32_t> timed; if (!m->paths) for (uint32_t i = 0; i < edges.size(); ++i) if (auto const& a = m->pool.attrs[edges[i].attr]; a.minutes && a.cls != Ferry && a.cls != CarTrain) timed.push_back(i); if (!timed.empty()) put("rtimed", timed); }
+  put("rmeta", meta); put("rnodes", nodes); put("rhalf", halves); put("redges", edges); put("rattr", m->pool.attrs); put("rban", bans); put("rcells", cells);
   out.addSection(name("rgeom"), shape); out.addSection(name("rstr"), m->pool.data()); m->pool.clear(); if (m->paths) return;  // trips are short: no shortcuts needed
   MappedFile const back(out.path()); auto get = [&]<class T>(char const* n, std::span<T const>& s) { auto d = out.saved(back, n); s = {reinterpret_cast<T const*>(d.data()), d.size() / sizeof(T)}; };
   trimMemory(); Roads r; r.meta = kept; get("rnodes", r.nodes); get("rhalf", r.halves); get("redges", r.edges); get("rattr", r.attrs); get("rban", r.bans);
@@ -383,7 +389,7 @@ Roads::Roads(Pack const& pack, bool paths) {
   struct { Pack const& p; bool paths; SV section(char const* n) const { std::string s(n); if (paths) s[0] = 'p'; return p.section(s); } } const p{pack, paths};
   auto mm = spanOf<RoadMeta>(p.section("rmeta")); if (mm.empty()) return;
   meta = mm[0]; nodes = spanOf<RoadNode>(p.section("rnodes")); halves = spanOf<uint32_t>(p.section("rhalf")); edges = spanOf<RoadEdge>(p.section("redges"));
-  attrs = spanOf<RoadAttr>(p.section("rattr")); bans = spanOf<Ban>(p.section("rban")); cells = spanOf<CellEdge>(p.section("rcells")); m_geom = p.section("rgeom"); m_str = p.section("rstr");
+  attrs = spanOf<RoadAttr>(p.section("rattr")); bans = spanOf<Ban>(p.section("rban")); cells = spanOf<CellEdge>(p.section("rcells")); timed = spanOf<uint32_t>(p.section("rtimed")); m_geom = p.section("rgeom"); m_str = p.section("rstr");
   if (nodes.size() != size_t(meta.nodes) + 1 || edges.size() != meta.edges || halves.size() != edges.size() * 2 || attrs.size() != meta.attrs) throw Error("damaged road data");
 }
 SV Roads::str(uint32_t off) const { if (!off) return {}; if (off >= m_str.size()) throw Error("damaged road data"); Reader r(m_str.substr(off)); return r.lenBytes(); }

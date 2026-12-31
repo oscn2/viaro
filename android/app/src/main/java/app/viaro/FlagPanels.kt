@@ -55,8 +55,8 @@ private val kinds = listOf("limit" to R.string.flag_limit, "lanes" to R.string.f
 @Composable private fun Shown(s: Seen) = Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0xFF1C2430)).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
     if (s.turn.isNotEmpty()) { TurnArrow(Maneuver(s.turn, 0.0, 0.0, s.exit, s.angle, "", "", "", "", s.lanes, null, null), 40.dp, Color.White); Text(showMetres(s.ahead.toDouble()), Modifier.padding(start = 8.dp), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold) }
     Box(Modifier.weight(1f), Alignment.Center) { if (s.lanes.size > 1) Lanes(s.lanes, Color.White) else Text(s.road, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-    Text("${s.kmh} km/h", color = Color.White.copy(alpha = .8f), fontSize = 13.sp)
-    if (s.limit in 5..200) Box(Modifier.padding(start = 8.dp).size(40.dp).background(Color.White, CircleShape).border(4.dp, Color(0xFFD50000), CircleShape), Alignment.Center) { Text("${s.limit}", color = Color.Black, fontSize = 15.sp, fontWeight = FontWeight.Bold) }
+    Text("${Units.speed(s.kmh / 3.6)} ${Units.speedUnit}", color = Color.White.copy(alpha = .8f), fontSize = 13.sp)
+    if (s.limit in 5..200) Box(Modifier.padding(start = 8.dp).size(40.dp).background(Color.White, CircleShape).border(4.dp, Color(0xFFD50000), CircleShape), Alignment.Center) { Text("${Units.limit(s.limit)}", color = Color.Black, fontSize = 15.sp, fontWeight = FontWeight.Bold) }
 }
 
 /** One flag. Short right after it was set, so that the map stays free; everything at "Details". [onShow]: the moment to show on the map. */

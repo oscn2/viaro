@@ -1,5 +1,8 @@
 #include "api.h"
 #include "geom.h"
+#include "hours.h"
+#include "zones.h"
+#include <ctime>
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -40,10 +43,45 @@ Atlas::Atlas(std::vector<std::shared_ptr<Region const>> r, bool paths) : regions
   net = std::make_unique<Net>(s);
 }
 
+std::atomic<int64_t> Trip::clock{0};
+static int64_t clockNow() { int64_t const t = Trip::clock; return t ? t : int64_t(std::time(nullptr)); }
+static int monthDay(int64_t t) { std::time_t const x = std::time_t(t); std::tm l{}; localtime_r(&x, &l); return (l.tm_mon + 1) * 100 + l.tm_mday; }
+// Roads that are closed when the car gets there, roughly; and with tolls avoided the roads leading into a charged zone.
+static void closedRoads(Roads const& r, std::vector<Pt> const& way, bool noToll, std::vector<Half>& out) {
+  auto apart = [](Pt a, Pt b) { return std::hypot(double(a.x) - b.x, double(a.y) - b.y) * metresPerUnit(a.y); };
+  int64_t const now = clockNow(); double whole = 0; std::vector<double> at{0}; for (size_t i = 1; i < way.size(); ++i) at.push_back(whole += apart(way[i - 1], way[i]));
+  // When one can be there, or -1 far off the way.
+  auto when = [&](Pt p) { double best = 1e18, t = -1; for (size_t i = 1; i < way.size(); ++i) { double const a = apart(way[i - 1], p), off = a + apart(p, way[i]) - (at[i] - at[i - 1]); if (off < best) { best = off; t = at[i - 1] + a; } } return best > whole * .6 + 15000 ? -1. : t * 1.35 / (t < 20000 ? 8 : 18); };
+  for (uint32_t e : r.timed) {
+    if (e >= r.edges.size()) throw Error("damaged road data"); auto const& a = r.attr(e * 2); auto const& n = r.nodes[r.edges[e].from]; double const t = when({n.x, n.y}); if (t < 0) continue; SV const h = r.str(a.minutes);
+    for (int d = 0; d < 2; ++d) { bool shut = false; for (int s : {-240, 0, 420}) shut |= closedAt(h, d, minuteOfWeek(now + std::max(0, int(t) + s))); if (shut && r.open(e * 2 + uint32_t(d))) out.push_back(e * 2 + uint32_t(d)); }
+  }
+  if (noToll) for (auto const& z : zones()) {
+    size_t const n = z.line.size() / 2; std::vector<uint32_t> edges;
+    for (size_t i = 0; i < n; ++i) { Pt const a = project(z.line[i * 2], z.line[i * 2 + 1]), b = project(z.line[(i + 1) % n * 2], z.line[(i + 1) % n * 2 + 1]); int const steps = 1 + (std::max(std::abs(a.x - b.x), std::abs(a.y - b.y)) >> (kCellShift - 1));
+      for (int s = 0; s <= steps; ++s) { uint32_t const c = cellOf({a.x + (b.x - a.x) / steps * s, a.y + (b.y - a.y) / steps * s}); for (auto k = std::lower_bound(r.cells.begin(), r.cells.end(), CellEdge{c, 0}); k != r.cells.end() && k->cell == c; ++k) edges.push_back(k->edge); } }
+    std::sort(edges.begin(), edges.end()); edges.erase(std::unique(edges.begin(), edges.end()), edges.end());
+    auto in = [&](uint32_t v) { double la, lo; unproject({r.nodes[v].x, r.nodes[v].y}, la, lo); return z.inside(la, lo); };
+    for (uint32_t e : edges) { bool const a = in(r.edges[e].from), b = in(r.edges[e].to); if (a == b) continue; auto const& x = r.nodes[r.edges[e].from]; double const t = std::max(0., when({x.x, x.y})); if (!z.charged(minuteOfWeek(now + int(t)), monthDay(now + int(t)))) continue; out.push_back(e * 2 + (a ? 1 : 0)); }
+  }
+}
+std::string Trip::fees() const {
+  std::vector<std::pair<std::string, bool>> v; auto add = [&](SV s, bool zone) { std::string x(s.substr(0, s.find(';'))); if (std::find(v.begin(), v.end(), std::pair{x, zone}) == v.end() && v.size() < 5) v.push_back({x, zone}); };
+  auto const& s = m_guide->stretches; auto toll = [&](size_t i) { return (s[i].flags & Toll) && s[i].cls != Ferry && s[i].cls != CarTrain; };
+  for (size_t i = 0; i < s.size(); ++i) if (toll(i)) { SV name, tunnel; for (; i < s.size() && toll(i); ++i) { if (tunnel.empty() && s[i].flags & (Tunnel | Bridge) && !s[i].name.empty()) tunnel = s[i].name; if (name.empty()) name = s[i].ref.empty() ? s[i].name : s[i].ref; } add(tunnel.empty() ? name : tunnel, false); }
+  int64_t const now = clockNow(); for (auto const& z : zones()) for (double a = 0; a < m_guide->metres(); a += 60) { double la, lo; unproject(m_guide->pointAt(a), la, lo); if (std::abs(la - z.line[0]) > .3 || std::abs(lo - z.line[1]) > .4) { a += 2000; continue; } int64_t const t = now + int64_t(m_guide->timeAt(a)); if (z.inside(la, lo) && z.charged(minuteOfWeek(t), monthDay(t))) { add(z.name, true); break; } }
+  std::string o = "["; for (auto const& [n, zone] : v) { if (o.size() > 1) o += ','; o += "{\"name\":"; quote(o, n); o += zone ? ",\"zone\":1}" : ",\"zone\":0}"; } return o + "]";
+}
+
 Trip::Trip(std::shared_ptr<Atlas const> all_, std::vector<double> const& p, double heading, RouteOptions const& o, std::shared_ptr<TrafficNow const> traffic, std::vector<double> const& areas) : m_all(std::move(all_)) {
   if (o.mode != Mode::Car) { heading = -1; traffic = nullptr; }  // they turn on the spot
   auto const& roads = m_all->roads; Net& net = *m_all->net; if (roads.empty()) throw Error("no road data"); if (p.size() < 4 || p.size() % 2) throw Error("two places are needed");
   std::vector<Extra> extra(roads.size()); std::map<std::pair<uint32_t, Half>, uint32_t> cost; std::map<std::string, Incident const*> met;
+  if (o.mode == Mode::Car) {
+    std::vector<Pt> way; for (size_t i = 0; i < p.size(); i += 2) way.push_back(at(p[i], p[i + 1]));
+    for (uint32_t l = 0; l < roads.size(); ++l) { std::vector<Half> shut; closedRoads(*roads[l], way, o.noToll, shut); for (Half h : shut) { cost[{l, h}] = 180000; net.alike(l, h, [&](uint32_t k, Half g) { cost[{k, g}] = 180000; }); } }
+    for (auto const& [k, c] : cost) extra[k.first].push_back({k.second, c});
+  }
   // With traffic: look what lies on the route, make those roads cost more, look again. Ends when nothing new turns up.
   for (int round = 0;; ++round) {
     RouteResult all; std::vector<double> stops; std::vector<uint8_t> quiet; m_up = m_down = 0; double h = heading;
@@ -95,7 +133,7 @@ std::string Trip::json() const {
   std::string o = m_guide->json(); o.pop_back(); o += ",\"cams\":["; bool f = true;
   for (auto const& c : m_cams) { if (!f) o += ','; f = false; o += "[" + std::to_string(int(c.at)) + "," + std::to_string(c.limit) + "," + std::to_string(c.index) + "]"; }
   o += "],\"stops\":["; for (size_t i = 0; i < m_guide->stops.size(); ++i) { if (i) o += ','; o += std::to_string(int(m_guide->stops[i])); }
-  o += "],\"up\":" + std::to_string(int(m_up)) + ",\"down\":" + std::to_string(int(m_down)) + ",\"motorways\":"; std::string all; for (auto const& s : m_guide->stretches) if (s.cls <= MotorwayLink && !s.ref.empty() && (";" + all + ";").find(";" + std::string(s.ref) + ";") == std::string::npos) { if (!all.empty()) all += ';'; all += s.ref; }
+  o += "],\"fees\":" + fees() + ",\"up\":" + std::to_string(int(m_up)) + ",\"down\":" + std::to_string(int(m_down)) + ",\"motorways\":"; std::string all; for (auto const& s : m_guide->stretches) if (s.cls <= MotorwayLink && !s.ref.empty() && (";" + all + ";").find(";" + std::string(s.ref) + ";") == std::string::npos) { if (!all.empty()) all += ';'; all += s.ref; }
   quote(o, all); return o + "}";
 }
 std::string Trip::troubles(TrafficNow const& t, double from) const {

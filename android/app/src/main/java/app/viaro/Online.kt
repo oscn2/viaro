@@ -17,6 +17,11 @@ object Online {
         return List(a.length()) { val o = a.getJSONObject(it); val all = o.optString("display_name"); val name = o.optString("name").ifEmpty { all.substringBefore(", ") }
             Place(name, o.getDouble("lat"), o.getDouble("lon"), all.removePrefix(name).removePrefix(", ")) } }
 
+    val POSTCODE = Regex("[A-Za-z]{1,2}\\d[A-Za-z\\d]? ?\\d[A-Za-z]{2}")
+    /** Where a British postcode is, or null when there is none like it. */
+    fun postcode(code: String): Place? { val u = "https://api.postcodes.io/postcodes/".toHttpUrl().newBuilder().addPathSegment(code.replace(" ", "").uppercase(Locale.ROOT)).build()
+        return Catalogue.http.newCall(Request.Builder().url(u).header("User-Agent", "Viaro/${BuildConfig.VERSION_NAME}").build()).execute().use { r -> if (r.code == 404) return null; if (!r.isSuccessful) throw IOException("server answered ${r.code}"); val o = JSONObject(r.body!!.string()).getJSONObject("result"); if (o.isNull("latitude")) null else Place(o.getString("postcode"), o.getDouble("latitude"), o.getDouble("longitude"), o.optString("admin_ward").let { if (it == "null") "" else it }, "postcode") } }
+
     /** Roughly the way through these places (lat, lon, ...), a point at least every kilometre. The places are sent rounded to about a kilometre. */
     fun way(p: DoubleArray): DoubleArray {
         val at = (p.indices step 2).joinToString(";") { "%.2f,%.2f".format(Locale.ROOT, p[it + 1], p[it]) }; var last: Exception? = null

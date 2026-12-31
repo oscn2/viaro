@@ -16,6 +16,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.foundation.border
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -35,8 +38,9 @@ import java.util.Date
 @Composable private fun clock(t: Long) = android.text.format.DateFormat.getTimeFormat(LocalContext.current).format(Date(t))
 
 /** Number and kind of a train or bus. */
-@Composable private fun Badge(l: Leg) = Row(Modifier.clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.secondaryContainer).padding(horizontal = 6.dp, vertical = 2.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
-    Sign(l.kind, 16.dp, tint = MaterialTheme.colorScheme.onSecondaryContainer); if (l.line.isNotEmpty()) Text(l.line, color = MaterialTheme.colorScheme.onSecondaryContainer, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 130.dp)) }
+@Composable private fun Badge(l: Leg) { val back = if (l.color != 0) Color(l.color) else MaterialTheme.colorScheme.secondaryContainer; val ink = if (l.color == 0) MaterialTheme.colorScheme.onSecondaryContainer else if (back.luminance() > .4f) Color.Black else Color.White
+    Row(Modifier.clip(RoundedCornerShape(6.dp)).background(back).border(1.dp, ink.copy(alpha = .25f), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
+    Sign(l.kind, 16.dp, tint = ink); if (l.line.isNotEmpty()) Text(l.line, color = ink, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 130.dp)) } }
 
 /** A time by the timetable and how much later it will be. */
 @Composable private fun Moment(h: Halt, strong: Boolean = false) = Row(verticalAlignment = Alignment.CenterVertically) { Text(clock(h.planned), fontWeight = if (strong) FontWeight.Bold else FontWeight.Medium)
@@ -66,22 +70,23 @@ import java.util.Date
 } }
 
 @Composable private fun Source(who: String) { val c = LocalContext.current
-    Text(stringResource(if (who == "ch") R.string.ride_source_ch else R.string.ride_source_world), Modifier.clickable { try { c.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(if (who == "ch") "https://opentransportdata.swiss" else "https://transitous.org/sources"))) } catch (_: Exception) {} }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    Text(stringResource(when (who) { "ch" -> R.string.ride_source_ch; "tfl" -> R.string.ride_source_tfl; else -> R.string.ride_source_world }), Modifier.clickable { try { c.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(when (who) { "ch" -> "https://opentransportdata.swiss"; "tfl" -> "https://tfl.gov.uk/info-for/open-data-users"; else -> "https://transitous.org/sources" }))) } catch (_: Exception) {} }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
 
 @OptIn(ExperimentalLayoutApi::class) @Composable private fun Short(x: Connection, onClick: () -> Unit) = Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 9.dp), Arrangement.spacedBy(5.dp)) {
     val first = x.rides.first(); val last = x.rides.last()
     Row(verticalAlignment = Alignment.CenterVertically) { Expected(first.from); Text("  –  "); Expected(last.end); Spacer(Modifier.weight(1f)); Text(showTime((last.end.real - first.from.real) / 1000.0), fontWeight = FontWeight.Medium) }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) { x.rides.forEach { Badge(it) } }
-    Text(listOf(first.from.name, if (first.from.track.isEmpty()) "" else stringResource(R.string.ride_track, first.from.track), if (x.rides.size == 1) stringResource(R.string.ride_direct) else stringResource(R.string.ride_changes, x.rides.size - 1), if (x.afoot < 60) "" else stringResource(R.string.ride_walk) + " " + showTime(x.afoot)).filter { it.isNotEmpty() }.joinToString(" · "), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Text(listOf(first.from.name, if (first.from.track.isEmpty()) "" else stringResource(first.from.where, first.from.track), if (x.rides.size == 1) stringResource(R.string.ride_direct) else stringResource(R.string.ride_changes, x.rides.size - 1), if (x.afoot < 60) "" else stringResource(R.string.ride_walk) + " " + showTime(x.afoot), x.fare).filter { it.isNotEmpty() }.joinToString(" · "), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
     Trouble(x)
 }
-@Composable private fun Trouble(x: Connection) { val t = if (x.cancelled) stringResource(R.string.ride_cancelled) else if (x.missed > 0) stringResource(R.string.ride_missed, x.rides[x.missed].from.name) else return
+@Composable private fun Trouble(x: Connection) { val told = x.rides.firstOrNull { it.alert.isNotEmpty() }; if (told != null) SignText("warning", told.alert.lineSequence().first(), style = MaterialTheme.typography.bodySmall, lines = 2)
+    val t = if (x.cancelled) stringResource(R.string.ride_cancelled) else if (x.missed > 0) stringResource(R.string.ride_missed, x.rides[x.missed].from.name) else return
     CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.error) { SignText("warning", t, lines = 2) } }
 
 @Composable private fun Chosen(app: ViaroApp, m: Mode.Ride, x: Connection, high: androidx.compose.ui.unit.Dp) {
     val s = app.session; val lifecycle = LocalLifecycleOwner.current.lifecycle
     // Delays and platforms anew while one looks at it; the service of volunteers is asked less.
-    LaunchedEffect(x.key) { lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { while (true) { delay(if (x.source == "ch") 60_000 else 180_000); s.refresh() } } }
+    LaunchedEffect(x.key) { lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { while (true) { delay(if (x.source != "world") 60_000 else 180_000); s.refresh() } } }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }; LaunchedEffect(Unit) { while (true) { delay(15_000); now = System.currentTimeMillis() } }
     if (m.snag != null) Instead(m, x) { s.take(it) } else Trouble(x)
     // Every ride has a way to its platform, also when changing in the same station; after the last one comes the way to the destination.
@@ -93,7 +98,7 @@ import java.util.Date
     Column(Modifier.heightIn(max = if (m.snag != null) high * .4f else high).verticalScroll(rememberScrollState()), Arrangement.spacedBy(10.dp)) { x.legs.forEachIndexed { i, l ->
         ways.firstOrNull { it.before == i }?.let { w -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) { Sign("walk")
             val h = if (w.ride < 0) null else l.from
-            Column(Modifier.weight(1f)) { Text(if (h == null) m.place.name.ifEmpty { stringResource(R.string.ride_walk) } else if (h.track.isEmpty()) h.name else h.name + " · " + stringResource(R.string.ride_track, h.track), maxLines = 1, overflow = TextOverflow.Ellipsis); if (w.time > 0) Text(showTime(w.time / 1000.0), style = MaterialTheme.typography.bodySmall) }
+            Column(Modifier.weight(1f)) { Text(if (h == null) m.place.name.ifEmpty { stringResource(R.string.ride_walk) } else if (h.track.isEmpty()) h.name else h.name + " · " + stringResource(h.where, h.track), maxLines = 1, overflow = TextOverflow.Ellipsis); if (w.time > 0) Text(showTime(w.time / 1000.0), style = MaterialTheme.typography.bodySmall) }
             if (w === next) Button({ s.walk(w.ride) }, enabled = ready) { Text(stringResource(R.string.ride_go)) } } }
         if (!l.walk) Ride(l)
     } }
@@ -115,7 +120,7 @@ import java.util.Date
 @Composable fun RideStrip(s: Session) { val m by s.onRide.collectAsStateWithLifecycle(); val r = m ?: return; val x = r.chosen ?: return; val l = x.legs.getOrNull(r.to) ?: return
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }; LaunchedEffect(Unit) { while (true) { delay(5000); now = System.currentTimeMillis() } }
     ElevatedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(horizontal = 14.dp, vertical = 9.dp), Arrangement.spacedBy(6.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { Badge(l); Expected(l.from); if (l.from.track.isNotEmpty()) Text(stringResource(R.string.ride_track, l.from.track), fontWeight = FontWeight.Bold, maxLines = 1)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { Badge(l); Expected(l.from); if (l.from.track.isNotEmpty()) Text(stringResource(l.from.where, l.from.track), fontWeight = FontWeight.Bold, maxLines = 1)
             Spacer(Modifier.weight(1f)); if (l.from.real > now) Text(stringResource(R.string.ride_in, showTime((l.from.real - now) / 1000.0)), maxLines = 1) }
         r.snag?.let { k -> CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.error) { SignText("warning", words(k, x), lines = 2) }
             r.next?.firstOrNull()?.let { n -> val f = n.rides.first { it.from.real > now - 60_000 || it === n.rides.last() }; Button({ s.take(n) }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.ride_take, f.line, clock(f.from.real)), maxLines = 1, overflow = TextOverflow.Ellipsis) } } }
@@ -123,11 +128,12 @@ import java.util.Date
 
 @Composable private fun Ride(l: Leg) { var open by remember(l.from.planned, l.line) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .5f)).clickable { open = !open }.padding(10.dp), Arrangement.spacedBy(5.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) { Badge(l); Text(if (l.to.isEmpty()) "" else stringResource(R.string.ride_dir, l.to), Modifier.padding(start = 8.dp).weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium); if (l.cancelled) Text(stringResource(R.string.ride_cancelled), color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold) }
+        Row(verticalAlignment = Alignment.CenterVertically) { Badge(l); Text(if (l.to.isEmpty()) "" else stringResource(R.string.ride_dir, l.to), Modifier.padding(start = 8.dp).weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium); if (l.alert.isNotEmpty()) Sign("warning", 18.dp); if (l.cancelled) Text(stringResource(R.string.ride_cancelled), color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold) }
+        if (open && l.alert.isNotEmpty()) Text(l.alert, style = MaterialTheme.typography.bodySmall)
         Stop(l.from, true, l.cancelled)
         if (open) l.via.forEach { Stop(it, false, l.cancelled) } else if (l.via.isNotEmpty()) SignText("next", stringResource(R.string.ride_stops, l.via.size), style = MaterialTheme.typography.bodySmall, size = 14.dp)
         Stop(l.end, true, l.cancelled)
     } }
-@Composable private fun Stop(h: Halt, main: Boolean, off: Boolean) = Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) { Box(Modifier.widthIn(min = 84.dp)) { Moment(h, main) }
+@Composable private fun Stop(h: Halt, main: Boolean, off: Boolean) = Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) { Box(Modifier.widthIn(min = 84.dp)) { if (h.planned > 0) Moment(h, main) }
     Text(h.name, Modifier.weight(1f), fontWeight = if (main) FontWeight.Medium else FontWeight.Normal, textDecoration = if (off) TextDecoration.LineThrough else null, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    if (main && h.track.isNotEmpty()) Text(stringResource(R.string.ride_track, h.track), fontWeight = FontWeight.Bold) }
+    if (main && h.track.isNotEmpty()) Text(stringResource(h.where, h.track), fontWeight = FontWeight.Bold) }

@@ -6,6 +6,7 @@
 #include "net.h"
 #include "search.h"
 #include "traffic.h"
+#include <atomic>
 #include <mutex>
 namespace viaro {
 class Region {
@@ -45,7 +46,9 @@ public:
   std::string update(Fix const& f); std::string tick(double time);
   std::string along(std::string_view classes, double fromMetres, size_t limit) const;
   Guide const& guide() const { return *m_guide; }
+  static std::atomic<int64_t> clock;  // seconds since 1970 instead of now, for tests
 private:
+  std::string fees() const;  // tolls and charged zones on the way, as JSON
   std::shared_ptr<Atlas const> m_all; std::unique_ptr<Guide> m_guide; std::mutex m_m; std::unique_ptr<Navigator> m_nav; double m_up = 0, m_down = 0; std::vector<std::string> m_known; std::string m_avoided; std::vector<CameraAhead> m_cams; std::vector<std::shared_ptr<Region const>> m_used;
 };
 }  // namespace viaro

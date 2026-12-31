@@ -54,6 +54,8 @@ class Settings(private val c: Context) {
     /** Another server for corrections, only for tests. */
     val osmUrl get() = if (BuildConfig.DEBUG) p.getString("osmUrl", null) else null
     val trafficUrl get() = if (BuildConfig.DEBUG) p.getString("trafficUrl", null) ?: Traffic.URL else Traffic.URL
+    /** 0: as on the signs of the country, 1: kilometres, 2: miles. */
+    private var _units by mutableStateOf(p.getInt("units", 0)); var units: Int get() = _units; set(v) { _units = v; p.edit().putInt("units", v).apply(); Units.choose(v) }
     var noMotorway by flag("noMotorway", false)
     var noToll by flag("noToll", false)
     var noFerry by flag("noFerry", false)

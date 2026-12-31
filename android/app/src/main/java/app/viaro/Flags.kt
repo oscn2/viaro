@@ -17,6 +17,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import kotlin.math.roundToInt
 import java.io.IOException
 
 /** One moment around a flag and what Viaro showed then. [turn]: the next instruction, [ahead] metres away; [lanes] as in Maneuver. */
@@ -69,7 +70,7 @@ class Flags(private val c: Context, private val settings: Settings) {
     fun words(f: Flag): String { val s = f.seen; val l = ArrayList<String>()
         l += listOf(KINDS[f.kind].orEmpty(), f.text.trim()).filter { it.isNotEmpty() }.joinToString(": ")
         if (s != null) { val heading = listOf("north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west")[((s.bearing % 360 + 360 + 22.5) / 45).toInt() % 8]
-            l += listOfNotNull("Seen on the way " + heading + (if (s.road.isNotEmpty()) " on ${s.road}" else ""), if (f.kind == "limit" || f.kind.isEmpty()) "the map says: " + (if (s.limit in 5..200) "maxspeed ${s.limit}" else "no maxspeed") else null, if (s.lanes.size > 1 && (f.kind == "lanes" || f.kind.isEmpty())) "the map says: turn:lanes ${lanes(s.lanes)}" else null).joinToString("; ") + "." }
+            l += listOfNotNull("Seen on the way " + heading + (if (s.road.isNotEmpty()) " on ${s.road}" else ""), if (f.kind == "limit" || f.kind.isEmpty()) "the map says: " + (if (s.limit in 5..200) "maxspeed " + (if (Units.land.miles) "${(s.limit / 1.609344 / 5).roundToInt() * 5} mph" else "${s.limit}") else "no maxspeed") else null, if (s.lanes.size > 1 && (f.kind == "lanes" || f.kind.isEmpty())) "the map says: turn:lanes ${lanes(s.lanes)}" else null).joinToString("; ") + "." }
         l += "(sent with the navigation app Viaro ${BuildConfig.VERSION_NAME})"; return l.filter { it.isNotEmpty() }.joinToString("\n") }
     /** Puts a note on openstreetmap.org, without an account. Returns its number. */
     fun send(f: Flag, text: String): Long {

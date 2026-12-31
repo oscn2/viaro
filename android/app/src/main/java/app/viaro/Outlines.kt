@@ -31,11 +31,11 @@ object Outlines {
     /** The regions that a way needs, in its order: small ones, and as few of them as possible. [line]: lat, lon, ... close together. [has]: a map is there already. */
     @Synchronized fun along(c: Context, line: DoubleArray, mine: Set<String>, has: (Double, Double) -> Boolean): List<RegionSource> {
         val l = all ?: load(c).also { all = it }; val names = Catalogue.load(c); val n = line.size / 2; val out = ArrayList<RegionSource>(); var i = 0
-        val usable = l.filter { r -> names.item(r.id)?.let { !(it.folder && it.parent.isEmpty()) && !Catalogue.combined(r.id) } == true }; val parent = usable.associate { it.id to names.item(it.id)!!.parent }
+        val usable = l.filter { r -> names.item(r.id)?.let { !(it.folder && it.parent.isEmpty()) && !Catalogue.combined(r.id) } == true }; val parent = usable.associate { it.id to names.item(it.id)!!.parent }; val folders = parent.values.toHashSet()
         while (i < n) {
             val la = line[i * 2]; val lo = line[i * 2 + 1]; if (has(la, lo)) { i++; continue }
             val here = usable.filter { it.has(la, lo) }; if (here.isEmpty() || here.any { it.id in mine }) { i++; continue }  // open sea, or an empty corner of a loaded map
-            val parents = here.mapTo(HashSet()) { parent[it.id] }; val small = here.filter { it.id !in parents }
+            val small = here.filter { it.id !in folders }; if (small.isEmpty()) { i++; continue }  // only the outline of a country that comes in parts: the sea before its coast
             // Neighbours overlap a little: take the one that leads furthest.
             val (best, end) = small.map { r -> var k = i + 1; while (k < n && r.has(line[k * 2], line[k * 2 + 1])) k++; r to k }.maxWith(compareBy({ it.second }, { -it.first.size }))
             names.item(best.id)?.source?.let { s -> if (out.none { it.id == s.id }) out.add(s) }; i = end

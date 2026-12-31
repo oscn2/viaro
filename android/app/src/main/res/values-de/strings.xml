@@ -38,7 +38,7 @@
     <string name="voice_on">Gesprochene Anweisungen</string>
     <string name="speak_names">Auch Namen und Richtungen ansagen (Systemstimme)</string>
     <string name="warnings">Warnungen</string>
-    <string name="speed_tone">Ton bei zu hoher Geschwindigkeit (ab +3 km/h)</string>
+    <string name="speed_tone">Ton bei zu hoher Geschwindigkeit</string>
     <string name="avoid">Vermeiden</string>
     <string name="import_places">Importieren (KML, KMZ, GPX)</string>
     <string name="delete_old_maps">Karten der früheren App löschen (%1$s)</string>
@@ -130,6 +130,12 @@
     <string name="avoiding_jam">Ein Stau wird umfahren</string>
     <string name="say_in_km">In %d Kilometern:</string>
     <string name="say_in_m">In %d Metern:</string>
+    <string name="say_in_yards">In %d Yards:</string>
+    <plurals name="say_in_miles"><item quantity="one">In %d Meile:</item><item quantity="other">In %d Meilen:</item></plurals>
+    <string name="units">Entfernungen und Tempo</string>
+    <string name="units_auto">Wie auf den Schildern</string>
+    <string name="units_km">Kilometer</string>
+    <string name="units_miles">Meilen</string>
     <string name="say_delay">Der Zeitverlust beträgt etwa %d Minuten.</string>
     <string name="x_jam">Stau</string>
     <string name="x_slow">Stockender Verkehr</string>
@@ -273,6 +279,7 @@
     <string name="ride_none">Keine Verbindung gefunden.</string>
     <string name="ride_failed">Der Fahrplan ist nicht erreichbar.</string>
     <string name="again">Nochmals</string>
+    <string name="ride_pole">Haltestelle %s</string>
     <string name="ride_track">Gleis %s</string>
     <string name="ride_direct">Direkt</string>
     <string name="ride_changes">Umsteigen: %d</string>
@@ -284,6 +291,8 @@
     <string name="ride_dir">nach %s</string>
     <string name="ride_source_ch">Fahrplandaten: opentransportdata.swiss</string>
     <string name="ride_source_world">Fahrplandaten: transitous.org/sources</string>
+    <string name="ride_source_tfl">Fahrplandaten: Powered by TfL Open Data</string>
+    <string name="toll">Maut</string>
     <string name="edit">Korrigieren</string>
     <string name="edit_self">Selbst korrigieren</string>
     <string name="edit_show">Meine Korrektur zeigen</string>

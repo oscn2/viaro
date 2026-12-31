@@ -26,21 +26,21 @@ class Voice(private val c: Context, private val s: Settings) {
     fun turn(trip: Trip, y: Say) {
         val m = trip.turns.getOrNull(y.turn) ?: return; val parts = ArrayList<Part>()
         val act = action(m, y.metres); if (act.isEmpty()) return
-        if (y.metres > 0) parts += Part.Clip("in_" + when (y.metres) { 1000 -> "1_kilometer"; 1500 -> "1_5_kilometers"; 2000 -> "2_kilometers"; 2500 -> "2_5_kilometers"; else -> "${y.metres}_meters" })
+        if (y.metres > 0) parts += Part.Clip(Units.clip(y.metres))
         parts += act
         if (s.speakNames && y.metres > 0) name(m)?.let { parts += Part.Text(it) }
         trip.turns.getOrNull(y.then)?.let { n -> val a = action(n, 0).filterIsInstance<Part.Clip>(); if (a.isNotEmpty() && n.type != "arrive") { parts += Part.Clip("then"); parts += a } }
         say(parts)
     }
     /** "In 3 kilometres: traffic jam. The delay is about 10 minutes." */
-    fun trouble(x: Trouble, ahead: Double) { val l = Words.spoken(c, s.voice.take(2)); val k = Words.trouble(l, x.kind); val km = ahead / 1000
-        val text = (if (ahead < 300) "" else if (km < 1) l.getString(R.string.say_in_m, (ahead / 100).toInt() * 100) + " " else l.getString(R.string.say_in_km, km.toInt()) + " ") + k + "." + if (x.lost >= 120 && x.stated) " " + l.getString(R.string.say_delay, x.lost / 60) else ""
+    fun trouble(x: Trouble, ahead: Double) { val l = Words.spoken(c, s.voice.take(2)); val k = Words.trouble(l, x.kind); val km = ahead / (if (Units.miles) 1609.344 else 1000.0)
+        val text = (if (ahead < 300) "" else if (km < 1) (if (Units.miles) l.getString(R.string.say_in_yards, (ahead / 91.44).toInt() * 100) else l.getString(R.string.say_in_m, (ahead / 100).toInt() * 100)) + " " else (if (Units.miles) l.resources.getQuantityString(R.plurals.say_in_miles, km.toInt(), km.toInt()) else l.getString(R.string.say_in_km, km.toInt())) + " ") + k + "." + if (x.lost >= 120 && x.stated) " " + l.getString(R.string.say_delay, x.lost / 60) else ""
         say(listOf(Part.Text(text))) }
     /** A double beep, then "Speed camera. 80." after an instruction that is being spoken. */
-    fun camera(x: Cam) { beep(); val l = Words.spoken(c, s.voice.take(2)); say(listOf(Part.Text(l.getString(R.string.camera) + "." + if (x.limit > 0) " ${x.limit}." else "")), add = true) }
+    fun camera(x: Cam) { beep(); val l = Words.spoken(c, s.voice.take(2)); say(listOf(Part.Text(l.getString(R.string.camera) + "." + if (x.limit > 0) " ${Units.limit(x.limit)}." else "")), add = true) }
     fun avoided(kinds: String) = say(listOf(Part.Text(Words.spoken(c, s.voice.take(2)).getString(if ("closure" in kinds) R.string.avoiding_closure else R.string.avoiding_jam))))
     fun rerouting() = say(listOf(Part.Clip("route_recalculating")))
-    fun sample() = say(listOf(Part.Clip("in_300_meters"), Part.Clip("make_a_right_turn")), true)
+    fun sample() = say(listOf(Part.Clip(Units.clip(300)), Part.Clip("make_a_right_turn")), true)
 
     private fun action(m: Maneuver, metres: Int): List<Part> {
         val clip = when (m.type) {

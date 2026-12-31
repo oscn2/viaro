@@ -92,6 +92,8 @@ object Drawings {
         "ball" to "M3.5,12a8.5,8.5 0 1,0 17,0a8.5,8.5 0 1,0 -17,0M12,8L15.8,10.8L14.4,15.2H9.6L8.2,10.8zM12,8V3.5M15.8,10.8L20,9.5M14.4,15.2L17,18.8M9.6,15.2L7,18.8M8.2,10.8L4,9.5",
         "stadium" to "M3,10a9,4 0 1,0 18,0a9,4 0 1,0 -18,0M3,10V16C3,18.2 7,20 12,20S21,18.2 21,16V10M7,3V6.5M7,3L10.5,4.2L7,5.4",
         "train" to "M6,6a2.5,2.5 0 0,1 2.5,-2.5H15.5a2.5,2.5 0 0,1 2.5,2.5V14.5a2.5,2.5 0 0,1 -2.5,2.5H8.5a2.5,2.5 0 0,1 -2.5,-2.5zM6,11H18M8.5,17L6,21M15.5,17L18,21M7.3,19H16.7|M8,14a1.1,1.1 0 1,0 2.2,0a1.1,1.1 0 1,0 -2.2,0zM13.8,14a1.1,1.1 0 1,0 2.2,0a1.1,1.1 0 1,0 -2.2,0z",
+        "metro" to "M3.5,20.5V11a8.5,8.5 0 0,1 17,0V20.5M7.5,9.5a1.5,1.5 0 0,1 1.5,-1.5H15a1.5,1.5 0 0,1 1.5,1.5V17H7.5zM7.5,13H16.5M9,17L7.5,20.5M15,17L16.5,20.5|M9.4,15a.7,.7 0 1,0 1.4,0a.7,.7 0 1,0 -1.4,0zM13.2,15a.7,.7 0 1,0 1.4,0a.7,.7 0 1,0 -1.4,0z",
+        "coin" to "M3.5,12a8.5,8.5 0 1,0 17,0a8.5,8.5 0 1,0 -17,0M7.2,12a4.8,4.8 0 1,0 9.6,0a4.8,4.8 0 1,0 -9.6,0",
         "tram" to "M6.5,8.5a2,2 0 0,1 2,-2H15.5a2,2 0 0,1 2,2V17.5H6.5zM6.5,13H17.5M12,6.5L9.5,3M8.5,3H15.5M8.5,17.5L6.5,21M15.5,17.5L17.5,21|M10.9,15.2a1.1,1.1 0 1,0 2.2,0a1.1,1.1 0 1,0 -2.2,0z",
         "cable" to "M3,7L21,3M12,5V9.5M5.5,9.5H18.5V17A3,3 0 0,1 15.5,20H8.5A3,3 0 0,1 5.5,17zM5.5,14.5H18.5M12,9.5V14.5",
         "cart" to "M2.5,4.5H5.5L8,15H18L20.5,7.5H6.2|M7.2,18.8a1.7,1.7 0 1,0 3.4,0a1.7,1.7 0 1,0 -3.4,0zM15.4,18.8a1.7,1.7 0 1,0 3.4,0a1.7,1.7 0 1,0 -3.4,0z",
@@ -110,7 +112,7 @@ object Drawings {
     /** Which drawing stands for a kind of place. */
     private val kinds = mapOf("atm" to "money", "bank" to "money", "camping" to "tent", "car_repair" to "wrench", "car_wash" to "wash", "fast_food" to "burger", "fire_station" to "fire", "health" to "doctor", "hotel" to "bed", "library" to "book", "museum" to "columns", "nature" to "leaf", "nightlife" to "music", "park" to "tree",
         "pharmacy" to "pill", "place" to "building", "playground" to "swing", "police" to "shield", "rest_area" to "bench", "restaurant" to "food", "services" to "fuel", "shop" to "bag", "sport" to "ball", "station" to "train", "supermarket" to "cart", "swimming" to "swim", "theatre" to "mask", "townhall" to "columns", "viewpoint" to "view", "hairdresser" to "scissors", "drinking_water" to "tap",
-        "city" to "town", "suburb" to "village", "hamlet" to "village", "lake" to "waves", "bookmark" to "star_full", "street" to "road",
+        "city" to "town", "postcode" to "pin", "suburb" to "village", "hamlet" to "village", "lake" to "waves", "bookmark" to "star_full", "street" to "road",
         "jam" to "car", "slow" to "car", "accident" to "crash", "closure" to "closed", "wrong_way" to "closed", "roadworks" to "cone", "lane_closed" to "cone")
     fun of(name: String) = all[name] ?: all[kinds[name]]
 }

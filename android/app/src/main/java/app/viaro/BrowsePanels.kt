@@ -54,11 +54,13 @@ import java.util.Date
         if (q.isBlank()) { found = emptyList(); asked = ""; return@LaunchedEffect }
         delay(90); val text = q  // typing on cancels this
         val all = withContext(Dispatchers.Default) { app.bookmarks.search(text).map { it.place.copy(cls = if (it.home) "home" else "bookmark", metres = metresBetween(near.first, near.second, it.place.lat, it.place.lon)) } +
-app.regions.all.value.flatMap { r -> try { Place.answers(Engine.find(r.handle, text.toByteArray(), near.first, near.second, 20)) } catch (_: Exception) { emptyList() } }.let { l -> if (app.regions.all.value.size < 2) l else l.sortedWith(compareBy({ -it.score }, { if (it.score >= 100) it.metres else 0.0 })).distinctBy { Triple(it.name, it.cls, "%.4f %.4f".format(java.util.Locale.ROOT, it.lat, it.lon)) } } }
+app.regions.all.value.flatMap { r -> try { Place.answers(Engine.find(r.handle, text.toByteArray(), near.first, near.second, 20), Land.of(r.source.url)) } catch (_: Exception) { emptyList() } }.let { l -> if (app.regions.all.value.size < 2) l else l.sortedWith(compareBy({ -it.score }, { if (it.score >= 100) it.metres else 0.0 })).distinctBy { Triple(it.name, it.cls, "%.4f %.4f".format(java.util.Locale.ROOT, it.lat, it.lon)) } } }
         // Places picked before come first, the last one at the top.
         val old = app.settings.recent.filter { r -> all.none { it.near(r) < 40 } && Bookmarks.fits(text, r.name + " " + r.city) }.map { it.copy(metres = metresBetween(near.first, near.second, it.lat, it.lon)) }
         found = (old + all).sortedBy { app.settings.age(it) }
         asked = text
+        // A British postcode the map does not have: the open service gets nothing but the postcode.
+        if (Online.POSTCODE.matches(text.trim()) && all.none { it.cls == "postcode" && it.name.length > 5 }) { delay(500); val p = withContext(Dispatchers.IO) { try { Online.postcode(text.trim()) } catch (e: Exception) { android.util.Log.w("viaro", "postcode: ${e.message}"); null } }; if (p != null) found = listOf(p.copy(metres = metresBetween(near.first, near.second, p.lat, p.lon))) + found.filter { it.cls != "postcode" } }
     }
     Surface(Modifier.fillMaxSize()) { Column(Modifier.safeDrawingPadding()) {
         OutlinedTextField(q, { q = it; onType() }, Modifier.fillMaxWidth().padding(10.dp).focusRequester(focus), singleLine = true, placeholder = { Text(stringResource(hint)) },
@@ -137,6 +139,7 @@ app.regions.all.value.flatMap { r -> try { Place.answers(Engine.find(r.handle, t
     StopList(draft ?: t.targets, draft != null, onAdd, { stop = it; onStop(it) }) { s.change(it) }
     if (stop == null) {  // while a stop is being set, the map needs the room
     val troubles by s.troubles.collectAsStateWithLifecycle(); TroubleSummary(s, troubles)
+    if (t.fees.isNotEmpty()) SignText("coin", t.fees.map { if (it.zone) it.name else stringResource(R.string.toll) + (if (it.name.isEmpty()) "" else " " + it.name) }.joinToString(" · "), lines = 2)
     if (t.way != 0 && (t.up > 5 || t.down > 5)) Climb(t.up, t.down)
     val end = t.targets.last(); Ways(app, end.lat, end.lon) { if (!it) s.stopCountdown() else if (app.settings.way != 3) s.plan(t.targets) else if (app.settings.transitKnown) s.ride(end) else s.show(end) }
     if (m.countdown == null && t.way == 0) Avoid(app.settings) { s.plan(t.targets) }

@@ -31,7 +31,8 @@ def cells(pts):
     return s
 def share(p, q):  # part of p that runs along q
     a, b = cells(p), cells(q); return sum(any((x + i, y + j) in b for i in (-1, 0, 1) for j in (-1, 0, 1)) for x, y in a) / max(1, len(a))
-ap = argparse.ArgumentParser(); ap.add_argument("region"); ap.add_argument("--count", type=int, default=15); ap.add_argument("--seed", type=int, default=1); a = ap.parse_args()
+LONDON = [(51.51,-.13),(51.47,-.45),(51.50,-.02),(51.55,.07),(51.37,-.10),(51.58,-.34),(51.65,-.08),(51.41,-.30),(51.46,-.01),(51.61,-.28),(51.44,.15),(51.53,-.20),(51.56,-.10),(51.40,.02),(51.60,.02),(51.46,-.19),(51.54,-.48),(51.49,.07)]
+ap = argparse.ArgumentParser(); ap.add_argument("region"); ap.add_argument("--count", type=int, default=15); ap.add_argument("--seed", type=int, default=1); ap.add_argument("--london", action="store_true"); a = ap.parse_args(); T = LONDON if a.london else T
 rnd = random.Random(a.seed); trips = []
 for _ in range(a.count):
     s, e = rnd.sample(T, 2); j = lambda t: (round(t[0] + rnd.uniform(-.03, .03), 5), round(t[1] + rnd.uniform(-.045, .045), 5)); trips.append((j(s), j(e)))

@@ -1,6 +1,7 @@
 // From a route to driving instructions, and from GPS positions to the current instruction.
 #pragma once
 #include "router.h"
+#include <atomic>
 namespace viaro {
 enum class Turn : uint8_t { Straight, SlightLeft, Left, SharpLeft, SlightRight, Right, SharpRight, UTurn, KeepLeft, KeepRight, ExitLeft, ExitRight, Merge, Roundabout, Ferry, CarTrain, Arrive };
 extern char const* const kTurnNames[];
@@ -8,14 +9,14 @@ struct Lane { uint16_t arrows = 0; bool use = false; };  // bits: see laneArrows
 enum LaneArrow : uint16_t { ALeft = 1, ASlightLeft = 2, ASharpLeft = 4, AThrough = 8, ARight = 16, ASlightRight = 32, ASharpRight = 64, AReverse = 128, AMergeLeft = 256, AMergeRight = 512 };
 std::vector<Lane> parseLanes(std::string_view turnLanes);
 
-struct Sign { std::string to, ref; bool motorway = false; };           // to: "Bern;Olten"
+struct Sign { std::string to, ref; bool motorway = false, trunk = false; };  // to: "Bern;Olten"; trunk: a main road that is no motorway, British signs show that
 struct Maneuver {
   Turn turn; double at = 0; double laneStart = 0;                      // metres from the start; laneStart < at for exit lanes
   int exit = 0, angle = 0; std::string name, ref, exitRef, exitName;   // exit: number in a roundabout
   Sign sign, other; std::vector<Lane> lanes; bool lanesGuessed = false, needed = false;  // needed: another road goes straighter here
 };
 struct LaneHint { double at; std::vector<Lane> lanes; Sign through, exit; std::string exitRef, exitName; };  // no manoeuvre, but choose the right lane
-struct Stretch { double from; uint8_t cls, limit; uint16_t flags; std::string_view name, ref; };  // texts lie in the region files
+struct Stretch { double from; uint8_t cls, limit; uint16_t flags; std::string_view name, ref, hours{}; uint8_t direction = 0; };  // texts lie in the region files
 
 class Guide {  // immutable; one per route
 public:
@@ -44,6 +45,7 @@ public:
   State update(Fix const& f);
   State tick(double time);  // no position arrived: move on along the route (tunnel)
   static std::string json(State const& s);
+  static std::atomic<bool> miles;  // where signs are in miles: instructions come at round yards and miles
 private:
   State make(double time); struct Hit { double at, d, heading; };
   Hit nearest(Pt p, double from, double to, double bearing) const;

@@ -57,7 +57,7 @@ import kotlinx.coroutines.withContext
                     switch(R.string.relief, hills) { hills = it; app.relief.switch(it) }; small(stringResource(R.string.relief_text))
                     if (hills) { loading?.let { Text(stringResource(R.string.relief_loading, it)); LinearProgressIndicator({ it / 100f }, Modifier.fillMaxWidth()) }
                         when (val w = wrong) { is Relief.Wrong.Space -> Text(stringResource(R.string.relief_space, android.text.format.Formatter.formatShortFileSize(c, w.needed)), color = MaterialTheme.colorScheme.error); Relief.Wrong.Net -> Text(stringResource(R.string.relief_net)); Relief.Wrong.Wifi -> Text(stringResource(R.string.relief_wifi)); null -> {} } } }
-                "route" -> { switch(R.string.paths, s.paths) { s.paths = it }; small(stringResource(R.string.paths_setting)); Text(stringResource(R.string.avoid), style = MaterialTheme.typography.titleMedium); Avoid(s) {}; if (s.recent.isNotEmpty()) OutlinedButton({ s.forget() }) { Text(stringResource(R.string.forget_recent)) } }
+                "route" -> { switch(R.string.paths, s.paths) { s.paths = it }; small(stringResource(R.string.paths_setting)); Text(stringResource(R.string.avoid), style = MaterialTheme.typography.titleMedium); Avoid(s) {}; Text(stringResource(R.string.units), style = MaterialTheme.typography.titleMedium); Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { UNITS.forEachIndexed { i, r -> FilterChip(s.units == i, { s.units = i }, { Text(stringResource(r)) }) } }; if (s.recent.isNotEmpty()) OutlinedButton({ s.forget() }) { Text(stringResource(R.string.forget_recent)) } }
                 "voice" -> { switch(R.string.voice_on, s.voiceOn) { s.voiceOn = it }
                     s.voices.forEach { (id, name) -> Row(Modifier.fillMaxWidth().clickable { s.voice = id; app.voice.sample() }, verticalAlignment = Alignment.CenterVertically) { RadioButton(s.voice == id, { s.voice = id; app.voice.sample() }); Text(id.take(2).uppercase() + " · " + name) } }
                     switch(R.string.speak_names, s.speakNames) { s.speakNames = it }; HorizontalDivider(); switch(R.string.speed_tone, s.speedTone) { s.speedTone = it }
@@ -69,6 +69,7 @@ import kotlinx.coroutines.withContext
             } } } }
     } }
 }
+private val UNITS = listOf(R.string.units_auto, R.string.units_km, R.string.units_miles)
 private val WAYS = listOf(R.string.flag_way_off, R.string.flag_way_short, R.string.flag_way_long)
 
 /** On the page with the maps: how they are kept up to date. */

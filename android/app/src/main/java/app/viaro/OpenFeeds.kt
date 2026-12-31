@@ -33,6 +33,7 @@ class OpenFeeds(private val http: OkHttpClient) {
         fun near(map: String, b: DoubleArray) = way.any { (la, lo, id) -> if (NAMED.any { it in id }) map in id else la in b[0]..b[2] && lo in b[1]..b[3] }
         for (l in LANDS) if (near(l.map, l.box)) jobs += l.id to { datex(l) }
         if (swiss && near("switzerland", doubleArrayOf(45.8, 5.9, 47.85, 10.5))) jobs += "ch" to { switzerland(language) }
+        if (way.any { (la, lo, _) -> la in 51.28..51.70 && lo in -0.52..0.34 }) jobs += "london" to { london() }
         if (near("germany", doubleArrayOf(47.2, 5.8, 55.1, 15.1))) for (m in motorways.filter { MOTORWAY.matches(it) }.map { it.replace(" ", "") }.distinct().take(16)) jobs += "de $m" to { germany(m) }
         val wanted = jobs.map { it.first }.toSet()
         var changed = false
@@ -56,6 +57,17 @@ class OpenFeeds(private val http: OkHttpClient) {
 
     private class Message(val id: String, val kind: String, val start: Long, val end: Long, val both: Boolean, val periods: List<Pair<Long, Long>>, val road: String, val text: String, val reach: Int, val lines: String, val ramp: Boolean = false)
     private fun lines(l: List<Message>) = l.joinToString("\n") { m -> listOf(m.id, m.kind, m.start, m.end, 0, if (m.ramp) 2 else if (m.both) 1 else 0, m.periods.joinToString(",") { "${it.first}-${it.second}" }, m.road, m.text.take(600), m.reach, m.lines).joinToString("\t") { it.toString().replace(Regex("[\\t\\r\\n]+"), " ") } }.toByteArray()
+
+    // ---- London: every closed street and road works as a line ----
+    private fun london(): Boolean { val day = LocalDate.now(ZoneId.of("Europe/London")); val a = try { JSONArray(String(get("london", "https://api.tfl.gov.uk/Road/all/Street/Disruption?startDate=$day&endDate=${day.plusDays(1)}") ?: return false)) } catch (e: org.json.JSONException) { throw IOException("unreadable answer") }
+        val out = ArrayList<Message>()
+        for (i in 0 until a.length()) try { val x = a.getJSONObject(i); val l = JSONArray(x.getString("lineString")).let { s -> List(s.length()) { k -> s.getJSONArray(k).let { doubleArrayOf(it.getDouble(1), it.getDouble(0)) } } }; if (l.isEmpty()) continue
+            // The lines are not always drawn the way one drives: the word says it.
+            val to = x.optString("directions").lowercase(); val north = l.last()[0] - l.first()[0]; val east = l.last()[1] - l.first()[1]; val one = to in listOf("northbound", "southbound", "eastbound", "westbound"); val turned = when (to) { "northbound" -> north < 0; "southbound" -> north > 0; "eastbound" -> east < 0; "westbound" -> east > 0; else -> false }
+            val name = x.optString("streetName").substringBefore(" (").replace(Regex("^\\[(.+?)] ?"), "$1 ").lowercase().replace(Regex("\\b[a-z]")) { it.value.uppercase() }
+            out += Message("london ${x.optString("disruptionId")} $i", if (x.optString("closure") == "Closed") "closure" else "roadworks", Instant.parse(x.getString("startDateTime")).epochSecond, Instant.parse(x.getString("endDateTime")).epochSecond, !one, emptyList(), name, x.optString("comments"), 20, (if (turned) l.reversed() else l).joinToString(" ") { "%.6f,%.6f".format(java.util.Locale.ROOT, it[0], it[1]) })
+        } catch (e: org.json.JSONException) { Log.w("viaro", "traffic london: ${e.message}") } catch (e: java.time.DateTimeException) { Log.w("viaro", "traffic london: ${e.message}") }
+        return hand("london", lines(out), 0) }
 
     // ---- Germany: autobahn.de ----
     private fun germany(road: String): Boolean {

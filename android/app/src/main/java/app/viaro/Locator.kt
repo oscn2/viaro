@@ -37,7 +37,7 @@ class Locator(private val c: Context) {
         if (!l.latitude.isFinite() || !l.longitude.isFinite() || kotlin.math.abs(l.latitude) > 85) return
         var v = if (l.hasSpeed()) l.speed.toDouble() else -1.0; var b = if (l.hasBearing()) l.bearing.toDouble() else -1.0; val o = _fix.value
         if ((v < 0 || (b < 0 && v > 2)) && o != null && t - o.time in 0.4..5.0) {  // some receivers leave these out
-            val d = metresBetween(o.lat, o.lon, l.latitude, l.longitude); if (v < 0) v = d / (t - o.time)
+            val d = metresBetween(o.lat, o.lon, l.latitude, l.longitude); if (v < 0) v = (d / (t - o.time)).let { if (it > 100) -1.0 else it }  // a jump of the receiver is no speed
             if (b < 0) b = if (d > 3) (Math.toDegrees(kotlin.math.atan2((l.longitude - o.lon) * kotlin.math.cos(Math.toRadians(l.latitude)), l.latitude - o.lat)) + 360) % 360 else o.bearing
         }
         _fix.value = Fix(l.latitude, l.longitude, v, b, if (l.hasAccuracy()) l.accuracy.toDouble() else 30.0, t)

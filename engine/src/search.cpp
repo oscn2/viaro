@@ -15,7 +15,7 @@ using SV = std::string_view;
 static constexpr SV kClass[] = {"", "station", "tram", "airport", "services", "rest_area", "bus", "ferry", "fuel", "charging", "parking", "hospital", "pharmacy", "doctor", "police", "fire_station", "post", "bank", "atm", "toilets",
                                 "restaurant", "fast_food", "cafe", "bar", "school", "library", "theatre", "cinema", "worship", "townhall", "car_wash", "hotel", "museum", "attraction", "viewpoint", "camping", "hut", "zoo", "supermarket", "shop", "bakery",
                                 "car_repair", "swimming", "stadium", "playground", "castle", "pass", "city", "town", "village", "suburb", "hamlet", "street", "peak", "lake",
-                                "nightlife", "sport", "park", "health", "office", "culture", "nature", "place"};  // only ever add at the end: older files have fewer
+                                "nightlife", "sport", "park", "health", "office", "culture", "nature", "place", "postcode"};  // only ever add at the end: older files have fewer
 // What people also type for such a place; counts less than its name.
 static SV kindWords(SV c) {
   static constexpr std::pair<SV, SV> k[] = {{"station", "bahnhof station gare stazione hb"}, {"airport", "flughafen airport aeroport"}, {"hospital", "spital hospital krankenhaus hopital"}, {"pharmacy", "apotheke pharmacy pharmacie"}, {"restaurant", "restaurant"}, {"cafe", "cafe"}, {"bar", "bar pub"},
@@ -28,12 +28,12 @@ static uint8_t classId(SV c) { for (size_t i = 0; i < std::size(kClass); ++i) if
 
 struct Category { SV words; SV cls; };
 static constexpr Category kCategories[] = {
-    {"bahnhof|station|gare|stazione|train station|railway station|estacion|zug", "station"}, {"tankstelle|tanken|benzin|fuel|gas station|petrol|petrol station|station service|essence|benzinaio|distributore|gasolinera", "fuel"},
+    {"bahnhof|station|gare|stazione|train station|railway station|estacion|zug|tube|tube station|underground|underground station", "station"}, {"tankstelle|tanken|benzin|fuel|gas station|petrol|petrol station|station service|essence|benzinaio|distributore|gasolinera|filling station|petrol pump", "fuel"},
     {"ladestation|laden|ladesaule|charging|charging station|ev charging|borne de recharge|recharge|ricarica|cargador|stromtankstelle", "charging"}, {"parkplatz|parkhaus|parking|parken|car park|parcheggio|aparcamiento", "parking"},
     {"rastplatz|raststatte|rest area|aire de repos|area di sosta", "rest_area"}, {"raststatte|autobahnraststatte|services|aire de service|autogrill", "services"}, {"restaurant|essen|ristorante|food|restaurante", "restaurant"},
     {"imbiss|fast food|takeaway|take away", "fast_food"}, {"cafe|kaffee|coffee|caffe", "cafe"}, {"bar|pub|kneipe", "bar"}, {"supermarkt|lebensmittel|supermarket|supermarche|supermercato|supermercado|grocery", "supermarket"},
-    {"backerei|bakery|boulangerie|panetteria|panaderia", "bakery"}, {"spital|krankenhaus|hospital|hopital|ospedale|notfall|emergency|klinik", "hospital"}, {"apotheke|pharmacy|pharmacie|farmacia", "pharmacy"},
-    {"arzt|doctor|medecin|medico", "doctor"}, {"polizei|police|polizia|policia", "police"}, {"post|poststelle|post office|poste|posta|correos", "post"}, {"bank|banque|banca|banco", "bank"}, {"geldautomat|bancomat|atm|bankomat|distributeur|cajero", "atm"},
+    {"backerei|bakery|boulangerie|panetteria|panaderia", "bakery"}, {"spital|krankenhaus|hospital|hopital|ospedale|notfall|emergency|klinik|a e|accident and emergency", "hospital"}, {"apotheke|pharmacy|pharmacie|farmacia|chemist|chemists", "pharmacy"},
+    {"arzt|doctor|gp|medecin|medico", "doctor"}, {"polizei|police|polizia|policia", "police"}, {"post|poststelle|post office|poste|posta|correos", "post"}, {"bank|banque|banca|banco", "bank"}, {"geldautomat|bancomat|atm|bankomat|distributeur|cajero|cash machine|cashpoint|cash point", "atm"},
     {"toilette|toiletten|wc|toilet|toilets|bagno|aseos", "toilets"}, {"hotel|unterkunft|accommodation|albergo", "hotel"}, {"camping|campingplatz|campsite|campeggio", "camping"}, {"flughafen|airport|aeroport|aeroporto|aeropuerto", "airport"},
     {"kino|cinema|movie theater|cine", "cinema"}, {"museum|musee|museo", "museum"}, {"schwimmbad|badi|swimming pool|piscine|piscina", "swimming"}, {"bushaltestelle|bus stop|bus|arret de bus|fermata", "bus"}, {"spielplatz|playground|parc de jeux", "playground"},
     {"autowaschanlage|car wash|lavage auto|autolavaggio", "car_wash"}, {"garage|werkstatt|car repair|autowerkstatt|officina|taller", "car_repair"}, {"aussichtspunkt|viewpoint|point de vue|mirador", "viewpoint"}, {"schule|school|ecole|scuola|escuela", "school"},
@@ -60,6 +60,12 @@ std::string foldText(SV s) {
   }
   return o;
 }
+// "sw1a2aa" or "sw1a 2aa": a British postcode, exact to a few houses. Returns the length of its first half, 0 when it is none.
+static size_t postcode(SV s) {
+  std::string w; for (char c : s) if (c != ' ') w += char(c >= 'A' && c <= 'Z' ? c + 32 : c); auto al = [&](size_t i) { return w[i] >= 'a' && w[i] <= 'z'; }; auto dg = [&](size_t i) { return w[i] >= '0' && w[i] <= '9'; };
+  size_t const n = w.size(); if (n < 5 || n > 7 || !al(0) || !dg(n - 3) || !al(n - 2) || !al(n - 1)) return 0;
+  size_t i = 1; if (al(i)) ++i; if (i >= n - 3 || !dg(i)) return 0; ++i; if (i < n - 3) { if (!dg(i) && !al(i)) return 0; ++i; } return i == n - 3 ? i : 0;
+}
 std::vector<std::string> splitWords(SV s) {
   std::vector<std::string> v; std::string w;
   for (char c : s) { bool ok = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || uint8_t(c) >= 0x80; if (ok) w += c; else if (!w.empty()) { v.push_back(std::move(w)); w.clear(); } }
@@ -68,8 +74,8 @@ std::vector<std::string> splitWords(SV s) {
 
 // ---- import ----
 struct SearchBuilder::Impl {
-  struct Addr { uint32_t street, city, nr, code; Pt p; }; struct Way { uint32_t name; Pt p; float metres; }; struct Item { Doc d; std::string words; };
-  struct Worker { std::vector<Addr> addr; std::vector<Way> ways; std::string buf; };
+  struct Addr { uint32_t street, city, nr, code; Pt p; }; struct Way { uint32_t name; Pt p; float metres; }; struct Code { uint32_t code; Pt p; }; struct Item { Doc d; std::string words; };
+  struct Worker { std::vector<Addr> addr; std::vector<Way> ways; std::vector<Code> codes; std::string buf; };
   static constexpr size_t kAddr = 8192; std::vector<Worker> w;
   std::string path, addrPath; AppendFile file, addrFile;  // items and addresses wait on disk until they are needed
   Impl(std::string const& dir) : path(dir + "/search"), addrPath(dir + "/addr"), file(path), addrFile(addrPath) {}
@@ -90,6 +96,7 @@ static std::string allNames(pbf::Tags const& t) {
 void SearchBuilder::point(pbf::Tags const& t, Pt p, bool isNode, unsigned wi) {
   auto& w = m->w[wi]; SV nr = t.get("addr:housenumber"), street = t.get("addr:street"), city = t.get("addr:city"), name = t.get("name"); if (street.empty()) street = t.get("addr:place");
   if (!nr.empty() && !street.empty() && nr.size() < 24) w.addr.push_back({m->str(street), m->str(city), m->str(nr), m->str(t.get("addr:postcode")), p}); if (w.addr.size() >= Impl::kAddr) m->put(w.addr);
+  if (SV code = t.get("addr:postcode"); code.size() >= 6 && postcode(code)) w.codes.push_back({m->str(code), p}); else if (code = t.get("postal_code"); code.size() >= 6 && postcode(code)) w.codes.push_back({m->str(code), p});
   int rank = 50; Doc d{p.x, p.y, 0, 0, 0, 0, 0, 0, 0, 0};
   auto push = [&](DocType ty, SV cls, uint32_t info, int rk) { d.type = uint8_t(ty); d.cls = classId(cls); d.name = m->str(name); d.city = m->str(city); d.info = info; d.rank = uint8_t(std::min(rk, 255)); std::string const names = allNames(t); w.buf.append(reinterpret_cast<char const*>(&d), sizeof d); putVarint(w.buf, names.size()); w.buf += names; if (w.buf.size() > (256 << 10)) { m->file.append(w.buf); w.buf.clear(); } };
   if (SV place = t.get("place"); isNode && !place.empty() && !name.empty()) {
@@ -124,17 +131,40 @@ void SearchBuilder::build(PackWriter& out) {
   struct Town { Pt p; uint32_t name; double reach; }; std::unordered_map<uint64_t, std::vector<Town>> grid; constexpr int S = 16; auto cell = [](int x, int y) { return uint64_t(uint32_t(x)) << 32 | uint32_t(y); };
   for (auto const& i : items) if (i.d.type == uint8_t(DocType::Place) && i.d.cls != classId("hamlet") && i.d.cls != classId("suburb")) grid[cell(i.d.x >> S, i.d.y >> S)].push_back({{i.d.x, i.d.y}, i.d.name, std::pow(std::max(200u, i.d.info), .22)});
   auto townOf = [&](Pt p) { double best = 1e18; uint32_t n = 0; for (int dx = -2; dx <= 2; ++dx) for (int dy = -2; dy <= 2; ++dy) if (auto g = grid.find(cell((p.x >> S) + dx, (p.y >> S) + dy)); g != grid.end()) for (auto const& t : g->second) if (double d = dist(p, t.p) / t.reach; d < best) { best = d; n = t.name; } return n; };
+  { // A British postcode is a place of its own: the middle of everything that carries it.
+    std::vector<Impl::Code> codes; for (auto& w : m->w) { codes.insert(codes.end(), w.codes.begin(), w.codes.end()); drop(w.codes); }
+    std::sort(codes.begin(), codes.end(), [](auto& a, auto& b) { return std::tie(a.code, a.p.x, a.p.y) < std::tie(b.code, b.p.x, b.p.y); });
+    for (size_t i = 0, e; i < codes.size(); i = e) { for (e = i; e < codes.size() && codes[e].code == codes[i].code;) ++e; std::vector<int32_t> x, y; for (size_t k = i; k < e; ++k) { x.push_back(codes[k].p.x); y.push_back(codes[k].p.y); }
+      std::nth_element(x.begin(), x.begin() + long(x.size() / 2), x.end()); std::nth_element(y.begin(), y.begin() + long(y.size() / 2), y.end()); Pt const mid{x[x.size() / 2], y[y.size() / 2]}; size_t best = i; for (size_t k = i; k < e; ++k) if (dist(codes[k].p, mid) < dist(codes[best].p, mid)) best = k;  // median: a wrong one does not pull
+      items.push_back({{codes[best].p.x, codes[best].p.y, codes[i].code, 0, 0, 0, uint8_t(DocType::Place), classId("postcode"), 0, 0}, std::string(m->get(codes[i].code))}); }
+  }
+  { // And the districts: "SE1".
+    std::unordered_map<std::string, std::array<std::vector<int32_t>, 2>> parts; uint8_t const c = classId("postcode"); for (auto const& i : items) if (i.d.cls == c) { SV const n = m->get(i.d.name); auto& p = parts[std::string(n.substr(0, n.find(' ')))]; p[0].push_back(i.d.x); p[1].push_back(i.d.y); }
+    for (auto& [n, p] : parts) { if (n.size() > 4 || p[0].size() < 3) continue; for (auto& v : p) std::nth_element(v.begin(), v.begin() + long(v.size() / 2), v.end()); items.push_back({{p[0][p[0].size() / 2], p[1][p[1].size() / 2], m->str(n), 0, 0, 500, uint8_t(DocType::Place), c, 0, 0}, n}); }
+  }
   // Streets from addresses, then street lines without any address.
   for (auto& a : addr) if (!a.city) a.city = townOf(a.p);
   std::sort(addr.begin(), addr.end(), [](auto& a, auto& b) { return std::tie(a.street, a.city, a.nr, a.p.x, a.p.y) < std::tie(b.street, b.city, b.nr, b.p.x, b.p.y); });
   { // Postcodes belong to the town they are used in.
     std::unordered_multimap<uint32_t, size_t> towns; for (size_t i = 0; i < items.size(); ++i) if (items[i].d.type == uint8_t(DocType::Place) && items[i].d.info >= 100) towns.emplace(items[i].d.name, i);
     std::unordered_map<uint64_t, bool> seen;
-    for (auto const& a : addr) if (a.code && a.city && seen.try_emplace(uint64_t(a.city) << 32 | a.code, true).second) for (auto [x, y] = towns.equal_range(a.city); x != y; ++x) if (auto& i = items[x->second]; dist({i.d.x, i.d.y}, a.p) < 15000) { i.words += ' '; i.words += m->get(a.code); }
+    for (auto const& a : addr) if (SV const code = m->get(a.code); a.code && a.city && !postcode(code) && !(code.size() < 6 && isalpha(uint8_t(code[0]))) && seen.try_emplace(uint64_t(a.city) << 32 | a.code, true).second) for (auto [x, y] = towns.equal_range(a.city); x != y; ++x) if (auto& i = items[x->second]; dist({i.d.x, i.d.y}, a.p) < 15000) { i.words += ' '; i.words += m->get(a.code); }
   }
   std::string lists; struct Street { uint32_t name, city, code, list; Pt p; double metres; }; std::vector<Street> streets;
+  // Moves the addresses that hang together with the first one (gaps up to about 700 m) to the front; returns where the others begin.
+  auto apart = [&](size_t i, size_t e) {
+    int32_t top = addr[i].p.y; for (size_t k = i; k < e; ++k) top = std::min(top, addr[k].p.y); double const cellSize = 700 / metresPerUnit(top); std::unordered_map<uint64_t, std::vector<uint32_t>> g; auto key = [&](Pt p, int dx, int dy) { return cell(int(p.x / cellSize) + dx, int(p.y / cellSize) + dy); };
+    for (size_t k = i; k < e; ++k) g[key(addr[k].p, 0, 0)].push_back(uint32_t(k - i)); if (g.size() == 1) return e;
+    std::vector<uint8_t> mine(e - i, 0); std::vector<Pt> todo{addr[i].p}; size_t got = 0;
+    while (!todo.empty()) { Pt const p = todo.back(); todo.pop_back(); for (int dx = -1; dx <= 1; ++dx) for (int dy = -1; dy <= 1; ++dy) if (auto c = g.find(key(p, dx, dy)); c != g.end()) { todo.push_back(addr[i + c->second[0]].p); for (uint32_t k : c->second) { mine[k] = 1; ++got; } g.erase(c); } }
+    if (got == e - i) return e;
+    std::vector<Impl::Addr> x, y; for (size_t k = i; k < e; ++k) (mine[k - i] ? x : y).push_back(addr[k]); std::copy(x.begin(), x.end(), addr.begin() + long(i)); std::copy(y.begin(), y.end(), addr.begin() + long(i + x.size())); return i + x.size();
+  };
   for (size_t i = 0; i < addr.size();) {
     size_t e = i; int64_t sx = 0, sy = 0; while (e < addr.size() && addr[e].street == addr[i].street && addr[e].city == addr[i].city) { sx += addr[e].p.x; sy += addr[e].p.y; ++e; }
+    if (e - i > 1) {  // several streets of that name in one big city: those far from each other are taken apart
+      size_t const rest = apart(i, e); if (rest < e) { e = rest; sx = sy = 0; for (size_t k = i; k < e; ++k) { sx += addr[k].p.x; sy += addr[k].p.y; } }
+    }
     Pt mid{int32_t(sx / int64_t(e - i)), int32_t(sy / int64_t(e - i))}; std::string l; uint32_t n = 0, last = 0;
     size_t near = i; for (size_t k = i; k < e; ++k) if (dist(addr[k].p, mid) < dist(addr[near].p, mid)) near = k;
     for (size_t k = i; k < e; ++k) { if (addr[k].nr == last) continue; last = addr[k].nr; SV s = m->get(last); putVarint(l, s.size()); l += s; putVarint(l, zigzag(int64_t(addr[k].p.x) - addr[near].p.x)); putVarint(l, zigzag(int64_t(addr[k].p.y) - addr[near].p.y)); ++n; }
@@ -149,9 +179,15 @@ void SearchBuilder::build(PackWriter& out) {
     if (best == SIZE_MAX) { byName.emplace(w.name, streets.size()); streets.push_back({w.name, townOf(w.p), 0, 0, w.p, w.metres}); } else streets[best].metres += w.metres;
   }
   drop(ways); drop(byName);
+  { // The same street name more than once in a town: the quarter tells them apart, "Hampstead, London".
+    std::unordered_map<uint64_t, uint32_t> count; for (auto const& s : streets) ++count[uint64_t(s.name) << 32 | s.city]; std::unordered_map<uint64_t, std::vector<std::pair<Pt, uint32_t>>> quarters;
+    for (auto const& i : items) if (i.d.type == uint8_t(DocType::Place) && i.d.cls == classId("suburb")) quarters[cell(i.d.x >> S, i.d.y >> S)].push_back({{i.d.x, i.d.y}, i.d.name});
+    for (auto& s : streets) if (s.city && count[uint64_t(s.name) << 32 | s.city] > 1) { double best = 4000; uint32_t q = 0; for (int dx = -2; dx <= 2; ++dx) for (int dy = -2; dy <= 2; ++dy) if (auto g = quarters.find(cell((s.p.x >> S) + dx, (s.p.y >> S) + dy)); g != quarters.end()) for (auto const& [p, name] : g->second) if (double d = dist(p, s.p); d < best) { best = d; q = name; }
+      if (q && q != s.city) { std::string label(m->get(q)); label += ", "; label += m->get(s.city); s.city = m->str(label); } }
+  }
   std::string scratch; for (auto const& s : streets) { Impl::Item i{{s.p.x, s.p.y, s.name, s.city, s.code, s.list, uint8_t(DocType::Street), classId("street"), 0, uint8_t(std::min(255.0, s.metres / 100))}, std::string(m->get(s.name))}; items.push_back(std::move(i)); }
   drop(streets);
-  for (auto& i : items) if (!i.d.city && i.d.type != uint8_t(DocType::Place) && i.d.type != uint8_t(DocType::Nature)) i.d.city = townOf({i.d.x, i.d.y}); else if (i.d.type == uint8_t(DocType::Place) && (i.d.cls == classId("suburb") || i.d.cls == classId("hamlet"))) i.d.city = townOf({i.d.x, i.d.y});
+  for (auto& i : items) if (!i.d.city && i.d.type != uint8_t(DocType::Place) && i.d.type != uint8_t(DocType::Nature)) i.d.city = townOf({i.d.x, i.d.y}); else if (i.d.type == uint8_t(DocType::Place) && (i.d.cls == classId("suburb") || i.d.cls == classId("hamlet") || i.d.cls == classId("postcode"))) i.d.city = townOf({i.d.x, i.d.y});
   std::stable_sort(items.begin(), items.end(), [](auto& a, auto& b) { return std::tie(a.d.cls, a.d.x, a.d.y, a.d.name) < std::tie(b.d.cls, b.d.x, b.d.y, b.d.name); });
   // The same station or shop is often drawn twice, as a point and as an area.
   { std::vector<Impl::Item> u; u.reserve(items.size()); for (auto& i : items) { bool dup = false; if (i.d.type == uint8_t(DocType::Poi) || i.d.type == uint8_t(DocType::Nature)) for (size_t k = u.size(); k-- > 0 && u[k].d.cls == i.d.cls && i.d.x - u[k].d.x < 4000 && !dup;) if (u[k].d.name == i.d.name && dist({u[k].d.x, u[k].d.y}, {i.d.x, i.d.y}) < (i.d.cls == classId("station") ? 350 : i.d.name ? 90 : 25)) { dup = true; if (!u[k].d.extra) u[k].d.extra = i.d.extra; } if (!dup) u.push_back(std::move(i)); } items.swap(u); }
@@ -159,6 +195,10 @@ void SearchBuilder::build(PackWriter& out) {
   for (uint32_t i = 0; i < items.size(); ++i) {
     auto& it = items[i]; ++classStart[size_t(it.d.cls) + 1]; it.d.words = uint8_t(std::min<size_t>(255, splitWords(foldText(m->get(it.d.name))).size()));
     // Posting: document * 2, +1 when the word is only the town or postcode.
+    if (SV const n = it.words; n.find("'s") != SV::npos || n.find("\u2019s") != SV::npos) {  // "King's Cross" is also typed "kings cross"
+      std::string more, w; for (size_t k = 0; k < n.size(); ++k) { size_t const skip = n[k] == '\'' ? 1 : n.substr(k).starts_with("\u2019") ? 3 : 0; if (skip && !w.empty() && k + skip < n.size() && n[k + skip] == 's' && (k + skip + 1 == n.size() || n[k + skip + 1] == ' ')) { more += ' '; more += w; more += 's'; } if (n[k] == ' ' || skip) w.clear(); else w += n[k]; }
+      it.words += more;
+    }
     auto add = [&](std::string const& s, uint32_t far) { for (auto& w : splitWords(foldText(s))) { auto& v = inv[w.substr(0, 40)]; if (v.empty() || (v.back() >> 1) != i) v.push_back(i * 2 + far); } };
     add(it.words, 0); add(std::string(m->get(it.d.city)), 1); if (it.d.name) if (SV k = kindWords(kClass[it.d.cls]); !k.empty()) add(std::string(k), 1); if (it.d.type == uint8_t(DocType::Street) && it.d.extra) add(std::string(m->get(it.d.extra)), 1); docs.push_back(it.d); drop(it.words);
   }
@@ -217,6 +257,17 @@ static int editDistance(SV a, SV b, int limit) {  // b may go on after a (prefix
 std::vector<Hit> Search::find(SV query, Pt near, size_t limit) const {
   std::vector<Hit> out; if (m_docs.empty()) return out;
   std::string const folded = foldText(query.substr(0, 200)); auto q = splitWords(folded); if (q.empty()) return out; if (q.size() > 8) q.resize(8);
+  // A British postcode, in one word or two. Next to other words it says where to look.
+  std::vector<Hit> atCode; if (size_t const c = m_class.size() > classId("postcode") ? 1 : 0) for (size_t i = 0; i < q.size() && atCode.empty(); ++i) for (size_t two = 0; two < 2; ++two) {
+    if (two && i + 1 >= q.size()) break; std::string const w = two ? q[i] + q[i + 1] : q[i]; size_t const cut = postcode(w); if (!cut || (two && cut != q[i].size())) continue;
+    auto const ds = ofClass("postcode"); std::string const want = w.substr(0, cut) + " " + w.substr(cut); for (auto const& d : ds) if (foldText(str(d.name)) == want) { atCode.push_back(hit(d, near)); atCode.back().score = 90; break; }
+    if (atCode.empty()) {  // not in the map: the middle of those that begin alike, "SW11 3"
+      std::string const part = want.substr(0, cut + 2); std::vector<int32_t> x, y; for (auto const& d : ds) if (foldText(str(d.name)).starts_with(part)) { x.push_back(d.x); y.push_back(d.y); }
+      if (x.size() < 3) break; for (auto* k : {&x, &y}) std::nth_element(k->begin(), k->begin() + long(k->size() / 2), k->end());
+      Doc d{x[x.size() / 2], y[y.size() / 2], 0, 0, 0, 0, uint8_t(DocType::Place), classId("postcode"), 1, 0}; atCode.push_back(hit(d, near)); atCode[0].name = part; for (char& k : atCode[0].name) k = char(toupper(uint8_t(k))); atCode[0].score = 80;
+    }
+    q.erase(q.begin() + long(i), q.begin() + long(i + 1 + two)); near = atCode[0].p; break; }
+  if (q.empty()) return atCode;
   bool const open = !query.empty() && query.back() != ' ' && query.back() != ',';  // the last word may be unfinished
   // House number: a word starting with a digit next to other words ("8", "12a"). "12 a" is joined.
   int nr = -1; std::string number; for (size_t i = 0; i < q.size() && q.size() > 1; ++i) if (q[i][0] >= '0' && q[i][0] <= '9' && q[i].size() <= 5 && !(q[i].size() == 4 && q[i].find_first_not_of("0123456789") == std::string::npos) && nr < 0) { nr = int(i); number = q[i]; }
@@ -262,7 +313,7 @@ found:
         case DocType::Place: s += .075 * std::log10(1.0 + x.info) + (x.cls == classId("hamlet") ? -.1 : .12) - .16 * std::log10(1 + km / 3); break;
         case DocType::Street: s += .1 + std::min<int>(x.rank, 30) * .002 - .2 * std::log10(1 + km); break;
         case DocType::Nature: s += (x.cls == classId("lake") ? .15 : .05) - .15 * std::log10(1 + km / 5); break;
-        case DocType::Poi: s += .16 - x.rank * .004 - .21 * std::log10(1 + km); break;
+        case DocType::Poi: if (kClass[x.cls] == "airport") s += .25 - .1 * std::log10(1 + km); else s += .16 - x.rank * .004 - .21 * std::log10(1 + km); break;
       }
       best.push_back({s, d});
     }
@@ -272,6 +323,10 @@ found:
   size_t const fixed = out.size();
   for (size_t i = 0; i < take && out.size() < limit + 4; ++i) {
     auto const& d = m_docs[best[i].second]; Hit h = hit(d, near); h.score = best[i].first;
+    { // What is shown should be what was typed: a hotel that only knows the station by another name comes later.
+      std::string shown = ' ' + foldText(h.name) + ' '; std::string flat; for (size_t k = 0; k < shown.size(); ++k) if (shown[k] != '\'') flat += shown[k]; bool all = n > 0; for (size_t k = 0; k < n; ++k) if (int(k) != nr && flat.find(q[k]) == std::string::npos && shown.find(q[k]) == std::string::npos && !(cells[best[i].second].name >> k & 1)) all = false;
+      bool some = false; for (size_t k = 0; k < n; ++k) some |= int(k) != nr && q[k].size() > 1 && (flat.find(q[k]) != std::string::npos || shown.find(q[k]) != std::string::npos); if (d.type == uint8_t(DocType::Poi) && !some) h.score -= .35; if (all && flat == ' ' + phrase + ' ') h.score += .15; else if (d.type == uint8_t(DocType::Street) && d.words > 1 && (' ' + phrase + ' ').find(flat) != std::string::npos) h.score += .3;  // "station road harrow"
+    }
     if (nr >= 0 && d.type == uint8_t(DocType::Street) && !exactNumber(best[i].second)) { Pt p; std::string f; if (house(d, number, p, f)) { std::string g = foldText(f); std::erase(g, ' '); h.score += g == number ? .5 : .1; h.p = p; h.number = f; h.metres = metresBetween(p, near); } else h.score -= .3; }
     bool dup = false; for (auto const& o : out) dup |= o.name == h.name && o.number == h.number && (metresBetween(o.p, h.p) < 400 || (o.city == h.city && o.type == h.type && h.type == DocType::Street)); if (!dup) out.push_back(std::move(h));
   }
