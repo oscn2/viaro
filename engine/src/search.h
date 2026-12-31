@@ -27,7 +27,7 @@ class Search {
 public:
   explicit Search(Pack const& p);
   bool empty() const { return m_docs.empty(); }
-  std::vector<Hit> find(std::string_view query, Pt near, size_t limit, bool joined = true) const;
+  std::vector<Hit> find(std::string_view query, Pt near, size_t limit, bool joined = true, bool whole = true) const;
   std::vector<Hit> nearest(std::string_view cls, Pt near, size_t limit) const;  // points of one class, closest first
   std::span<Doc const> ofClass(std::string_view cls) const;
   Hit describe(Pt p, double maxMetres) const;                                 // what is at this place

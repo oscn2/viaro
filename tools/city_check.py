@@ -46,8 +46,35 @@ C = {
  "BuenosAires": (-34.6037, -58.3816, "America/Argentina/Buenos_Aires", (-34.5875, -58.3974), {"Obelisco": (-34.6037, -58.3816), "Plaza de Mayo": (-34.6083, -58.3712), "Teatro Colón": (-34.6011, -58.3831)}),
  "Santiago": (-33.4372, -70.6506, "America/Santiago", (-33.4180, -70.6060), {"Plaza de Armas": (-33.4378, -70.6505), "La Moneda": (-33.4430, -70.6538)}),
  "Jerusalem": (31.7784, 35.2066, "Asia/Jerusalem", (31.7890, 35.2030), {"הכותל המערבי": (31.7767, 35.2345), "Yad Vashem": (31.7742, 35.1754)}),
+ "Zuerich": (47.3769, 8.5417, "Europe/Zurich", (47.4504, 8.5617), {"Zürich HB": (47.3779, 8.5403), "Flughafen Zürich": (47.4504, 8.5617), "Grossmünster": (47.3701, 8.5441)}),
+ "Genf": (46.2044, 6.1432, "Europe/Zurich", (46.2310, 6.1090), {"Jet d'Eau": (46.2074, 6.1559), "Gare Cornavin": (46.2102, 6.1424), "Palais des Nations": (46.2266, 6.1405)}),
+ "Basel": (47.5596, 7.5886, "Europe/Zurich", (47.5672, 7.6070), {"Basel SBB": (47.5474, 7.5896), "Basler Münster": (47.5565, 7.5925)}),
+ "Hamburg": (53.5511, 9.9937, "Europe/Berlin", (53.6323, 10.0060), {"Elbphilharmonie": (53.5413, 9.9841), "Hauptbahnhof": (53.5528, 10.0067), "Flughafen Hamburg": (53.6323, 10.0060)}),
+ "Muenchen": (48.1374, 11.5755, "Europe/Berlin", (48.2188, 11.6247), {"Marienplatz": (48.1374, 11.5755), "Allianz Arena": (48.2188, 11.6247), "Hauptbahnhof": (48.1402, 11.5600)}),
+ "Koeln": (50.9375, 6.9603, "Europe/Berlin", (50.8790, 7.1200), {"Kölner Dom": (50.9413, 6.9583), "Köln Messe/Deutz": (50.9410, 6.9745)}),
+ "Frankfurt": (50.1109, 8.6821, "Europe/Berlin", (50.0510, 8.5710), {"Römerberg": (50.1105, 8.6821), "Hauptbahnhof": (50.1070, 8.6632), "Messe Frankfurt": (50.1120, 8.6480)}),
+ "Barcelona": (41.3870, 2.1701, "Europe/Madrid", (41.4036, 2.1744), {"Sagrada Família": (41.4036, 2.1744), "Plaça de Catalunya": (41.3870, 2.1701), "Camp Nou": (41.3809, 2.1228), "Estació de Sants": (41.3790, 2.1400)}),
+ "Turin": (45.0703, 7.6869, "Europe/Rome", (45.0320, 7.6650), {"Mole Antonelliana": (45.0690, 7.6932), "Porta Nuova": (45.0620, 7.6785), "Piazza Castello": (45.0710, 7.6855)}),
+ "Lyon": (45.7640, 4.8357, "Europe/Paris", (45.7605, 4.8597), {"Gare de Lyon Part-Dieu": (45.7605, 4.8597), "Place Bellecour": (45.7578, 4.8320)}),
+ "Marseille": (43.2965, 5.3698, "Europe/Paris", (43.2698, 5.3959), {"Vieux Port": (43.2951, 5.3740), "Gare Saint-Charles": (43.3027, 5.3804), "Stade Vélodrome": (43.2698, 5.3959)}),
+ "Manchester": (53.4808, -2.2426, "Europe/London", (53.4631, -2.2913), {"Old Trafford": (53.4631, -2.2913), "Piccadilly Station": (53.4774, -2.2309)}),
+ "Birmingham": (52.4797, -1.9027, "Europe/London", (52.4500, -1.9306), {"New Street Station": (52.4778, -1.8990), "Bullring": (52.4776, -1.8940)}),
+ "Edinburgh": (55.9533, -3.1883, "Europe/London", (55.9500, -3.3725), {"Edinburgh Castle": (55.9486, -3.1999), "Waverley Station": (55.9520, -3.1900)}),
+ "Rotterdam": (51.9225, 4.4792, "Europe/Amsterdam", (51.8939, 4.5231), {"Rotterdam Centraal": (51.9244, 4.4699), "Markthal": (51.9200, 4.4867), "Erasmusbrug": (51.9090, 4.4870)}),
+ "Antwerpen": (51.2194, 4.4025, "Europe/Brussels", (51.2172, 4.4211), {"Antwerpen-Centraal": (51.2172, 4.4211), "Grote Markt": (51.2213, 4.3997)}),
+ "Cracow": (50.0619, 19.9369, "Europe/Warsaw", (50.0777, 19.7848), {"Wawel": (50.0540, 19.9354), "Rynek Główny": (50.0619, 19.9369), "Kraków Główny": (50.0676, 19.9475)}),
+ "Porto": (41.1496, -8.6110, "Europe/Lisbon", (41.1617, -8.5836), {"Estação de São Bento": (41.1456, -8.6106), "Estádio do Dragão": (41.1617, -8.5836)}),
+ "NewYork": (40.7580, -73.9855, "America/New_York", (40.6413, -73.7781), {"Times Square": (40.7580, -73.9855), "Empire State Building": (40.7484, -73.9857), "Grand Central": (40.7527, -73.9772), "JFK Airport": (40.6413, -73.7781), "Brooklyn Bridge": (40.7061, -73.9969)}),
+ "LosAngeles": (34.0522, -118.2437, "America/Los_Angeles", (34.1016, -118.3387), {"Union Station": (34.0562, -118.2365), "Griffith Observatory": (34.1184, -118.3004), "LAX": (33.9425, -118.4081)}),
+ "Chicago": (41.8819, -87.6278, "America/Chicago", (41.9484, -87.6553), {"Willis Tower": (41.8789, -87.6359), "Wrigley Field": (41.9484, -87.6553), "O'Hare": (41.9786, -87.9048)}),
+ "SanFrancisco": (37.7793, -122.4193, "America/Los_Angeles", (37.6164, -122.3860), {"Ferry Building": (37.7955, -122.3937), "Golden Gate Bridge": (37.8199, -122.4783), "Coit Tower": (37.8024, -122.4058)}),
+ "Toronto": (43.6532, -79.3832, "America/Toronto", (43.7615, -79.4111), {"CN Tower": (43.6426, -79.3871), "Union Station": (43.6453, -79.3806), "Pearson Airport": (43.6777, -79.6248)}),
+ "Montreal": (45.5019, -73.5674, "America/Toronto", (45.5579, -73.5515), {"Gare Centrale": (45.5000, -73.5666), "Stade olympique": (45.5579, -73.5515)}),
+ "Sydney": (-33.8688, 151.2093, "Australia/Sydney", (-33.9461, 151.1772), {"Sydney Opera House": (-33.8568, 151.2153), "Central Station": (-33.8832, 151.2070), "Sydney Harbour Bridge": (-33.8523, 151.2108)}),
+ "Melbourne": (-37.8136, 144.9631, "Australia/Melbourne", (-37.8679, 144.9740), {"Flinders Street Station": (-37.8183, 144.9671), "Federation Square": (-37.8180, 144.9691)}),
+ "RiodeJaneiro": (-22.9068, -43.1729, "America/Sao_Paulo", (-22.9711, -43.1822), {"Cristo Redentor": (-22.9519, -43.2105), "Maracanã": (-22.9121, -43.2302), "Pão de Açúcar": (-22.9493, -43.1546)}),
 }
-FIRST = {"Paris", "Dublin", "Luxemburg", "London", "WashingtonDC", "Ottawa", "Canberra", "Singapore", "Bangkok"}  # number before the street
+FIRST = {"Lyon", "Marseille", "Manchester", "Birmingham", "Edinburgh", "NewYork", "LosAngeles", "Chicago", "SanFrancisco", "Toronto", "Montreal", "Sydney", "Melbourne", "Paris", "Dublin", "Luxemburg", "London", "WashingtonDC", "Ottawa", "Canberra", "Singapore", "Bangkok"}  # number before the street
 def sh(*a, env=None, input=None): return subprocess.run([str(x) for x in a], capture_output=True, text=True, input=input, env={**os.environ, **(env or {})})
 def far(a, b, c, d): return math.hypot(a - c, (b - d) * math.cos(math.radians(a))) * 111195
 def plain(s): return s if any(ord(c) > 0x24f for c in s) else "".join(c for c in unicodedata.normalize("NFD", s) if not unicodedata.combining(c)).replace("ß", "ss").replace("ø", "o").replace("Ø", "O").replace("ł", "l").replace("Ł", "L").replace("æ", "ae")

@@ -115,6 +115,9 @@ int main(int c, char** v) {
     for (int i = 0; i < 30 && !ok; ++i) { for (int k = 0; k < 3; ++k) { auto& z = n[q() % (n.size() - 1)]; unproject({z.x, z.y}, la[k], lo[k]); }
       try { Trip tr(rg, {la[0], lo[0], la[1], lo[1], la[2], lo[2]}, -1, {}); ok = tr.guide().stops.size() == 2 && tr.line().size() > 6 && tr.along("fuel,restaurant", 0, 9).front() == '[' && !tr.update({la[0], lo[0], 0, -1, 5, 1}).empty(); } catch (Error const&) {} }
     CHECK(ok); CHECK(throws([&] { Trip x(rg, {la[0], lo[0]}, -1, {}); })); CHECK(throws([&] { rg->find("x", NAN, 0, 3); })); CHECK(rg->find("vaduz", 47.1, 9.5, 5).size() > 20);
+    // A name typed in full comes before others that only contain the words.
+    { auto first = [&](char const* q) { std::string const r = rg->find(q, 47.14, 9.52, 5); size_t const b = r.find("\"name\":\""); return b == std::string::npos ? std::string() : r.substr(b + 8, r.find('"', b + 8) - b - 8); }; for (char const* q : {"Schloss Vaduz", "Liechtensteinisches Landesmuseum Vaduz", "Vaduz"}) CHECK(first(q) == q); }
+    CHECK(rg->find("schloss qwrtz vaduz", 47.1, 9.5, 5).find("aduz") != std::string::npos); CHECK(rg->find("qwrtz", 47.1, 9.5, 5).size() < 5);
     std::mt19937 z(9); static char const* const bits[] = {"12", "7", "9490", "/", "-", " ", " ", "a", "bis", " k-6", "k", "no:", "strasse", "land", "1/2", "\xd0\xba", "\xc3", "\xe0\xb8", ",", ";", "00-950", "#", "99999", "123456789", "\"", " s street", "."};
     for (int i = 0; i < 4000; ++i) { std::string q; for (unsigned k = 0; k < 1 + z() % 9; ++k) q += bits[z() % std::size(bits)]; std::string const heap(q); rg->find(heap, 47.1, 9.5, 5); } }
   {  // through areas: in order, without an arrival there, and one way without gaps

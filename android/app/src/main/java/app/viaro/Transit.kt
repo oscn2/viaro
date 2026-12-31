@@ -28,6 +28,9 @@ data class Connection(val legs: List<Leg>, /** ch or world: who gave the answer 
     val start get() = legs.first().from.real; val end get() = legs.last().end.real
     /** The same rides by the timetable, whatever the delays. */
     val key get() = rides.joinToString("|") { "${it.line}@${it.from.planned}" }
+    /** The same with a walk from its last stop to a place that the timetable does not know how to reach. */
+    fun onFoot(lat: Double, lon: Double): Connection { val a = rides.lastOrNull()?.end ?: return this; val ms = (metresBetween(a.lat, a.lon, lat, lon) * 1.3 / 1.25 * 1000).toLong()
+        return copy(legs = legs.dropLastWhile { it.walk } + Leg("walk", "", "", a, Halt("", lat, lon, a.planned + ms, a.real + ms), emptyList(), listOf(doubleArrayOf(a.lat, a.lon), doubleArrayOf(lat, lon)), false)) }
     val cancelled get() = rides.any { it.cancelled }
     /** The number of the ride that leaves before one can be there, or -1. */
     val missed: Int get() { for (i in 1 until rides.size) if (rides[i].from.real < rides[i - 1].end.real) return i; return -1 }
@@ -131,7 +134,9 @@ object Transit {
         val pence = c.optJSONObject("fare")?.optInt("totalCost") ?: 0
         return if (legs.isEmpty()) null else Connection(legs, "tfl", fare = if (pence > 0) "£%d.%02d".format(Locale.ROOT, pence / 100, pence % 100) else "") }
     private val STATION = Regex(" (Underground|Rail|DLR|Tram)? ?(Station|Stop)$| \\((London|Elizabeth line)\\)$")
-    /** "S3 10550/1": the line is enough. */
+    /** "S3 10550/1", "RB27 (10867)": the line is enough. */
+    internal fun short(n: String) = NOTE.replace(n, "").let { TRAIN.find(it)?.groupValues?.get(1) ?: it }
+    private val NOTE = Regex(" \\((\\d{4,}|P\\d+)\\)$")
     private val TRAIN = Regex("^([A-Z]{1,3}\\d{1,3}(?= \\d{3})|[A-Z]{1,3}(?= \\d{4,}$)) \\d{3,}(/\\d+)?$")
     /** Numbers of single British trains instead of a name. */
     private val NUMBER = Regex("[A-Z]{2}\\d{5,6}|\\d{6,}")
@@ -152,7 +157,7 @@ object Transit {
         val legs = List(a.length()) { a.getJSONObject(it) }.map { l -> val mode = l.getString("mode"); val real = time(l, "startTime"); val done = time(l, "endTime")
             val from = l.getJSONObject("from"); val to = l.getJSONObject("to"); val kind = when (mode) { "WALK" -> "walk"; "BUS", "COACH" -> "bus"; "SUBWAY" -> "metro"; "TRAM" -> "tram"; "FERRY" -> "ferry"; "FUNICULAR", "AERIAL_LIFT", "AREAL_LIFT", "CABLE_CAR" -> "cable"; "AIRPLANE" -> "airport"; else -> "train" }
             val v = l.optJSONArray("intermediateStops") ?: JSONArray(); val g = l.optJSONObject("legGeometry")
-            Leg(kind, l.text("displayName").ifEmpty { l.text("routeShortName") }.ifEmpty { l.text("routeLongName") }.let { n -> if (NUMBER.matches(n)) l.text("agencyName").ifEmpty { n } else TRAIN.find(n)?.groupValues?.get(1) ?: n }, l.text("headsign"), halt(from, real, time(l, "scheduledStartTime").takeIf { it > 0 } ?: real), halt(to, done, time(l, "scheduledEndTime").takeIf { it > 0 } ?: done),
+            Leg(kind, l.text("displayName").ifEmpty { l.text("routeShortName") }.ifEmpty { l.text("routeLongName") }.let { n -> if (NUMBER.matches(n)) l.text("agencyName").ifEmpty { n } else short(n) }, l.text("headsign"), halt(from, real, time(l, "scheduledStartTime").takeIf { it > 0 } ?: real), halt(to, done, time(l, "scheduledEndTime").takeIf { it > 0 } ?: done),
                 List(v.length()) { v.getJSONObject(it) }.map { val r = time(it, "arrival"); halt(it, r, time(it, "scheduledArrival").takeIf { t -> t > 0 } ?: r) }, if (g == null) emptyList() else points(g.text("points"), g.optInt("precision", 6)), l.optBoolean("cancelled") || from.optBoolean("cancelled") || to.optBoolean("cancelled"), color(l.text("routeColor"))) }
             .filter { !(it.walk && it.end.real - it.from.real < 60_000 && metresBetween(it.from.lat, it.from.lon, it.end.lat, it.end.lon) < 30) }
         return if (legs.isEmpty()) null else Connection(legs, "world") }

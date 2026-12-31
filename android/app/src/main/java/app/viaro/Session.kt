@@ -104,7 +104,11 @@ class Session(private val app: ViaroApp) {
     private fun restore() { val t = prefs.getString("ride", null) ?: return
         try { val o = org.json.JSONObject(t); val c = Connection.of(o.getJSONObject("way")); if (c.end + 30 * 60_000 > System.currentTimeMillis()) keep(Mode.Ride(Place.list(o.getString("place")).first(), null, null, chosen = c, to = o.optInt("to", -1))) else keep(null) } catch (e: Exception) { Log.w("viaro", "ride: ${e.message}"); keep(null) } }
     private suspend fun position(): Fix? { var waited = 0; while (app.locator.fix.value == null && waited++ < 40) { if (waited == 4) message.value = if (app.locator.allowed && app.locator.switchedOn) R.string.waiting_gps else R.string.no_position; delay(500) }; return app.locator.fix.value }
-    private suspend fun ask(f: Fix, p: Place, time: Long) = withContext(Dispatchers.IO) { Transit.test = app.settings.transitUrl; Transit.find(f.lat, f.lon, p.lat, p.lon, time) }
+    private suspend fun ask(f: Fix, p: Place, time: Long): List<Connection> = withContext(Dispatchers.IO) { Transit.test = app.settings.transitUrl; val l = Transit.find(f.lat, f.lon, p.lat, p.lon, time); if (l.isNotEmpty()) return@withContext l
+        // The middle of an airport or a stadium is on no path: then to the closest station, or the closest stop.
+        for (kind in listOf("station", "tram,bus")) { val r = app.regions.at(p.lat, p.lon) ?: break; val s = Place.answers(Engine.nearest(r.handle, kind.toByteArray(), p.lat, p.lon, 1)).firstOrNull { it.metres in 0.0..3000.0 } ?: continue
+            val n = Transit.find(f.lat, f.lon, s.lat, s.lon, time); if (n.isNotEmpty()) return@withContext if (p.cls == "airport") n else n.map { it.onFoot(p.lat, p.lon) } }
+        l }
     /** Connections to [p] from here, from [time] on or from now on. */
     fun ride(p: Place, time: Long? = null) { if (driving) return; drop(); keep(null); app.settings.transitKnown = true; val m = Mode.Ride(p, time, null); _mode.value = m
         work = scope.launch { val f = position(); if (f == null) { _mode.value = Mode.Show(p); message.value = R.string.no_position; return@launch }; message.value = null; app.settings.visited(p)

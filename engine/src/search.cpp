@@ -91,7 +91,7 @@ SearchBuilder::SearchBuilder(std::string const& dir, unsigned th) : m(std::make_
 SearchBuilder::~SearchBuilder() = default;
 
 static std::string allNames(pbf::Tags const& t) {
-  std::string o; for (auto const& i : t.items) if (i.key == "name" || i.key == "alt_name" || i.key == "short_name" || i.key == "official_name" || i.key == "loc_name" || i.key == "old_name" || i.key == "brand" || i.key == "uic_name" ||
+  std::string o; for (auto const& i : t.items) if (i.key == "name" || i.key == "alt_name" || i.key == "short_name" || i.key == "official_name" || i.key == "loc_name" || i.key == "old_name" || i.key == "brand" || i.key == "uic_name" || i.key == "iata" ||
     (i.key.starts_with("name:") && i.key.size() == 7)) { o += i.value; o += ' '; }
   return o;
 }
@@ -107,7 +107,7 @@ void SearchBuilder::point(pbf::Tags const& t, Pt p, bool isNode, unsigned wi) {
   }
   if (t.get("natural") == "peak" && !name.empty()) { push(DocType::Nature, "peak", uint32_t(parseMetres(t.get("ele"), 0)), 30); return; }
   if (!isNode && t.get("natural") == "water" && !name.empty()) { push(DocType::Nature, "lake", 0, 25); return; }
-  SV cls = poiClass(t, &rank); if (cls.empty() || cls == "signals") return; if (cls == "airport") rank = t.has("iata") ? 0 : 60;
+  SV cls = poiClass(t, &rank); if (cls.empty() || cls == "signals") return; if (cls == "airport") rank = t.get("access") == "private" || t.get("landuse") == "military" || !t.get("military").empty() || t.get("aerodrome:type") == "private" || t.get("aerodrome:type") == "military" ? 60 : t.get("aerodrome") == "international" || t.get("aerodrome:type") == "international" ? 0 : t.has("iata") ? 15 : 60;
   if (name.empty()) { name = t.get("brand"); if (name.empty()) name = t.get("operator"); }
   if (name.empty() && (cls == "shop" || cls == "swimming" || cls == "school" || cls == "worship" || cls == "attraction" || cls == "bus" || cls == "tram")) return;
   if (cls == "parking" && (t.get("access") == "private" || t.get("access") == "no" || t.get("access") == "customers" || (name.empty() && t.get("parking") == "street_side"))) return;
@@ -282,7 +282,7 @@ static int editDistance(SV a, SV b, int limit) {  // b may go on after a (prefix
   int r = prev[b.size()]; for (size_t j = a.size() > size_t(limit) ? a.size() - size_t(limit) : 0; j <= b.size(); ++j) r = std::min(r, prev[j]); return r;
 }
 
-std::vector<Hit> Search::find(SV query, Pt near, size_t limit, bool joined) const {
+std::vector<Hit> Search::find(SV query, Pt near, size_t limit, bool joined, bool whole) const {
   Pt const from = near;
   std::vector<Hit> out; if (m_docs.empty()) return out;
   std::string const folded = foldText(query.substr(0, 200)); std::vector<std::string> q; bool parts = false;
@@ -352,19 +352,28 @@ found:
       best.push_back({s, d});
     }
   };
-  run(false); collect(); if (best.empty() && cat.empty()) { run(true); collect(); for (auto& b : best) b.first -= .3; }
+  run(false); collect(); if (best.empty() && cat.empty() && whole) { run(true); collect(); for (auto& b : best) b.first -= .3; }
   size_t const take = std::min(best.size(), numbers ? limit * 10 : limit * 3); std::partial_sort(best.begin(), best.begin() + long(take), best.end(), [](auto& a, auto& b) { return a.first != b.first ? a.first > b.first : a.second < b.second; });
   size_t const fixed = out.size();
   for (size_t i = 0; i < take && out.size() < (numbers ? limit * 10 : limit + 4); ++i) {
     auto const& d = m_docs[best[i].second]; Hit h = hit(d, near); h.score = best[i].first; bool sure = false; int const nr = numberOf(best[i].second, sure);
     { // What is shown should be what was typed: a hotel that only knows the station by another name comes later.
       std::string shown = ' ' + foldText(h.name) + ' '; std::string flat; for (size_t k = 0; k < shown.size(); ++k) if (shown[k] != '\'') flat += shown[k]; bool all = n > 0; for (size_t k = 0; k < n; ++k) if (int(k) != nr && flat.find(q[k]) == std::string::npos && shown.find(q[k]) == std::string::npos && !(cells[best[i].second].name >> k & 1)) all = false;
-      bool some = false; for (size_t k = 0; k < n; ++k) some |= int(k) != nr && q[k].size() > 1 && (flat.find(q[k]) != std::string::npos || shown.find(q[k]) != std::string::npos); if (d.type == uint8_t(DocType::Poi) && !some) h.score -= .35; auto whole = [&](SV x) { std::string y; for (auto const& w : splitWords(x)) { if (!y.empty()) y += ' '; y += w; } return y == phrase; }; size_t const half = d.words < splitWords(foldText(h.name)).size() ? flat.find(" - ") : std::string::npos; if (all && (whole(flat) || (half != std::string::npos && (whole(SV(flat).substr(0, half)) || whole(SV(flat).substr(half + 3)))))) h.score += .15; else if (d.type == uint8_t(DocType::Street) && d.words > 1 && (' ' + phrase + ' ').find(flat) != std::string::npos) h.score += .3;  // "station road harrow"
+      bool some = false; for (size_t k = 0; k < n; ++k) some |= int(k) != nr && q[k].size() > 1 && (flat.find(q[k]) != std::string::npos || shown.find(q[k]) != std::string::npos); bool const code = n == 1 && q[0].size() == 3 && kClass[d.cls] == "airport" && d.rank < 60 && cells[best[i].second].s >= 1; if (code) h.score += .5; else if (d.type == uint8_t(DocType::Poi) && !some) h.score -= .35;  /* "LAX" */
+      auto whole = [&](SV x) { std::string y; for (auto const& w : splitWords(x)) { if (!y.empty()) y += ' '; y += w; } return y == phrase; }; size_t const half = d.words < splitWords(foldText(h.name)).size() ? flat.find(" - ") : std::string::npos; if (all && (whole(flat) || (half != std::string::npos && (whole(SV(flat).substr(0, half)) || whole(SV(flat).substr(half + 3)))))) h.score += n > 1 ? .25 : .15; else if (d.type == uint8_t(DocType::Street) && d.words > 1 && (' ' + phrase + ' ').find(flat) != std::string::npos) h.score += .3;  // "station road harrow"
     }
     if (nr >= 0) { Pt p; std::string f; std::string const& w = q[size_t(nr)]; int const g = house(d, w, p, f); bool const code = w.size() >= 4 && w.find_first_not_of("0123456789") == std::string::npos; if (g < 2 && code && sure) continue; if (g > 1 || (g && sure)) { h.score += g == 3 ? .5 : g == 1 ? .1 : w.find('/') == std::string::npos ? .4 : .2; h.p = p; h.number = f; h.metres = metresBetween(p, near); } else if (sure) h.score -= .3; }
     bool dup = false; for (auto const& o : out) dup |= o.name == h.name && o.number == h.number && (metresBetween(o.p, h.p) < 400 || (o.city == h.city && o.type == h.type && h.type == DocType::Street)); if (!dup) out.push_back(std::move(h));
   }
-  std::stable_sort(out.begin() + long(fixed), out.end(), [](auto& a, auto& b) { return a.score > b.score; }); if (out.size() > limit) out.resize(limit); if (out.empty() && joined && parts) return find(query, from, limit, false); return out;
+  std::stable_sort(out.begin() + long(fixed), out.end(), [](auto& a, auto& b) { return a.score > b.score; }); if (out.size() > limit) out.resize(limit); if (!out.empty() || !whole) return out;
+  if (joined && parts) return find(query, from, limit, false);
+  // Nothing at all: which flat it is does not matter for the way, and one word may be wrong ("Gare de Lyon Part-Dieu"). Such answers come after all others.
+  auto without = [&](size_t a, size_t b) { std::string s; for (size_t i = 0; i < n; ++i) if (i < a || i >= b) { s += q[i]; s += ' '; } auto v = find(s, from, limit, true, false); std::erase_if(v, [](Hit const& h) { return h.score >= 80; }); return v; };
+  for (size_t i = 1; i + 1 < n; ++i) for (SV w : {"int", "interno", "scala", "apt", "apartment", "suite", "ste", "unit", "flat", "floor", "etage", "piso", "app", "lok", "m"}) if (q[i] == w && (digit(q[i + 1][0]) || q[i + 1].size() == 1)) if (auto v = without(i, i + 2); !v.empty()) { for (auto& h : v) h.score -= .3; return v; }
+  if (n < 3) return out;
+  for (size_t i = 0; i < n; ++i) { size_t left = 0; for (size_t k = 0; k < n; ++k) left += k != i && !digit(q[k][0]) && q[k].size() >= 4; if (!left) continue;
+    for (auto& h : without(i, i + 1)) { h.score -= 1 + .03 * double(q[i].size()); bool dup = false; for (auto& o : out) if (o.p.x == h.p.x && o.p.y == h.p.y && o.name == h.name) { dup = true; o.score = std::max(o.score, h.score); } if (!dup) out.push_back(std::move(h)); } }
+  std::stable_sort(out.begin(), out.end(), [](auto& a, auto& b) { return a.score > b.score; }); if (out.size() > 5) out.resize(5); return out;
 }
 Hit Search::describe(Pt p, double maxM) const {
   Hit best{}; best.metres = 1e18; int32_t const r = int32_t(maxM / metresPerUnit(p.y));
