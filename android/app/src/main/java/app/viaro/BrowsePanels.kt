@@ -139,7 +139,8 @@ app.regions.all.value.flatMap { r -> try { Place.answers(Engine.find(r.handle, t
     StopList(draft ?: t.targets, draft != null, onAdd, { stop = it; onStop(it) }) { s.change(it) }
     if (stop == null) {  // while a stop is being set, the map needs the room
     val troubles by s.troubles.collectAsStateWithLifecycle(); TroubleSummary(s, troubles)
-    if (t.fees.isNotEmpty()) SignText("coin", t.fees.map { if (it.zone) it.name else stringResource(R.string.toll) + (if (it.name.isEmpty()) "" else " " + it.name) }.joinToString(" · "), lines = 2)
+    val pay = t.fees.filter { it.kind < 2 }; if (pay.isNotEmpty()) SignText("coin", pay.map { if (it.kind == 1) it.name else stringResource(R.string.toll) + (if (it.name.isEmpty()) "" else " " + it.name) }.joinToString(" · "), lines = 2)
+    for ((kind, sign, text) in listOf(Triple(2, "leaf", R.string.zone_clean), Triple(3, "closed", R.string.zone_permit))) t.fees.filter { it.kind == kind }.takeIf { it.isNotEmpty() }?.let { l -> SignText(sign, stringResource(text, l.take(2).joinToString(" · ") { it.name }), lines = 3) }
     if (t.way != 0 && (t.up > 5 || t.down > 5)) Climb(t.up, t.down)
     val end = t.targets.last(); Ways(app, end.lat, end.lon) { if (!it) s.stopCountdown() else if (app.settings.way != 3) s.plan(t.targets) else if (app.settings.transitKnown) s.ride(end) else s.show(end) }
     if (m.countdown == null && t.way == 0) Avoid(app.settings) { s.plan(t.targets) }

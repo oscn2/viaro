@@ -47,7 +47,7 @@ std::atomic<int64_t> Trip::clock{0};
 static int64_t clockNow() { int64_t const t = Trip::clock; return t ? t : int64_t(std::time(nullptr)); }
 static int monthDay(int64_t t) { std::time_t const x = std::time_t(t); std::tm l{}; localtime_r(&x, &l); return (l.tm_mon + 1) * 100 + l.tm_mday; }
 // Roads that are closed when the car gets there, roughly; and with tolls avoided the roads leading into a charged zone.
-static void closedRoads(Roads const& r, std::vector<Pt> const& way, bool noToll, std::vector<Half>& out) {
+static void closedRoads(Roads const& r, std::vector<MapZone> const& mapZones, std::vector<Pt> const& way, bool noToll, std::vector<Half>& out) {
   auto apart = [](Pt a, Pt b) { return std::hypot(double(a.x) - b.x, double(a.y) - b.y) * metresPerUnit(a.y); };
   int64_t const now = clockNow(); double whole = 0; std::vector<double> at{0}; for (size_t i = 1; i < way.size(); ++i) at.push_back(whole += apart(way[i - 1], way[i]));
   // When one can be there, or -1 far off the way.
@@ -56,21 +56,25 @@ static void closedRoads(Roads const& r, std::vector<Pt> const& way, bool noToll,
     if (e >= r.edges.size()) throw Error("damaged road data"); auto const& a = r.attr(e * 2); auto const& n = r.nodes[r.edges[e].from]; double const t = when({n.x, n.y}); if (t < 0) continue; SV const h = r.str(a.minutes);
     for (int d = 0; d < 2; ++d) { bool shut = false; for (int s : {-240, 0, 420}) shut |= closedAt(h, d, minuteOfWeek(now + std::max(0, int(t) + s))); if (shut && r.open(e * 2 + uint32_t(d))) out.push_back(e * 2 + uint32_t(d)); }
   }
-  if (noToll) for (auto const& z : zones()) {
-    size_t const n = z.line.size() / 2; std::vector<uint32_t> edges;
-    for (size_t i = 0; i < n; ++i) { Pt const a = project(z.line[i * 2], z.line[i * 2 + 1]), b = project(z.line[(i + 1) % n * 2], z.line[(i + 1) % n * 2 + 1]); int const steps = 1 + (std::max(std::abs(a.x - b.x), std::abs(a.y - b.y)) >> (kCellShift - 1));
-      for (int s = 0; s <= steps; ++s) { uint32_t const c = cellOf({a.x + (b.x - a.x) / steps * s, a.y + (b.y - a.y) / steps * s}); for (auto k = std::lower_bound(r.cells.begin(), r.cells.end(), CellEdge{c, 0}); k != r.cells.end() && k->cell == c; ++k) edges.push_back(k->edge); } }
+  // Edges that lead over a border, from outside to inside.
+  auto entries = [&](auto&& border, auto&& inside, auto&& holds) {
+    std::vector<uint32_t> edges; border([&](Pt a, Pt b) { int const steps = 1 + (std::max(std::abs(a.x - b.x), std::abs(a.y - b.y)) >> (kCellShift - 1));
+      for (int s = 0; s <= steps; ++s) { uint32_t const c = cellOf({a.x + (b.x - a.x) / steps * s, a.y + (b.y - a.y) / steps * s}); for (auto k = std::lower_bound(r.cells.begin(), r.cells.end(), CellEdge{c, 0}); k != r.cells.end() && k->cell == c; ++k) edges.push_back(k->edge); } });
     std::sort(edges.begin(), edges.end()); edges.erase(std::unique(edges.begin(), edges.end()), edges.end());
-    auto in = [&](uint32_t v) { double la, lo; unproject({r.nodes[v].x, r.nodes[v].y}, la, lo); return z.inside(la, lo); };
-    for (uint32_t e : edges) { bool const a = in(r.edges[e].from), b = in(r.edges[e].to); if (a == b) continue; auto const& x = r.nodes[r.edges[e].from]; double const t = std::max(0., when({x.x, x.y})); if (!z.charged(minuteOfWeek(now + int(t)), monthDay(now + int(t)))) continue; out.push_back(e * 2 + (a ? 1 : 0)); }
-  }
+    for (uint32_t e : edges) { auto const& x = r.nodes[r.edges[e].from]; auto const& y = r.nodes[r.edges[e].to]; bool const a = inside(Pt{x.x, x.y}), b = inside(Pt{y.x, y.y}); if (a == b) continue; if (holds(now + int(std::max(0., when({x.x, x.y}))))) out.push_back(e * 2 + (a ? 1 : 0)); }
+  };
+  if (noToll) for (auto const& z : zones()) { size_t const n = z.line.size() / 2;
+    entries([&](auto&& f) { for (size_t i = 0; i < n; ++i) f(project(z.line[i * 2], z.line[i * 2 + 1]), project(z.line[(i + 1) % n * 2], z.line[(i + 1) % n * 2 + 1])); }, [&](Pt p) { double la, lo; unproject(p, la, lo); return z.inside(la, lo); }, [&](int64_t t) { return z.charged(minuteOfWeek(t), monthDay(t)); }); }
+  for (auto const& z : mapZones) if (z.kind == MapZone::Permit) { Pt const mid{z.box.x0 / 2 + z.box.x1 / 2, z.box.y0 / 2 + z.box.y1 / 2}; if (when(mid) < 0) continue;
+    entries([&](auto&& f) { for (auto const& l : z.rings) for (size_t i = 1; i < l.size(); ++i) f(l[i - 1], l[i]); }, [&](Pt p) { return z.inside(p); }, [&](int64_t t) { return z.holds(minuteOfWeek(t)); }); }
 }
 std::string Trip::fees() const {
-  std::vector<std::pair<std::string, bool>> v; auto add = [&](SV s, bool zone) { std::string x(s.substr(0, s.find(';'))); if (std::find(v.begin(), v.end(), std::pair{x, zone}) == v.end() && v.size() < 5) v.push_back({x, zone}); };
+  std::vector<std::pair<std::string, int>> v; auto add = [&](SV s, int zone) { std::string x(s.substr(0, s.find(';'))); if (std::find(v.begin(), v.end(), std::pair{x, zone}) == v.end() && v.size() < 5) v.push_back({x, zone}); };
   auto const& s = m_guide->stretches; auto toll = [&](size_t i) { return (s[i].flags & Toll) && s[i].cls != Ferry && s[i].cls != CarTrain; };
   for (size_t i = 0; i < s.size(); ++i) if (toll(i)) { SV name, tunnel; for (; i < s.size() && toll(i); ++i) { if (tunnel.empty() && s[i].flags & (Tunnel | Bridge) && !s[i].name.empty()) tunnel = s[i].name; if (name.empty()) name = s[i].ref.empty() ? s[i].name : s[i].ref; } add(tunnel.empty() ? name : tunnel, false); }
   int64_t const now = clockNow(); for (auto const& z : zones()) for (double a = 0; a < m_guide->metres(); a += 60) { double la, lo; unproject(m_guide->pointAt(a), la, lo); if (std::abs(la - z.line[0]) > .3 || std::abs(lo - z.line[1]) > .4) { a += 2000; continue; } int64_t const t = now + int64_t(m_guide->timeAt(a)); if (z.inside(la, lo) && z.charged(minuteOfWeek(t), monthDay(t))) { add(z.name, true); break; } }
-  std::string o = "["; for (auto const& [n, zone] : v) { if (o.size() > 1) o += ','; o += "{\"name\":"; quote(o, n); o += zone ? ",\"zone\":1}" : ",\"zone\":0}"; } return o + "]";
+  for (auto const& reg : m_all->regions) for (auto const& z : reg->zones) { double deep = 0; for (double x = 0; x < m_guide->metres() && deep < 90; x += 30) { Pt const p = m_guide->pointAt(x); double const off = std::max({double(z.box.x0) - p.x, double(p.x) - z.box.x1, double(z.box.y0) - p.y, double(p.y) - z.box.y1}) * metresPerUnit(p.y); if (off > 60) { x += off * .9 - 30; continue; } if (z.inside(p) && z.holds(minuteOfWeek(now + int64_t(m_guide->timeAt(x))))) deep += 30; } if (deep >= 90) add(z.name, z.kind); }
+  std::string o = "["; for (auto const& [n, zone] : v) { if (o.size() > 1) o += ','; o += "{\"name\":"; quote(o, n); o += ",\"zone\":" + std::to_string(zone) + "}"; } return o + "]";
 }
 
 Trip::Trip(std::shared_ptr<Atlas const> all_, std::vector<double> const& p, double heading, RouteOptions const& o, std::shared_ptr<TrafficNow const> traffic, std::vector<double> const& areas) : m_all(std::move(all_)) {
@@ -79,7 +83,7 @@ Trip::Trip(std::shared_ptr<Atlas const> all_, std::vector<double> const& p, doub
   std::vector<Extra> extra(roads.size()); std::map<std::pair<uint32_t, Half>, uint32_t> cost; std::map<std::string, Incident const*> met;
   if (o.mode == Mode::Car) {
     std::vector<Pt> way; for (size_t i = 0; i < p.size(); i += 2) way.push_back(at(p[i], p[i + 1]));
-    for (uint32_t l = 0; l < roads.size(); ++l) { std::vector<Half> shut; closedRoads(*roads[l], way, o.noToll, shut); for (Half h : shut) { cost[{l, h}] = 180000; net.alike(l, h, [&](uint32_t k, Half g) { cost[{k, g}] = 180000; }); } }
+    for (uint32_t l = 0; l < roads.size(); ++l) { std::vector<Half> shut; closedRoads(*roads[l], m_all->regions[l]->zones, way, o.noToll, shut); for (Half h : shut) { cost[{l, h}] = 180000; net.alike(l, h, [&](uint32_t k, Half g) { cost[{k, g}] = 180000; }); } }
     for (auto const& [k, c] : cost) extra[k.first].push_back({k.second, c});
   }
   // With traffic: look what lies on the route, make those roads cost more, look again. Ends when nothing new turns up.

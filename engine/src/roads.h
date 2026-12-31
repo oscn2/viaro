@@ -8,6 +8,7 @@
 #include <unordered_map>
 
 namespace viaro {
+uint8_t parseSpeed(std::string_view maxspeed);  // km/h, 0: not known, 255: no limit
 
 enum RoadClass : uint8_t { Motorway, MotorwayLink, Trunk, TrunkLink, Primary, PrimaryLink, Secondary, SecondaryLink, Tertiary, TertiaryLink,
                            Unclassified, Residential, LivingStreet, Service, Track, Ferry, CarTrain, PathWay, kNoRoad = 255 };

@@ -52,7 +52,9 @@ std::string foldText(SV s) {
       if (u >= 0xc0 && u < 0x100) o += a[u - 0xc0]; else if (u == 0x152 || u == 0x153) o += "oe"; else if (u >= 0x100 && u < 0x180) o += b[u - 0x100];
       else if (u < 0xc0 || (u >= 0x300 && u < 0x370)) { if (u < 0xc0) o += ' '; }  // signs become gaps, loose accents vanish
       else if (u >= 0x391 && u <= 0x3a9) { u += 32; o += char(0xc0 | u >> 6); o += char(0x80 | (u & 63)); } else if (u >= 0x410 && u <= 0x42f) { u += 32; o += char(0xc0 | u >> 6); o += char(0x80 | (u & 63)); }
-      else { o += char(c); o += s[i]; }
+      else if (u >= 0x218 && u <= 0x21b) o += u < 0x21a ? 's' : 't';  // Romanian
+      else { static constexpr std::pair<uint32_t, uint32_t> same[] = {{0x386, 0x3b1}, {0x3ac, 0x3b1}, {0x388, 0x3b5}, {0x3ad, 0x3b5}, {0x389, 0x3b7}, {0x3ae, 0x3b7}, {0x38a, 0x3b9}, {0x3af, 0x3b9}, {0x3aa, 0x3b9}, {0x3ca, 0x3b9}, {0x390, 0x3b9}, {0x38c, 0x3bf}, {0x3cc, 0x3bf}, {0x38e, 0x3c5}, {0x3cd, 0x3c5}, {0x3ab, 0x3c5}, {0x3cb, 0x3c5}, {0x3b0, 0x3c5}, {0x38f, 0x3c9}, {0x3ce, 0x3c9}, {0x3c2, 0x3c3}, {0x401, 0x435}, {0x451, 0x435}, {0x419, 0x439}};
+        if (u >= 0x400 && u <= 0x40f && u != 0x401) u += 0x50; for (auto [x, y] : same) if (u == x) { u = y; break; } o += char(0xc0 | u >> 6); o += char(0x80 | (u & 63)); }
       continue;
     }
     if (c == 0xe2 && i + 2 < s.size()) { o += ' '; i += 2; continue; }  // typographic quotes and dashes
@@ -105,7 +107,7 @@ void SearchBuilder::point(pbf::Tags const& t, Pt p, bool isNode, unsigned wi) {
   }
   if (t.get("natural") == "peak" && !name.empty()) { push(DocType::Nature, "peak", uint32_t(parseMetres(t.get("ele"), 0)), 30); return; }
   if (!isNode && t.get("natural") == "water" && !name.empty()) { push(DocType::Nature, "lake", 0, 25); return; }
-  SV cls = poiClass(t, &rank); if (cls.empty() || cls == "signals") return;
+  SV cls = poiClass(t, &rank); if (cls.empty() || cls == "signals") return; if (cls == "airport") rank = t.has("iata") ? 0 : 60;
   if (name.empty()) { name = t.get("brand"); if (name.empty()) name = t.get("operator"); }
   if (name.empty() && (cls == "shop" || cls == "swimming" || cls == "school" || cls == "worship" || cls == "attraction" || cls == "bus" || cls == "tram")) return;
   if (cls == "parking" && (t.get("access") == "private" || t.get("access") == "no" || t.get("access") == "customers" || (name.empty() && t.get("parking") == "street_side"))) return;
@@ -193,7 +195,7 @@ void SearchBuilder::build(PackWriter& out) {
   { std::vector<Impl::Item> u; u.reserve(items.size()); for (auto& i : items) { bool dup = false; if (i.d.type == uint8_t(DocType::Poi) || i.d.type == uint8_t(DocType::Nature)) for (size_t k = u.size(); k-- > 0 && u[k].d.cls == i.d.cls && i.d.x - u[k].d.x < 4000 && !dup;) if (u[k].d.name == i.d.name && dist({u[k].d.x, u[k].d.y}, {i.d.x, i.d.y}) < (i.d.cls == classId("station") ? 350 : i.d.name ? 90 : 25)) { dup = true; if (!u[k].d.extra) u[k].d.extra = i.d.extra; } if (!dup) u.push_back(std::move(i)); } items.swap(u); }
   std::vector<Doc> docs; docs.reserve(items.size()); std::vector<uint32_t> classStart(std::size(kClass) + 1, 0); std::unordered_map<std::string, std::vector<uint32_t>> inv;
   for (uint32_t i = 0; i < items.size(); ++i) {
-    auto& it = items[i]; ++classStart[size_t(it.d.cls) + 1]; it.d.words = uint8_t(std::min<size_t>(255, splitWords(foldText(m->get(it.d.name))).size()));
+    auto& it = items[i]; ++classStart[size_t(it.d.cls) + 1]; { SV const nm = m->get(it.d.name); size_t const cut = [&] { size_t const c = nm.find(" - "); if (c == SV::npos) return c; SV const half = nm.substr(0, c); size_t const one = it.words.find(half); return one != SV::npos && it.words.find(half, one + 1) != SV::npos ? c : SV::npos; }(), all = splitWords(foldText(nm)).size(), a = cut == SV::npos ? 0 : splitWords(foldText(nm.substr(0, cut))).size(); it.d.words = uint8_t(std::min<size_t>(255, a && a < all ? std::min(a, all - a) : all)); }  // "Grand-Place - Grote Markt": one half is the whole name
     // Posting: document * 2, +1 when the word is only the town or postcode.
     if (SV const n = it.words; n.find("'s") != SV::npos || n.find("\u2019s") != SV::npos) {  // "King's Cross" is also typed "kings cross"
       std::string more, w; for (size_t k = 0; k < n.size(); ++k) { size_t const skip = n[k] == '\'' ? 1 : n.substr(k).starts_with("\u2019") ? 3 : 0; if (skip && !w.empty() && k + skip < n.size() && n[k + skip] == 's' && (k + skip + 1 == n.size() || n[k + skip + 1] == ' ')) { more += ' '; more += w; more += 's'; } if (n[k] == ' ' || skip) w.clear(); else w += n[k]; }
@@ -228,15 +230,41 @@ Hit Search::hit(Doc const& d, Pt near) const {
   if (h.cls == "street") h.cls = "street"; else if (d.type == uint8_t(DocType::Nature) && d.info) h.extra = std::to_string(d.info) + " m";
   return h;
 }
-bool Search::house(Doc const& d, SV nr, Pt& p, std::string& found) const {
-  if (d.type != uint8_t(DocType::Street) || !d.info || d.info > m_addr.size()) return false;
-  Reader r(m_addr.substr(d.info - 1)); int bestDiff = 7; auto number = [](SV s) { int v = 0; size_t i = 0; while (i < s.size() && s[i] >= '0' && s[i] <= '9') v = v * 10 + (s[i++] - '0'); return v; }; int const want = number(nr);
-  for (uint64_t n = r.varint(); n--;) {
-    SV s = r.lenBytes(); int32_t x = int32_t(d.x + r.svarint()), y = int32_t(d.y + r.svarint()); std::string f = foldText(s); std::erase(f, ' ');
-    if (f == nr) { p = {x, y}; found = s; return true; }
-    int diff = std::abs(number(f) - want); if (diff < bestDiff) { bestDiff = diff; p = {x, y}; found = s; }  // unknown number: the closest one
+// House numbers as people write them: "12 a", "14 bis", "420/54", "51-53", "25-1". One spelling: small letters, no gaps, / between the parts.
+static bool digit(char c) { return c >= '0' && c <= '9'; }
+static bool letter(char c) { return c >= 'a' && c <= 'z'; }
+static size_t houseNumber(SV s, size_t i, std::string& out) {  // from i; where it ends, 0: none
+  auto part = [&](size_t& k, bool first) { size_t b = k; while (k < s.size() && digit(s[k])) ++k; size_t const d = k - b; if (d > 5 || (first && !d)) return false; size_t const l = k; while (k < s.size() && (letter(s[k]) || uint8_t(s[k]) >= 0x80)) ++k; if (k - l > (d ? 6 : 2) || (k < s.size() && digit(s[k]) && k - l > 1)) return false; if (k == b) return false; if (k < s.size() && digit(s[k])) { while (k < s.size() && digit(s[k])) ++k; } out += s.substr(b, k - b); return true; };
+  out.clear(); size_t k = i; if (!part(k, true)) return 0; size_t end = k;
+  for (;;) {
+    size_t n = end; while (n < s.size() && s[n] == ' ') ++n; if (n >= s.size()) break;
+    if (s[n] == '/' || s[n] == '-') { bool const dash = s[n] == '-'; ++n; while (n < s.size() && s[n] == ' ') ++n; size_t const had = out.size(), b = n; out += '/'; if (n >= s.size() || !part(n, false)) { out.resize(had); break; }
+      size_t digits = 0; while (digits < n - b && digit(s[b + digits])) ++digits; if (dash && digits == 3 && n - b == 3 && had == end - i && (had == 2 || had == 4)) { out.resize(had); return 0; }  // 00-950 and 1000-001 are postcodes
+      end = n; continue; }
+    if (n > end && end > i && digit(out.back()) && (s[n] == 'k' || s.substr(n, 2) == "\xd0\xba")) {  // "8 k-6" in Riga, "12 к2" in Russian: part of a block
+      size_t e = n + (s[n] == 'k' ? 1 : 2); if (e < s.size() && s[e] == '-') ++e; size_t const b = e; while (e < s.size() && digit(s[e])) ++e; if (e > b && e - b < 4 && (e == s.size() || !letter(s[e]))) { out += "/k"; out += s.substr(b, e - b); end = e; continue; } }
+    if (n > end) { size_t e = n; while (e < s.size() && letter(s[e])) ++e; SV const w = s.substr(n, e - n);
+      if (w.size() == 1) { size_t f = e; while (f < s.size() && s[f] == ' ') ++f; size_t g = f; while (g < s.size() && letter(s[g])) ++g; SV const next = s.substr(f, g - f); if (next == "street" || next == "st" || next == "avenue" || next == "ave" || next == "road" || next == "rd" || next == "place" || next == "pl" || next.starts_with("stre")) break; }  // "2902 S Street"
+      if ((w.size() == 1 || w == "bis" || w == "ter" || w == "quater") && (e == s.size() || s[e] == ' ' || s[e] == ',' || s[e] == '/') && !letter(out.back())) { out += w; end = e; continue; } }
+    break;
   }
-  return bestDiff < 7;
+  return end;
+}
+static std::vector<int> numbersIn(SV s) { std::vector<int> v; for (size_t i = 0; i < s.size();) if (digit(s[i])) { int n = 0; while (i < s.size() && digit(s[i])) { if (n < 100000) n = n * 10 + (s[i] - '0'); ++i; } v.push_back(n); } else ++i; return v; }
+// 3: that number, 2: one of its parts ("54" for 420/54, "52" for 51-53), 1: the closest one, 0: nothing near it.
+int Search::house(Doc const& d, SV nr, Pt& p, std::string& found) const {
+  if (d.type != uint8_t(DocType::Street) || !d.info || d.info > m_addr.size()) return 0;
+  Reader r(m_addr.substr(d.info - 1)); auto const want = numbersIn(nr); int best = 0, bestDiff = 14; if (want.empty()) return 0; bool const single = nr.find('/') == SV::npos;
+  for (uint64_t n = r.varint(); n--;) {
+    SV s = r.lenBytes(); int32_t x = int32_t(d.x + r.svarint()), y = int32_t(d.y + r.svarint()); std::string const f = foldText(s); std::string c; size_t b = 0; while (b < f.size() && !digit(f[b])) ++b; if (!houseNumber(f, b, c)) continue;
+    if (c == nr) { p = {x, y}; found = s; return 3; }
+    bool part = false; size_t const cut = c.find('/'); SV const cv = c;
+    if (single) { if (cut != SV::npos) { for (size_t q = 0; q <= cv.size();) { size_t const e = std::min(cv.find('/', q), cv.size()); part |= cv.substr(q, e - q) == nr; q = e + 1; } if (auto const h = numbersIn(c); !part && h.size() == 2 && s.find('-') != SV::npos && nr.size() < 4) part = h[0] < want[0] && want[0] < h[1] && h[1] - h[0] < 40 && (h[0] ^ want[0]) % 2 == 0; } }
+    else part = cut == SV::npos ? nr.substr(0, nr.find('/')) == cv || nr.substr(nr.rfind('/') + 1) == cv : nr.substr(0, nr.find('/')) == cv.substr(0, cut);
+    if (part) { if (best < 2) { best = 2; p = {x, y}; found = s; } continue; }
+    if (best > 1) continue; for (int const h : numbersIn(c)) { int const diff = std::abs(h - want[0]) * 2 + ((h ^ want[0]) & 1); if (diff < bestDiff) { bestDiff = diff; best = 1; p = {x, y}; found = s; } }  // unknown number: the closest one, better on the same side
+  }
+  return best;
 }
 std::vector<Hit> Search::nearest(SV cls, Pt near, size_t limit) const {
   auto ds = ofClass(cls); std::vector<std::pair<double, Doc const*>> v; for (auto const& d : ds) v.push_back({metresBetween({d.x, d.y}, near), &d});
@@ -254,9 +282,14 @@ static int editDistance(SV a, SV b, int limit) {  // b may go on after a (prefix
   int r = prev[b.size()]; for (size_t j = a.size() > size_t(limit) ? a.size() - size_t(limit) : 0; j <= b.size(); ++j) r = std::min(r, prev[j]); return r;
 }
 
-std::vector<Hit> Search::find(SV query, Pt near, size_t limit) const {
+std::vector<Hit> Search::find(SV query, Pt near, size_t limit, bool joined) const {
+  Pt const from = near;
   std::vector<Hit> out; if (m_docs.empty()) return out;
-  std::string const folded = foldText(query.substr(0, 200)); auto q = splitWords(folded); if (q.empty()) return out; if (q.size() > 8) q.resize(8);
+  std::string const folded = foldText(query.substr(0, 200)); std::vector<std::string> q; bool parts = false;
+  if (!joined) q = splitWords(folded); else for (size_t i = 0, b = 0; i <= folded.size(); ++i) {  // words; a house number stays in one piece
+    bool const start = i < folded.size() && digit(folded[i]) && (!i || (!letter(folded[i - 1]) && !digit(folded[i - 1]) && uint8_t(folded[i - 1]) < 0x80)); std::string nr; size_t const e = start ? houseNumber(folded, i, nr) : 0;
+    if (e) { for (auto& w : splitWords(SV(folded).substr(b, i - b))) q.push_back(w); if (e - i != nr.size() || nr.find('/') != nr.npos) parts = true; q.push_back(nr); b = e; i = e - 1; } else if (i == folded.size() && b < i) for (auto& w : splitWords(SV(folded).substr(b))) q.push_back(w); }
+  if (q.empty()) return out; if (q.size() > 8) q.resize(8);
   // A British postcode, in one word or two. Next to other words it says where to look.
   std::vector<Hit> atCode; if (size_t const c = m_class.size() > classId("postcode") ? 1 : 0) for (size_t i = 0; i < q.size() && atCode.empty(); ++i) for (size_t two = 0; two < 2; ++two) {
     if (two && i + 1 >= q.size()) break; std::string const w = two ? q[i] + q[i + 1] : q[i]; size_t const cut = postcode(w); if (!cut || (two && cut != q[i].size())) continue;
@@ -269,9 +302,9 @@ std::vector<Hit> Search::find(SV query, Pt near, size_t limit) const {
     q.erase(q.begin() + long(i), q.begin() + long(i + 1 + two)); near = atCode[0].p; break; }
   if (q.empty()) return atCode;
   bool const open = !query.empty() && query.back() != ' ' && query.back() != ',';  // the last word may be unfinished
-  // House number: a word starting with a digit next to other words ("8", "12a"). "12 a" is joined.
-  int nr = -1; std::string number; for (size_t i = 0; i < q.size() && q.size() > 1; ++i) if (q[i][0] >= '0' && q[i][0] <= '9' && q[i].size() <= 5 && !(q[i].size() == 4 && q[i].find_first_not_of("0123456789") == std::string::npos) && nr < 0) { nr = int(i); number = q[i]; }
-  if (nr >= 0 && size_t(nr) + 1 < q.size() && q[size_t(nr) + 1].size() == 1 && isalpha(uint8_t(q[size_t(nr) + 1][0]))) { number += q[size_t(nr) + 1]; q.erase(q.begin() + nr + 1); }
+  for (size_t i = 0; i + 1 < q.size(); ++i) if (digit(q[i + 1][0]) && q.size() > 2 && (q[i] == "no" || q[i] == "nr" || q[i] == "num" || q[i] == "numero" || q[i] == "nº" || q[i] == "дом" || q[i] == "д")) { q.erase(q.begin() + long(i)); break; }  // "No: 17"
+  // Which of the numbers is the house number, every street decides itself: "Strasse des 17. Juni 135", "11 Listopada 16b". Four digits may also be a postcode: only if that house exists.
+  uint8_t numbers = 0; for (size_t i = 0; i < q.size() && q.size() > 1; ++i) if (digit(q[i][0]) && (q[i].size() <= 5 || q[i].find('/') != std::string::npos || q[i].find_first_not_of("0123456789") != std::string::npos)) numbers |= uint8_t(1u << i);
   // 1. Category words list the closest places of that kind.
   std::string phrase; for (auto& w : q) { if (!phrase.empty()) phrase += ' '; phrase += w; } SV cat;
   if (phrase.size() >= 2) for (auto const& c : kCategories) { size_t b = 0; while (b <= c.words.size()) { size_t e = std::min(c.words.find('|', b), c.words.size()); SV w = c.words.substr(b, e - b); if (w == phrase || (open && phrase.size() >= 4 && w.starts_with(phrase) && cat.empty())) { cat = c.cls; if (w == phrase) goto found; } b = e + 1; } }
@@ -285,7 +318,7 @@ found:
       std::vector<std::pair<size_t, float>> ws; std::string const& w = q[i];
       auto range = [&](std::string const& x, float base) {
         size_t lo = 0, hi = m_words.size(); while (lo < hi) { size_t k = (lo + hi) / 2; if (word(k) < SV(x)) lo = k + 1; else hi = k; }
-        for (; lo < m_words.size() && word(lo).starts_with(x); ++lo) { SV f = word(lo); if (f == x) ws.push_back({lo, base}); else if (x.size() >= 2 || (i + 1 == n && n > 1)) ws.push_back({lo, base * ((i + 1 == n && open) ? .8f : .62f) * (.8f + .2f * float(x.size()) / float(f.size()))}); }
+        for (; lo < m_words.size() && word(lo).starts_with(x); ++lo) { SV f = word(lo); if (f == x) ws.push_back({lo, base}); else if (x.size() >= (n > 1 && digit(x[0]) ? (i + 1 == n && open ? 4u : 9u) : 2u) || (i + 1 == n && n > 1 && !digit(x[0]))) ws.push_back({lo, base * ((i + 1 == n && open) ? .8f : .62f) * (.8f + .2f * float(x.size()) / float(f.size()))}); }
       };
       range(w, 1);
       if (std::string alt = w; w.size() > 3) {  // Zuerich, Muenchen
@@ -298,13 +331,14 @@ found:
       for (auto [k, s] : ws) { Reader r(m_post.substr(m_posts[k])); uint32_t p = 0; for (uint64_t c = r.varint(); c--;) { p += uint32_t(r.varint()); uint32_t d = p >> 1; if (d >= cells.size()) throw Error("damaged search data"); auto& z = cells[d]; if (z.any & bit) continue; if (!z.any) touched.push_back(d); z.any |= bit; if (!(p & 1)) z.name |= bit; z.s += p & 1 ? s * .55f : s; } }
     }
   };
-  std::vector<std::pair<double, uint32_t>> best; uint8_t const full = uint8_t((1u << n) - 1); auto exactNumber = [&](uint32_t d) { return cells[d].any & (1u << nr); };
+  std::vector<std::pair<double, uint32_t>> best; uint8_t const full = uint8_t((1u << n) - 1);
+  auto numberOf = [&](uint32_t d, bool& sure) { auto const& x = m_docs[d]; if (x.type != uint8_t(DocType::Street) || !x.info || !numbers) return -1; uint8_t const miss = full & uint8_t(~cells[d].any); sure = miss; if (miss) return std::has_single_bit(miss) && (miss & numbers) ? std::countr_zero(miss) : -1; uint8_t const l = numbers & uint8_t(~cells[d].name); return l ? std::countr_zero(l) : -1; };
   std::array<uint8_t, std::size(kClass)> kinds{};  // which words name the type of place, like "Bahnhof" in "Bahnhof Bern"
   for (size_t c = 0; c < std::size(kClass); ++c) for (auto const& w : splitWords(std::string(kindWords(kClass[c])))) for (size_t i = 0; i < n; ++i) if (q[i] == w) kinds[c] |= uint8_t(1u << i);
   auto collect = [&] {
     best.clear();
     for (uint32_t d : touched) {
-      auto const& z = cells[d]; auto const& x = m_docs[d]; uint8_t need = full; if (nr >= 0 && x.type == uint8_t(DocType::Street) && x.info) need &= uint8_t(~(1u << nr));
+      auto const& z = cells[d]; auto const& x = m_docs[d]; uint8_t need = full; bool sure; if (int const nr = numberOf(d, sure); nr >= 0) need &= uint8_t(~(1u << nr));
       if ((z.any & need) != need || !z.name) continue;
       int const words = std::popcount(z.name); double s = z.s / double(n) + (words >= x.words ? .45 : .25 * words / std::max<int>(1, x.words));
       if (uint8_t k = x.type == uint8_t(DocType::Poi) && x.cls < kinds.size() ? uint8_t(kinds[x.cls] & ~z.name) : uint8_t(0)) s += .45 * std::popcount(k) / double(n) + .25;
@@ -313,24 +347,24 @@ found:
         case DocType::Place: s += .075 * std::log10(1.0 + x.info) + (x.cls == classId("hamlet") ? -.1 : .12) - .16 * std::log10(1 + km / 3); break;
         case DocType::Street: s += .1 + std::min<int>(x.rank, 30) * .002 - .2 * std::log10(1 + km); break;
         case DocType::Nature: s += (x.cls == classId("lake") ? .15 : .05) - .15 * std::log10(1 + km / 5); break;
-        case DocType::Poi: if (kClass[x.cls] == "airport") s += .25 - .1 * std::log10(1 + km); else s += .16 - x.rank * .004 - .21 * std::log10(1 + km); break;
+        case DocType::Poi: if (kClass[x.cls] == "airport") s += .25 - x.rank * .004 - .1 * std::log10(1 + km); else s += .16 - x.rank * .004 - .21 * std::log10(1 + km); break;
       }
       best.push_back({s, d});
     }
   };
   run(false); collect(); if (best.empty() && cat.empty()) { run(true); collect(); for (auto& b : best) b.first -= .3; }
-  size_t const take = std::min(best.size(), limit * 3); std::partial_sort(best.begin(), best.begin() + long(take), best.end(), [](auto& a, auto& b) { return a.first != b.first ? a.first > b.first : a.second < b.second; });
+  size_t const take = std::min(best.size(), numbers ? limit * 10 : limit * 3); std::partial_sort(best.begin(), best.begin() + long(take), best.end(), [](auto& a, auto& b) { return a.first != b.first ? a.first > b.first : a.second < b.second; });
   size_t const fixed = out.size();
-  for (size_t i = 0; i < take && out.size() < limit + 4; ++i) {
-    auto const& d = m_docs[best[i].second]; Hit h = hit(d, near); h.score = best[i].first;
+  for (size_t i = 0; i < take && out.size() < (numbers ? limit * 10 : limit + 4); ++i) {
+    auto const& d = m_docs[best[i].second]; Hit h = hit(d, near); h.score = best[i].first; bool sure = false; int const nr = numberOf(best[i].second, sure);
     { // What is shown should be what was typed: a hotel that only knows the station by another name comes later.
       std::string shown = ' ' + foldText(h.name) + ' '; std::string flat; for (size_t k = 0; k < shown.size(); ++k) if (shown[k] != '\'') flat += shown[k]; bool all = n > 0; for (size_t k = 0; k < n; ++k) if (int(k) != nr && flat.find(q[k]) == std::string::npos && shown.find(q[k]) == std::string::npos && !(cells[best[i].second].name >> k & 1)) all = false;
-      bool some = false; for (size_t k = 0; k < n; ++k) some |= int(k) != nr && q[k].size() > 1 && (flat.find(q[k]) != std::string::npos || shown.find(q[k]) != std::string::npos); if (d.type == uint8_t(DocType::Poi) && !some) h.score -= .35; if (all && flat == ' ' + phrase + ' ') h.score += .15; else if (d.type == uint8_t(DocType::Street) && d.words > 1 && (' ' + phrase + ' ').find(flat) != std::string::npos) h.score += .3;  // "station road harrow"
+      bool some = false; for (size_t k = 0; k < n; ++k) some |= int(k) != nr && q[k].size() > 1 && (flat.find(q[k]) != std::string::npos || shown.find(q[k]) != std::string::npos); if (d.type == uint8_t(DocType::Poi) && !some) h.score -= .35; auto whole = [&](SV x) { std::string y; for (auto const& w : splitWords(x)) { if (!y.empty()) y += ' '; y += w; } return y == phrase; }; size_t const half = d.words < splitWords(foldText(h.name)).size() ? flat.find(" - ") : std::string::npos; if (all && (whole(flat) || (half != std::string::npos && (whole(SV(flat).substr(0, half)) || whole(SV(flat).substr(half + 3)))))) h.score += .15; else if (d.type == uint8_t(DocType::Street) && d.words > 1 && (' ' + phrase + ' ').find(flat) != std::string::npos) h.score += .3;  // "station road harrow"
     }
-    if (nr >= 0 && d.type == uint8_t(DocType::Street) && !exactNumber(best[i].second)) { Pt p; std::string f; if (house(d, number, p, f)) { std::string g = foldText(f); std::erase(g, ' '); h.score += g == number ? .5 : .1; h.p = p; h.number = f; h.metres = metresBetween(p, near); } else h.score -= .3; }
+    if (nr >= 0) { Pt p; std::string f; std::string const& w = q[size_t(nr)]; int const g = house(d, w, p, f); bool const code = w.size() >= 4 && w.find_first_not_of("0123456789") == std::string::npos; if (g < 2 && code && sure) continue; if (g > 1 || (g && sure)) { h.score += g == 3 ? .5 : g == 1 ? .1 : w.find('/') == std::string::npos ? .4 : .2; h.p = p; h.number = f; h.metres = metresBetween(p, near); } else if (sure) h.score -= .3; }
     bool dup = false; for (auto const& o : out) dup |= o.name == h.name && o.number == h.number && (metresBetween(o.p, h.p) < 400 || (o.city == h.city && o.type == h.type && h.type == DocType::Street)); if (!dup) out.push_back(std::move(h));
   }
-  std::stable_sort(out.begin() + long(fixed), out.end(), [](auto& a, auto& b) { return a.score > b.score; }); if (out.size() > limit) out.resize(limit); return out;
+  std::stable_sort(out.begin() + long(fixed), out.end(), [](auto& a, auto& b) { return a.score > b.score; }); if (out.size() > limit) out.resize(limit); if (out.empty() && joined && parts) return find(query, from, limit, false); return out;
 }
 Hit Search::describe(Pt p, double maxM) const {
   Hit best{}; best.metres = 1e18; int32_t const r = int32_t(maxM / metresPerUnit(p.y));

@@ -292,6 +292,8 @@
     <string name="ride_source_ch">Fahrplandaten: opentransportdata.swiss</string>
     <string name="ride_source_world">Fahrplandaten: transitous.org/sources</string>
     <string name="ride_source_tfl">Fahrplandaten: Powered by TfL Open Data</string>
+    <string name="zone_clean">Umweltzone: %s</string>
+    <string name="zone_permit">Nur mit Bewilligung: %s</string>
     <string name="toll">Maut</string>
     <string name="edit">Korrigieren</string>
     <string name="edit_self">Selbst korrigieren</string>

@@ -1,5 +1,9 @@
 // Zones where driving in costs a charge. The line comes from OpenStreetMap (ODbL), relation 3045928.
 #include "zones.h"
+#include "roads.h"
+#include "hours.h"
+#include <algorithm>
+#include <cmath>
 namespace viaro {
 static constexpr float kLondon[] = {
     51.52357f, -0.13731f, 51.52450f, -0.13505f, 51.52455f, -0.13480f, 51.52541f, -0.13573f, 51.52549f, -0.13572f, 51.52803f, -0.12856f, 51.52967f, -0.12433f, 51.53048f, -0.12254f,
@@ -49,5 +53,41 @@ bool Zone::inside(double la, double lo) const {
   bool in = false; size_t const n = line.size() / 2;
   for (size_t i = 0, j = n - 1; i < n; j = i++) { double const ay = line[i * 2], ax = line[i * 2 + 1], by = line[j * 2], bx = line[j * 2 + 1]; if ((ay > la) != (by > la) && lo < (bx - ax) * (la - ay) / (by - ay) + ax) in = !in; }
   return in;
+}
+
+// ---- zones of the map ----
+using SV = std::string_view;
+static MapZone::Kind kindOf(pbf::Tags const& t) { SV const b = t.get("boundary"); return b == "low_emission_zone" ? MapZone::Clean : b == "limited_traffic_zone" ? MapZone::Permit : MapZone::Kind(0); }
+bool ZoneBuilder::wanted(pbf::Tags const& t) {
+  if (!kindOf(t) || t.get("name").empty()) return false; SV car; for (char const* k : {"motorcar", "motor_vehicle", "vehicle", "access"}) if (car.empty()) car = t.get(k);
+  bool sometimes = false, others = false; for (auto const& i : t.items) { SV const k = i.key; for (SV x : {"motorcar:", "motor_vehicle:", "vehicle:", "access:cond"}) sometimes |= k.starts_with(x); for (SV x : {"hgv", "goods", "maxweight", "moped", "mofa", "bus:"}) others |= k.starts_with(x); }
+  if (car == "yes" || car == "permissive" || car == "designated") return sometimes; return !car.empty() || sometimes || !others;  // for lorries or mopeds only: not ours
+}
+void ZoneBuilder::add(pbf::Tags const& t, std::vector<Polygon> const& ps) {
+  std::string o; SV name = t.get("name"); if (name.size() > 120) name = name.substr(0, name.find(' ', 100)); o += char(kindOf(t)); auto text = [&](SV s) { putVarint(o, s.size()); o += s; }; text(name);
+  // "vehicle=permit" + "vehicle:conditional=yes @ (20:00-07:00)": closed, but for those hours.
+  std::string hours; for (char const* k : {"motorcar", "motor_vehicle", "vehicle", "access"}) if (SV c = t.get(std::string(k) + ":conditional"); !c.empty()) { std::string v(c); SV const all = t.get(k); if (!all.empty() && all != "yes") v = "no @ (00:00-24:00); " + v; pbf::Tags x; x.items = {{"motor_vehicle:conditional", v}}; hours = packHours(x); break; }
+  text(hours); size_t n = 0; for (auto const& p : ps) n += 1 + p.inner.size(); putVarint(o, n);
+  auto ring = [&](Line const& l) { Line s; for (Pt q : l) if (s.empty() || std::hypot(double(q.x) - s.back().x, double(q.y) - s.back().y) * metresPerUnit(q.y) > 4) s.push_back(q); if (s.front().x != l.back().x || s.front().y != l.back().y) s.push_back(l.back()); if (s.back().x != s.front().x || s.back().y != s.front().y) s.push_back(s.front()); putVarint(o, s.size()); Pt b{0, 0}; for (Pt q : s) { putVarint(o, zigzag(int64_t(q.x) - b.x)); putVarint(o, zigzag(int64_t(q.y) - b.y)); b = q; } };
+  for (auto const& p : ps) { ring(p.outer); for (auto const& l : p.inner) ring(l); }
+  std::lock_guard l(m_m); m_all.push_back(std::move(o));
+}
+std::string ZoneBuilder::build() { std::sort(m_all.begin(), m_all.end()); m_all.erase(std::unique(m_all.begin(), m_all.end()), m_all.end()); std::string o; putVarint(o, m_all.size()); for (auto const& s : m_all) o += s; return o; }
+std::vector<MapZone> readZones(SV d) {
+  std::vector<MapZone> v; if (d.empty()) return v; Reader r(d);
+  for (uint64_t n = r.varint(); n--;) {
+    MapZone z{}; z.kind = MapZone::Kind(uint8_t(r.raw<char>())); z.name = r.lenBytes(); z.hours = r.lenBytes(); z.box = {INT32_MAX, INT32_MAX, INT32_MIN, INT32_MIN};
+    for (uint64_t k = r.varint(); k--;) { uint64_t const c = r.varint(); if (c > d.size()) throw Error("damaged zones"); Line l; l.reserve(c); Pt q{0, 0}; for (uint64_t i = 0; i < c; ++i) { q.x = int32_t(q.x + r.svarint()); q.y = int32_t(q.y + r.svarint()); l.push_back(q); z.box = {std::min(z.box.x0, q.x), std::min(z.box.y0, q.y), std::max(z.box.x1, q.x), std::max(z.box.y1, q.y)}; } z.rings.push_back(std::move(l)); }
+    v.push_back(std::move(z));
+  }
+  return v;
+}
+bool MapZone::holds(int m) const { return hours.empty() || closedAt(hours, 0, m); }
+bool MapZone::inside(Pt p) const {
+  if (p.x < box.x0 || p.x > box.x1 || p.y < box.y0 || p.y > box.y1) return false; bool in = false;
+  for (auto const& l : rings) for (size_t i = 1; i < l.size(); ++i) { Pt const a = l[i - 1], b = l[i]; if ((a.y > p.y) != (b.y > p.y) && double(p.x) < (double(b.x) - a.x) * (double(p.y) - a.y) / (double(b.y) - a.y) + a.x) in = !in; }
+  if (!in) return false; double const near = 12 / metresPerUnit(p.y);
+  for (auto const& l : rings) for (size_t i = 1; i < l.size(); ++i) { double const ax = double(l[i - 1].x) - p.x, ay = double(l[i - 1].y) - p.y, dx = double(l[i].x) - l[i - 1].x, dy = double(l[i].y) - l[i - 1].y, q = dx * dx + dy * dy, t = q > 0 ? std::clamp(-(ax * dx + ay * dy) / q, 0., 1.) : 0; if (std::hypot(ax + dx * t, ay + dy * t) < near) return false; }
+  return true;
 }
 }  // namespace viaro

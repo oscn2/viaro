@@ -63,8 +63,17 @@ static void hoursTest() {
   h = pack({{"access:conditional", "no @ (Su)"}}); CHECK(closedAt(h, 0, sun + 5)); CHECK(!closedAt(h, 0, sat + 700)); CHECK(weeklyMinutes("(Mo-Sa 07:00-19:00)") == 72 * 60); CHECK(weeklyMinutes("(24/7)") == 10080);
   auto const& z = zones()[0]; CHECK(z.inside(51.5113, -.1281)); CHECK(!z.inside(51.5308, -.1238)); CHECK(!z.inside(51.4627, -.1145)); CHECK(z.charged(tue + 700, 105)); CHECK(!z.charged(tue + 1200, 105)); CHECK(!z.charged(sat + 600, 109)); CHECK(!z.charged(tue + 700, 1228));
 }
+static void moreTests() {
+  for (auto [t, n] : {std::pair{"DE:urban", 50}, {"FR:rural", 80}, {"BE:motorway", 120}, {"DK:motorway", 130}, {"PL:motorway", 140}, {"DE:motorway", 255}, {"BE-VLG:rural", 70}, {"BE-WAL:rural", 90}, {"DE:zone:30", 30}, {"DE:zone30", 30}, {"AT:zone:20", 20}, {"DE:20", 20}, {"AT:city_limit40", 40}, {"AT:shared_zone20", 20}, {"CZ:urban_trunk", 80}, {"CZ:", 0}, {"DE:sign", 0}, {":", 0}, {"RU:urban", 60}, {"GB:nsl_single", 97}, {"50", 50}, {"30 mph", 48}, {"signals", 0}, {"NL:living_street", 15}}) CHECK(parseSpeed(t) == n);
+  CHECK(foldText("Ștefan cel Mare") == "stefan cel mare"); CHECK(foldText("Αθήνα") == foldText("ΑΘΗΝΑ")); CHECK(foldText("Орёл") == foldText("орел"));
+  auto tags = [](std::vector<pbf::Tag> t) { pbf::Tags x; x.items = std::move(t); return x; };
+  CHECK(ZoneBuilder::wanted(tags({{"boundary", "low_emission_zone"}, {"name", "A"}}))); CHECK(!ZoneBuilder::wanted(tags({{"boundary", "low_emission_zone"}, {"name", "A"}, {"hgv", "no"}}))); CHECK(!ZoneBuilder::wanted(tags({{"boundary", "low_emission_zone"}, {"name", "A"}, {"motorcar", "yes"}}))); CHECK(!ZoneBuilder::wanted(tags({{"boundary", "administrative"}, {"name", "A"}})));
+  Pt const m = project(45, 9), n = project(45.01, 9.01); Line sq{{m.x, m.y}, {n.x, m.y}, {n.x, n.y}, {m.x, n.y}, {m.x, m.y}}; ZoneBuilder b; b.add(tags({{"boundary", "limited_traffic_zone"}, {"name", "ZTL"}, {"vehicle", "permit"}, {"vehicle:conditional", "yes @ (20:00-07:00)"}}), {{sq, {}}}); std::string const d = b.build(); auto z = readZones(d);
+  CHECK(z.size() == 1 && z[0].name == "ZTL" && z[0].kind == MapZone::Permit && z[0].inside(project(45.005, 9.005)) && !z[0].inside(project(45.02, 9.005)) && !z[0].inside(project(45.005, 9.00001))); CHECK(z[0].holds(1440 + 600)); CHECK(!z[0].holds(1440 + 1300));
+  for (size_t i = 0; i < d.size(); ++i) throws([&] { readZones(std::string_view(d).substr(0, i)); }); CHECK(readZones({}).empty());
+}
 int main(int c, char** v) {
-  hoursTest();
+  hoursTest(); moreTests();
   memoryLimit(); if (c < 3) return 2;
   std::string const pbf = v[1], dir = v[2], out = dir + "/t.viaro";
   // geometry
@@ -105,7 +114,9 @@ int main(int c, char** v) {
   { auto rg = std::make_shared<Region>(out); auto const& n = rg->roads.nodes; double la[3], lo[3]; bool ok = false; std::mt19937 q(9);
     for (int i = 0; i < 30 && !ok; ++i) { for (int k = 0; k < 3; ++k) { auto& z = n[q() % (n.size() - 1)]; unproject({z.x, z.y}, la[k], lo[k]); }
       try { Trip tr(rg, {la[0], lo[0], la[1], lo[1], la[2], lo[2]}, -1, {}); ok = tr.guide().stops.size() == 2 && tr.line().size() > 6 && tr.along("fuel,restaurant", 0, 9).front() == '[' && !tr.update({la[0], lo[0], 0, -1, 5, 1}).empty(); } catch (Error const&) {} }
-    CHECK(ok); CHECK(throws([&] { Trip x(rg, {la[0], lo[0]}, -1, {}); })); CHECK(throws([&] { rg->find("x", NAN, 0, 3); })); CHECK(rg->find("vaduz", 47.1, 9.5, 5).size() > 20); }
+    CHECK(ok); CHECK(throws([&] { Trip x(rg, {la[0], lo[0]}, -1, {}); })); CHECK(throws([&] { rg->find("x", NAN, 0, 3); })); CHECK(rg->find("vaduz", 47.1, 9.5, 5).size() > 20);
+    std::mt19937 z(9); static char const* const bits[] = {"12", "7", "9490", "/", "-", " ", " ", "a", "bis", " k-6", "k", "no:", "strasse", "land", "1/2", "\xd0\xba", "\xc3", "\xe0\xb8", ",", ";", "00-950", "#", "99999", "123456789", "\"", " s street", "."};
+    for (int i = 0; i < 4000; ++i) { std::string q; for (unsigned k = 0; k < 1 + z() % 9; ++k) q += bits[z() % std::size(bits)]; std::string const heap(q); rg->find(heap, 47.1, 9.5, 5); } }
   {  // through areas: in order, without an arrival there, and one way without gaps
     auto rg = std::make_shared<Region>(out); auto const& n = rg->roads.nodes; std::mt19937 q(3); int good = 0;
     for (int i = 0; i < 60; ++i) {

@@ -42,6 +42,22 @@ int accessOf(pbf::Tags const& t, SV suffix) {
   return -1;
 }
 
+}  // namespace
+// What the signs "town", "country road", "motorway" mean where no number is written; km/h, 0: not known, 255: no limit.
+uint8_t parseSpeed(SV v);
+static uint8_t national(SV v) {
+  struct Law { SV land; uint8_t town, country, trunk, motorway, home; };  // home: living street
+  static constexpr Law laws[] = {{"AT", 50, 100, 100, 130, 7}, {"BE-VLG", 50, 70, 120, 120, 20}, {"BE-BRU", 30, 70, 120, 120, 20}, {"BE", 50, 90, 120, 120, 20}, {"BG", 50, 90, 120, 140, 20}, {"BY", 60, 90, 110, 110, 20}, {"CH", 50, 80, 100, 120, 20}, {"CZ", 50, 90, 110, 130, 20}, {"DE", 50, 100, 100, 255, 7}, {"DK", 50, 80, 80, 130, 15},
+    {"EE", 50, 90, 90, 110, 20}, {"ES", 50, 90, 90, 120, 20}, {"FI", 50, 80, 100, 120, 20}, {"FR", 50, 80, 110, 130, 20}, {"GB", 48, 97, 113, 113, 32}, {"GR", 50, 90, 110, 130, 20}, {"HR", 50, 90, 110, 130, 10}, {"HU", 50, 90, 110, 130, 20}, {"IE", 50, 80, 100, 120, 20}, {"IT", 50, 90, 110, 130, 30}, {"LT", 50, 90, 120, 130, 20}, {"LU", 50, 90, 90, 130, 20},
+    {"LV", 50, 90, 90, 130, 20}, {"NL", 50, 80, 100, 100, 15}, {"NO", 50, 80, 80, 110, 15}, {"PL", 50, 90, 120, 140, 20}, {"PT", 50, 90, 100, 120, 20}, {"RO", 50, 90, 100, 130, 20}, {"RS", 50, 80, 100, 130, 10}, {"RU", 60, 90, 110, 110, 20}, {"SE", 50, 70, 100, 110, 7}, {"SI", 50, 90, 110, 130, 10}, {"SK", 50, 90, 90, 130, 20}, {"TR", 50, 90, 110, 130, 20}, {"UA", 50, 90, 110, 130, 20}, {"UK", 48, 97, 113, 113, 32}};
+  size_t const c = v.find(':'); if (c == SV::npos) return 0; SV const land = v.substr(0, c); SV kind = v.substr(c + 1); if (kind.empty()) return 0; Law const* l = nullptr;
+  for (auto const& x : laws) if (land == x.land || (!l && land.size() > 2 && land.substr(0, 2) == x.land)) { l = &x; if (land == x.land) break; }
+  if (kind.starts_with("zone")) { int n = 0; for (char ch : kind) if (ch >= '0' && ch <= '9' && n < 100) n = n * 10 + ch - '0'; return uint8_t(n <= 130 ? n : 0); }
+  if (kind[0] >= '0' && kind[0] <= '9') return parseSpeed(kind); if (kind == "bicycle_road") return 30; if (kind == "urban" || kind == "local") return l ? l->town : 50;  if (kind == "rural") return l ? l->country : 80;
+  if (kind == "pedestrian_zone") return 7; if (kind == "cyclestreet") return 30; if (land == "CZ" && kind.starts_with("urban_")) return 80;
+  if (kind == "trunk" || kind == "expressway") return l ? l->trunk : 100; if (kind == "motorway") return l ? l->motorway : 120; if (kind == "living_street") return l ? l->home : 20;
+  size_t d = kind.size(); while (d && kind[d - 1] >= '0' && kind[d - 1] <= '9') --d; if (d < kind.size() && kind.size() - d < 4 && (kind.find("limit") != SV::npos || kind.find("zone") != SV::npos || kind.starts_with("urban"))) return parseSpeed(kind.substr(d)); return 0;  // "city_limit40"
+}
 uint8_t parseSpeed(SV v) {
   if (v.empty()) return 0;
   if (v == "none") return 255;
@@ -49,17 +65,14 @@ uint8_t parseSpeed(SV v) {
   int n = 0; size_t i = 0;
   while (i < v.size() && v[i] >= '0' && v[i] <= '9' && n < 1000) n = n * 10 + (v[i++] - '0');
   if (!i) {
-    if (v.find("nsl_restricted") != SV::npos) return 48; if (v.find("nsl_single") != SV::npos) return 97; if (v.find("nsl_dual") != SV::npos || v == "GB:motorway" || v == "UK:motorway") return 113;  // British national limits
-    if (v.ends_with(":urban")) return 50;
-    if (v.ends_with(":rural")) return v.starts_with("DE") || v.starts_with("AT") ? 100 : 80;
-    if (v.ends_with(":trunk")) return 100;
-    if (v.ends_with(":motorway")) return v.starts_with("DE") ? 255 : v.starts_with("CH") ? 120 : 130;
-    if (v.find("30") != SV::npos) return 30;
-    return 0;
+    if (v.find("nsl_restricted") != SV::npos) return 48; if (v.find("nsl_single") != SV::npos) return 97; if (v.find("nsl_dual") != SV::npos) return 113;  // British national limits
+    if (uint8_t const x = national(v)) return x;
+    return v.find("30") != SV::npos ? 30 : 0;
   }
   if (v.find("mph") != SV::npos) n = int(std::lround(n * 1.609));
   return uint8_t(std::min(n, 250));
 }
+namespace {
 int count(SV v) { int n = 0; for (char c : v) { if (c < '0' || c > '9') break; n = n * 10 + (c - '0'); } return std::min(n, 12); }
 
 bool classify(pbf::Tags const& t, WayTags& o) {

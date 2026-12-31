@@ -9,8 +9,8 @@ data class Maneuver(val type: String, val at: Double, val lane: Double, val exit
 data class Hint(val at: Double, val nr: String, val junction: String, val lanes: IntArray, val sign: Sign?, val other: Sign?)
 /** A fixed speed camera on the route; [limit] 0: unknown. */
 data class Cam(val at: Double, val limit: Int, val id: Int)
-/** What a route costs: a road with a toll, or a [zone] where one pays for driving in. */
-data class Fee(val name: String, val zone: Boolean)
+/** What to know about a route before driving. [kind] 0: road with a toll, 1: driving into a zone costs, 2: only for clean cars, 3: only with a permit. */
+data class Fee(val name: String, val kind: Int)
 data class Say(val turn: Int, val metres: Int, val then: Int)
 data class NavState(val lat: Double, val lon: Double, val bearing: Double, val at: Double, val off: Boolean, val estimated: Boolean, val done: Boolean, val stops: Int, val next: Int, val toNext: Double, val inLane: Boolean,
                     val hint: Int, val toHint: Double, val left: Double, val seconds: Double, val limit: Int, val cls: Int, val tunnel: Boolean, val name: String, val ref: String, val say: List<Say>) {
@@ -40,7 +40,7 @@ class Trip(val handle: Long, val targets: List<Place>, /** 0 car, 1 bicycle, 2 f
         cams = o.getJSONArray("cams").let { a -> List(a.length()) { i -> a.getJSONArray(i).let { Cam(it.getDouble(0), it.getInt(1), it.getInt(2)) } } }
         stops = o.getJSONArray("stops").let { a -> List(a.length()) { a.getDouble(it) } }
         motorways = o.optString("motorways").split(';').map { it.trim() }.filter { it.isNotEmpty() }
-        fees = o.optJSONArray("fees")?.each { Fee(it.getString("name"), it.getInt("zone") == 1) }.orEmpty()
+        fees = o.optJSONArray("fees")?.each { Fee(it.getString("name"), it.getInt("zone")) }.orEmpty()
         hints = o.getJSONArray("hints").each { Hint(it.getDouble("at"), it.getString("nr"), it.getString("junction"), lanes(it), sign(it, "sign"), sign(it, "other")) }
     }
     /** The place where one arrives at [m]. */

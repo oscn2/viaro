@@ -83,7 +83,8 @@ object Transit {
         if (swiss(aLat, aLon) && swiss(bLat, bLon)) l = try { ch(aLat, aLon, bLat, bLon, time) } catch (e: Exception) { Log.w("viaro", "timetable ch: ${e.message}"); emptyList() }
         else if (london(aLat, aLon) && london(bLat, bLon)) l = try { tfl(aLat, aLon, bLat, bLon, time) } catch (e: Exception) { Log.w("viaro", "timetable London: ${e.message}"); emptyList() }
         if (l.isEmpty()) l = world(aLat, aLon, bLat, bLon, time)
-        return l.filter { it.rides.isNotEmpty() }.distinctBy { it.key }.sortedWith(ORDER)
+        // Sometimes a place cannot be reached from the next stop, and the answer leads round half of Europe.
+        val far = metresBetween(aLat, aLon, bLat, bLon); return l.filter { it.rides.isNotEmpty() && it.end - it.start < 3 * 3_600_000L + (far / 1000 * 180_000).toLong() }.distinctBy { it.key }.sortedWith(ORDER)
     }
     val ORDER = compareBy<Connection>({ it.rides.first().from.planned }, { it.end })
     private fun JSONObject.text(k: String) = if (isNull(k)) "" else optString(k)
@@ -130,8 +131,10 @@ object Transit {
         val pence = c.optJSONObject("fare")?.optInt("totalCost") ?: 0
         return if (legs.isEmpty()) null else Connection(legs, "tfl", fare = if (pence > 0) "£%d.%02d".format(Locale.ROOT, pence / 100, pence % 100) else "") }
     private val STATION = Regex(" (Underground|Rail|DLR|Tram)? ?(Station|Stop)$| \\((London|Elizabeth line)\\)$")
+    /** "S3 10550/1": the line is enough. */
+    private val TRAIN = Regex("^([A-Z]{1,3}\\d{1,3}(?= \\d{3})|[A-Z]{1,3}(?= \\d{4,}$)) \\d{3,}(/\\d+)?$")
     /** Numbers of single British trains instead of a name. */
-    private val NUMBER = Regex("[A-Z]{2}\\d{5,6}")
+    private val NUMBER = Regex("[A-Z]{2}\\d{5,6}|\\d{6,}")
     /** The colours of the lines on London's maps. */
     private val LINES = mapOf("bakerloo" to 0xFFB26300, "central" to 0xFFDC241F, "circle" to 0xFFFFC80A, "district" to 0xFF007D32, "hammersmith-city" to 0xFFF589A6, "jubilee" to 0xFF838D93, "metropolitan" to 0xFF9B0058, "northern" to 0xFF000000, "piccadilly" to 0xFF0019A8, "victoria" to 0xFF039BE5, "waterloo-city" to 0xFF76D0BD,
         "dlr" to 0xFF00AFAD, "elizabeth" to 0xFF60399E, "tram" to 0xFF5FB526, "liberty" to 0xFF5D6061, "lioness" to 0xFFFAA61A, "mildmay" to 0xFF0077AD, "suffragette" to 0xFF5BBD72, "weaver" to 0xFF823A62, "windrush" to 0xFFED1B00).mapValues { it.value.toInt() }
@@ -149,7 +152,7 @@ object Transit {
         val legs = List(a.length()) { a.getJSONObject(it) }.map { l -> val mode = l.getString("mode"); val real = time(l, "startTime"); val done = time(l, "endTime")
             val from = l.getJSONObject("from"); val to = l.getJSONObject("to"); val kind = when (mode) { "WALK" -> "walk"; "BUS", "COACH" -> "bus"; "SUBWAY" -> "metro"; "TRAM" -> "tram"; "FERRY" -> "ferry"; "FUNICULAR", "AERIAL_LIFT", "AREAL_LIFT", "CABLE_CAR" -> "cable"; "AIRPLANE" -> "airport"; else -> "train" }
             val v = l.optJSONArray("intermediateStops") ?: JSONArray(); val g = l.optJSONObject("legGeometry")
-            Leg(kind, l.text("displayName").ifEmpty { l.text("routeShortName") }.ifEmpty { l.text("routeLongName") }.let { n -> if (NUMBER.matches(n)) l.text("agencyName").ifEmpty { n } else n }, l.text("headsign"), halt(from, real, time(l, "scheduledStartTime").takeIf { it > 0 } ?: real), halt(to, done, time(l, "scheduledEndTime").takeIf { it > 0 } ?: done),
+            Leg(kind, l.text("displayName").ifEmpty { l.text("routeShortName") }.ifEmpty { l.text("routeLongName") }.let { n -> if (NUMBER.matches(n)) l.text("agencyName").ifEmpty { n } else TRAIN.find(n)?.groupValues?.get(1) ?: n }, l.text("headsign"), halt(from, real, time(l, "scheduledStartTime").takeIf { it > 0 } ?: real), halt(to, done, time(l, "scheduledEndTime").takeIf { it > 0 } ?: done),
                 List(v.length()) { v.getJSONObject(it) }.map { val r = time(it, "arrival"); halt(it, r, time(it, "scheduledArrival").takeIf { t -> t > 0 } ?: r) }, if (g == null) emptyList() else points(g.text("points"), g.optInt("precision", 6)), l.optBoolean("cancelled") || from.optBoolean("cancelled") || to.optBoolean("cancelled"), color(l.text("routeColor"))) }
             .filter { !(it.walk && it.end.real - it.from.real < 60_000 && metresBetween(it.from.lat, it.from.lon, it.end.lat, it.end.lon) < 30) }
         return if (legs.isEmpty()) null else Connection(legs, "world") }

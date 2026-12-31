@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+"""Checks cities the way London was checked: city_check.py CITY... [--only import,survey,search,hours,routes,transit]
+Raw data: engine/build/city/CITY.osm.pbf (BBBike extracts). Results: engine/build/city/CITY.txt, and one line per city here."""
+import argparse, json, math, pathlib, random, subprocess, sys, time, unicodedata, urllib.request, os
+R = pathlib.Path(__file__).resolve().parent.parent; D = R / "engine/build/city"; V = str(R / "engine/build/viaro"); sys.path.insert(0, str(R / "tools"))
+# centre, time zone, a second place for trains and buses, places with their position to be found by name
+C = {
+ "Berlin": (52.517, 13.389, "Europe/Berlin", (52.4229, 13.2215), {"Alexanderplatz": (52.5219, 13.4132), "Brandenburger Tor": (52.5163, 13.3777), "Berlin Hauptbahnhof": (52.5251, 13.3694), "Flughafen BER": (52.3647, 13.5100), "KaDeWe": (52.5017, 13.3410)}),
+ "Paris": (48.8566, 2.3522, "Europe/Paris", (48.8918, 2.2380), {"Tour Eiffel": (48.8583, 2.2945), "Gare du Nord": (48.8809, 2.3553), "Champs-Elysées": (48.8698, 2.3076), "Louvre": (48.8606, 2.3376), "Aéroport Charles de Gaulle": (49.0097, 2.5479)}),
+ "Madrid": (40.4168, -3.7038, "Europe/Madrid", (40.4722, -3.6827), {"Puerta del Sol": (40.4169, -3.7035), "Atocha": (40.4065, -3.6895), "Museo del Prado": (40.4138, -3.6921), "Santiago Bernabeu": (40.4531, -3.6883), "Aeropuerto Barajas": (40.4719, -3.5626)}),
+ "Wien": (48.2082, 16.3738, "Europe/Vienna", (48.1850, 16.3122), {"Stephansdom": (48.2085, 16.3731), "Schönbrunn": (48.1845, 16.3122), "Wien Hauptbahnhof": (48.1852, 16.3763), "Flughafen Wien": (48.1103, 16.5697), "Prater": (48.2166, 16.3959)}),
+ "Bruessel": (50.8467, 4.3525, "Europe/Brussels", (50.8948, 4.3415), {"Grand-Place": (50.8467, 4.3525), "Grote Markt": (50.8467, 4.3525), "Atomium": (50.8949, 4.3415), "Gare du Midi": (50.8358, 4.3361), "Brussels Airport": (50.9014, 4.4844)}),
+ "Amsterdam": (52.3728, 4.8936, "Europe/Amsterdam", (52.3143, 4.9419), {"Amsterdam Centraal": (52.3789, 4.9003), "Rijksmuseum": (52.3600, 4.8852), "Dam": (52.3731, 4.8926), "Schiphol": (52.3105, 4.7683), "Johan Cruijff Arena": (52.3143, 4.9419)}),
+ "Warsaw": (52.2297, 21.0122, "Europe/Warsaw", (52.1657, 20.9671), {"Palac Kultury": (52.2318, 21.0060), "Warszawa Centralna": (52.2288, 21.0032), "Lotnisko Chopina": (52.1657, 20.9671), "Zamek Królewski": (52.2479, 21.0152), "Stadion Narodowy": (52.2395, 21.0458)}),
+ "Prag": (50.0755, 14.4378, "Europe/Prague", (50.1008, 14.2600), {"Karlův most": (50.0865, 14.4114), "Hlavní nádraží": (50.0830, 14.4353), "Václavské náměstí": (50.0813, 14.4279), "Pražský hrad": (50.0911, 14.4016), "Letiště Václava Havla": (50.1008, 14.2600)}),
+ "Budapest": (47.4979, 19.0402, "Europe/Budapest", (47.4390, 19.2523), {"Keleti pályaudvar": (47.5003, 19.0840), "Országház": (47.5070, 19.0456), "Hősök tere": (47.5149, 19.0779), "Deák Ferenc tér": (47.4974, 19.0545), "Liszt Ferenc repülőtér": (47.4390, 19.2523)}),
+ "Lisbon": (38.7223, -9.1393, "Europe/Lisbon", (38.7681, -9.0987), {"Rossio": (38.7139, -9.1394), "Torre de Belém": (38.6916, -9.2160), "Oriente": (38.7681, -9.0987), "Aeroporto de Lisboa": (38.7742, -9.1342), "Castelo de São Jorge": (38.7139, -9.1335)}),
+ "Copenhagen": (55.6761, 12.5683, "Europe/Copenhagen", (55.6302, 12.6493), {"Københavns Hovedbanegård": (55.6727, 12.5646), "Nyhavn": (55.6797, 12.5910), "Tivoli": (55.6737, 12.5681), "Københavns Lufthavn": (55.6180, 12.6508), "Rådhuspladsen": (55.6759, 12.5695)}),
+ "Stockholm": (59.3293, 18.0686, "Europe/Stockholm", (59.4030, 17.9447), {"Gamla stan": (59.3250, 18.0707), "Stockholm Centralstation": (59.3300, 18.0580), "Vasamuseet": (59.3280, 18.0914), "Avicii Arena": (59.2936, 18.0833), "Slussen": (59.3195, 18.0722)}),
+ "Oslo": (59.9139, 10.7522, "Europe/Oslo", (59.9640, 10.6670), {"Oslo S": (59.9109, 10.7527), "Operahuset": (59.9075, 10.7531), "Holmenkollen": (59.9640, 10.6670), "Vigelandsparken": (59.9270, 10.7008), "Karl Johans gate": (59.9133, 10.7389)}),
+ "Helsinki": (60.1699, 24.9384, "Europe/Helsinki", (60.3172, 24.9633), {"Rautatieasema": (60.1719, 24.9414), "Senaatintori": (60.1695, 24.9524), "Suomenlinna": (60.1454, 24.9881), "Helsinki-Vantaan lentoasema": (60.3172, 24.9633), "Kamppi": (60.1688, 24.9316)}),
+ "Dublin": (53.3498, -6.2603, "Europe/Dublin", (53.4264, -6.2499), {"Trinity College": (53.3438, -6.2546), "Heuston": (53.3465, -6.2923), "Temple Bar": (53.3455, -6.2642), "Dublin Airport": (53.4264, -6.2499), "Guinness Storehouse": (53.3419, -6.2867)}),
+ "Rome": (41.9028, 12.4964, "Europe/Rome", (41.7950, 12.2500), {"Colosseo": (41.8902, 12.4922), "Stazione Termini": (41.9010, 12.5018), "Fontana di Trevi": (41.9009, 12.4833), "Aeroporto di Fiumicino": (41.7950, 12.2500), "Piazza Navona": (41.8992, 12.4731)}),
+ "Athens": (37.9755, 23.7348, "Europe/Athens", (37.9364, 23.9445), {"Ακρόπολη": (37.9715, 23.7267), "Πλατεία Συντάγματος": (37.9755, 23.7348), "Acropolis": (37.9715, 23.7267), "Αεροδρόμιο Ελευθέριος Βενιζέλος": (37.9364, 23.9445)}),
+ "Bucharest": (44.4268, 26.1025, "Europe/Bucharest", (44.5711, 26.0850), {"Gara de Nord": (44.4469, 26.0745), "Palatul Parlamentului": (44.4275, 26.0873), "Piața Unirii": (44.4268, 26.1025), "Aeroportul Henri Coandă": (44.5711, 26.0850)}),
+ "Belgrade": (44.8125, 20.4612, "Europe/Belgrade", (44.8184, 20.3091), {"Трг републике": (44.8163, 20.4602), "Калемегдан": (44.8231, 20.4502), "Aerodrom Nikola Tesla": (44.8184, 20.3091)}),
+ "Bern": (46.948, 7.4474, "Europe/Zurich", (46.9130, 7.5000), {"Zytglogge": (46.9480, 7.4478), "Bahnhof Bern": (46.9490, 7.4390), "Bundeshaus": (46.9466, 7.4443)}),
+ "Zagreb": (45.8131, 15.9772, "Europe/Zagreb", (45.7400, 16.0680), {"Glavni kolodvor": (45.8047, 15.9789), "Trg bana Jelačića": (45.8131, 15.9772), "Zračna luka": (45.7400, 16.0680)}),
+ "Ljubljana": (46.0511, 14.5051, "Europe/Ljubljana", (46.0580, 14.5100), {"Prešernov trg": (46.0514, 14.5061), "Ljubljanski grad": (46.0489, 14.5085)}),
+ "Sofia": (42.6977, 23.3219, "Europe/Sofia", (42.6890, 23.4110), {"Централна гара": (42.7123, 23.3210), "Народен театър": (42.6943, 23.3261), "Летище София": (42.6890, 23.4110)}),
+ "Riga": (56.9496, 24.1052, "Europe/Riga", (56.9236, 23.9711), {"Brīvības piemineklis": (56.9515, 24.1133), "Lidosta Rīga": (56.9236, 23.9711)}),
+ "Tallinn": (59.4370, 24.7536, "Europe/Tallinn", (59.4133, 24.8328), {"Balti jaam": (59.4402, 24.7374), "Raekoja plats": (59.4370, 24.7453)}),
+ "Luxemburg": (49.6116, 6.1319, "Europe/Luxembourg", (49.6260, 6.2110), {"Gare de Luxembourg": (49.6000, 6.1339), "Place d'Armes": (49.6113, 6.1290)}),
+ "Kiew": (50.4501, 30.5234, "Europe/Kyiv", (50.4010, 30.4510), {"Майдан Незалежності": (50.4500, 30.5240), "Софійський собор": (50.4529, 30.5143), "Хрещатик": (50.4470, 30.5220)}),
+ "Istanbul": (41.0082, 28.9784, "Europe/Istanbul", (41.0430, 29.0070), {"Taksim Meydanı": (41.0370, 28.9850), "Ayasofya": (41.0086, 28.9802), "Galata Kulesi": (41.0256, 28.9742)}),
+ "WashingtonDC": (38.8951, -77.0364, "America/New_York", (38.8512, -77.0402), {"White House": (38.8977, -77.0365), "Union Station": (38.8973, -77.0063), "Lincoln Memorial": (38.8893, -77.0502), "Pentagon": (38.8710, -77.0560)}),
+ "Ottawa": (45.4215, -75.6972, "America/Toronto", (45.3192, -75.6692), {"Parliament Hill": (45.4236, -75.7009), "Rideau Centre": (45.4255, -75.6920)}),
+ "MexicoCity": (19.4326, -99.1332, "America/Mexico_City", (19.4361, -99.0719), {"Zócalo": (19.4326, -99.1332), "Palacio de Bellas Artes": (19.4352, -99.1412), "Ángel de la Independencia": (19.4270, -99.1677)}),
+ "Tokyo": (35.6812, 139.7671, "Asia/Tokyo", (35.6580, 139.7016), {"東京駅": (35.6812, 139.7671), "渋谷駅": (35.6580, 139.7016), "Shibuya": (35.6580, 139.7016), "東京タワー": (35.6586, 139.7454)}),
+ "Seoul": (37.5665, 126.9780, "Asia/Seoul", (37.4979, 127.0276), {"서울역": (37.5547, 126.9707), "강남역": (37.4979, 127.0276), "Gyeongbokgung": (37.5796, 126.9770)}),
+ "Canberra": (-35.2809, 149.1300, "Australia/Sydney", (-35.3052, 149.1934), {"Parliament House": (-35.3082, 149.1244), "Australian War Memorial": (-35.2809, 149.1489)}),
+ "Singapore": (1.2903, 103.8520, "Asia/Singapore", (1.3592, 103.9894), {"Changi Airport": (1.3592, 103.9894), "Marina Bay Sands": (1.2834, 103.8607), "Orchard Road": (1.3040, 103.8330)}),
+ "Bangkok": (13.7563, 100.5018, "Asia/Bangkok", (13.7460, 100.5340), {"วัดพระแก้ว": (13.7514, 100.4925), "Siam Paragon": (13.7460, 100.5347), "Wat Arun": (13.7437, 100.4889)}),
+ "Cairo": (30.0444, 31.2357, "Africa/Cairo", (30.0626, 31.2497), {"ميدان التحرير": (30.0444, 31.2357), "المتحف المصري": (30.0478, 31.2336)}),
+ "NewDelhi": (28.6139, 77.2090, "Asia/Kolkata", (28.6562, 77.2410), {"India Gate": (28.6129, 77.2295), "Connaught Place": (28.6315, 77.2167), "Red Fort": (28.6562, 77.2410)}),
+ "BuenosAires": (-34.6037, -58.3816, "America/Argentina/Buenos_Aires", (-34.5875, -58.3974), {"Obelisco": (-34.6037, -58.3816), "Plaza de Mayo": (-34.6083, -58.3712), "Teatro Colón": (-34.6011, -58.3831)}),
+ "Santiago": (-33.4372, -70.6506, "America/Santiago", (-33.4180, -70.6060), {"Plaza de Armas": (-33.4378, -70.6505), "La Moneda": (-33.4430, -70.6538)}),
+ "Jerusalem": (31.7784, 35.2066, "Asia/Jerusalem", (31.7890, 35.2030), {"הכותל המערבי": (31.7767, 35.2345), "Yad Vashem": (31.7742, 35.1754)}),
+}
+FIRST = {"Paris", "Dublin", "Luxemburg", "London", "WashingtonDC", "Ottawa", "Canberra", "Singapore", "Bangkok"}  # number before the street
+def sh(*a, env=None, input=None): return subprocess.run([str(x) for x in a], capture_output=True, text=True, input=input, env={**os.environ, **(env or {})})
+def far(a, b, c, d): return math.hypot(a - c, (b - d) * math.cos(math.radians(a))) * 111195
+def plain(s): return s if any(ord(c) > 0x24f for c in s) else "".join(c for c in unicodedata.normalize("NFD", s) if not unicodedata.combining(c)).replace("ß", "ss").replace("ø", "o").replace("Ø", "O").replace("ł", "l").replace("Ł", "L").replace("æ", "ae")
+def get(u): return json.loads(urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "Viaro (https://github.com/oscn2/viaro)"}), timeout=30).read())
+def find(pack, la, lo, words):  # [[(name, city, class, km, lat, lon)...] per word]
+    o = json.loads(sh(V, "found", pack, f"{la},{lo}", *words).stdout); return o
+def check(n, only):
+    la, lo, zone, there, places = C[n]; raw, pack = D / f"{n}.osm.pbf", D / f"{n}.viaro"; line = [f"{n:11}"]; out = open(D / f"{n}.txt", "a"); say = lambda *a: print(*a, file=out)
+    say("\n#####", n, time.strftime("%H:%M"), only)
+    if "import" in only or not pack.exists():
+        t = D / f"tmp-{n}"; t.mkdir(exist_ok=True); r = sh(V, "import", raw, pack, t, "6", "paths"); l = r.stdout.splitlines()[-2:]; say(r.stdout[-300:], r.stderr); line.append("import " + (l[1].split()[1] if r.returncode == 0 else "FAILED") + f" {pack.stat().st_size >> 20} MB")
+    if "zones" in only: r = sh(V, "zones", pack).stdout; say(r); line.append(f"zones {len(r.splitlines())}")
+    if "survey" in only: r = sh(V, "survey", raw, "0"); say(r.stdout)
+    if "search" in only:
+        a = [l.split("\t")[1:] for l in sh(V, "survey", raw, "60").stdout.splitlines() if l.startswith("A\t")]; words, want = [], []
+        for x in a:
+            s, h, city = x[2], x[3], x[5]; w = f"{h} {s}" if n in FIRST else f"{s} {h}"
+            for q in (f"{w}, {city}" if city else w, plain(f"{w} {city}")): words.append(q); want.append((float(x[0]), float(x[1])))
+        k = len(words); words += [q for p in places for q in (p, plain(p))]; want += [v for v in places.values() for _ in (0, 1)]
+        ms = 0; good = bad = ok = no = 0
+        for i, (q, w, r) in enumerate(zip(words, want, find(pack, la, lo, words))):
+            ms = max(ms, r["ms"]); l = r["l"]; d = far(*w, l[0]["la"], l[0]["lo"]) if l else 9e9; any5 = min((far(*w, x["la"], x["lo"]) for x in l[:5]), default=9e9); fine = d < (250 if i < k else 1200)
+            if i < k: good += fine; bad += not fine
+            else: ok += fine; no += not fine
+            if not fine: say(f"  search {q!r}: first {l[0]['n'] + ', ' + l[0]['c'] + ' ' + l[0]['k'] if l else '-'} {d/1000:.1f} km off, best of five {any5/1000:.1f}")
+        line.append(f"addresses {good}/{good+bad} places {ok}/{ok+no} max {ms:.0f} ms")
+    if "hours" in only:
+        t = int(sh("date", "-d", "2027-01-12 08:30", "+%s", env={"TZ": zone}).stdout); r = sh(V, "hours", pack, "120", t, env={"TZ": zone, "VIARO_NEAR": f"{la},{lo}"}).stdout.splitlines(); say("\n".join(r)); line.append("hours " + (r[-1].split("closed roads ")[1].split(";")[0] if len(r) > 1 else "FAILED") + f" ({r[0].split()[0] if r else '-'} roads)")
+    if "routes" in only: r = sh(sys.executable, R / "tools/route_check.py", pack, "--near", f"{la},{lo}", "--count", "12", "--seed", "5"); say(r.stdout, r.stderr[-500:]); line.append((r.stdout.splitlines() or ["routes FAILED"])[-1].replace("median time ours/", ""))
+    if "transit" in only:
+        try:
+            i = get(f"https://api.transitous.org/api/v5/plan?fromPlace={la},{lo}&toPlace={there[0]},{there[1]}&time={time.strftime('%Y-%m-%dT10:00:00Z')}&numItineraries=4")["itineraries"]; names = set()
+            for x in i:
+                l = [(q["mode"], q.get("displayName") or q.get("routeShortName") or "", q.get("agencyName", ""), q.get("routeColor", ""), q.get("headsign", ""), q["from"].get("track")) for q in x["legs"] if q["mode"] != "WALK"]; say("  transit", x["duration"] // 60, "min", l); names |= {f"{q[0][:4]}:{q[1]}" for q in l}
+            line.append(f"transit {len(i)} [{', '.join(sorted(names))}]")
+        except Exception as e: line.append("transit " + repr(e)[:60])
+    out.close(); print(" | ".join(line), flush=True)
+p = argparse.ArgumentParser(); p.add_argument("city", nargs="+"); p.add_argument("--only", default="import,survey,zones,search,hours,routes,transit"); o = p.parse_args()
+for n in o.city:
+    try: check(n, o.only.split(","))
+    except Exception as e: print(n, "ERROR", repr(e)[:300], flush=True)

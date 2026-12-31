@@ -295,6 +295,8 @@
     <string name="ride_source_ch">Timetable data: opentransportdata.swiss</string>
     <string name="ride_source_world">Timetable data: transitous.org/sources</string>
     <string name="ride_source_tfl">Powered by TfL Open Data</string>
+    <string name="zone_clean">Low emission zone: %s</string>
+    <string name="zone_permit">Permit needed: %s</string>
     <string name="toll">Toll</string>
     <string name="edit">Correct</string>
     <string name="edit_self">Correct it yourself</string>
