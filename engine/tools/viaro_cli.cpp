@@ -81,22 +81,30 @@ int main(int c, char** v) try {
     return 0;
   }
   if (cmd == "search" && c >= 5) {  // search file lat,lon query...
-    Pack p(v[2]); Search s(p); double a, b; std::sscanf(v[3], "%lf,%lf", &a, &b);
-    for (int i = 4; i < c; ++i) { auto t0 = std::chrono::steady_clock::now(); auto r = s.find(v[i], project(a, b), 6); std::printf("\"%s\"  %.1f ms\n", v[i], std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count()); for (auto const& h : r) std::printf("   %-34s %-20s %-12s %7.1f km  %.2f\n", (h.name + (h.number.empty() ? "" : " " + h.number)).c_str(), h.city.c_str(), h.cls.c_str(), h.metres / 1000, h.score); }
+    Region const s(v[2]); Search::hide = std::getenv("VIARO_HIDE"); double a, b; std::sscanf(v[3], "%lf,%lf", &a, &b);
+    for (int i = 4; i < c; ++i) { auto t0 = std::chrono::steady_clock::now(); auto r = s.hits(v[i], project(a, b), 6); std::printf("\"%s\"  %.1f ms\n", v[i], std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count()); for (auto const& h : r) std::printf("   %-34s %-20s %-12s %7.1f km  %.2f\n", (h.name + (h.number.empty() ? "" : " " + h.number) + (h.about ? " ~" : "")).c_str(), h.city.c_str(), h.cls.c_str(), h.metres / 1000, h.score); }
     return 0;
   }
   if (cmd == "found" && c >= 5) {  // found file lat,lon query... : the search as JSON
-    Pack p(v[2]); Search s(p); double a, b; std::sscanf(v[3], "%lf,%lf", &a, &b); auto q = [](std::string_view x) { std::string o; for (char k : x) { if (k == '"' || k == '\\') o += '\\'; if (uint8_t(k) >= 32) o += k; } return o; }; std::printf("[");
-    for (int i = 4; i < c; ++i) { auto t0 = std::chrono::steady_clock::now(); auto r = s.find(v[i], project(a, b), 6); std::printf("%s{\"ms\":%.1f,\"l\":[", i > 4 ? "," : "", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count()); for (size_t k = 0; k < r.size(); ++k) { double la, lo; unproject(r[k].p, la, lo); std::printf("%s{\"n\":\"%s\",\"c\":\"%s\",\"k\":\"%s\",\"la\":%.6f,\"lo\":%.6f}", k ? "," : "", q(r[k].name + (r[k].number.empty() ? "" : " " + r[k].number)).c_str(), q(r[k].city).c_str(), q(r[k].cls).c_str(), la, lo); } std::printf("]}"); }
+    Region const s(v[2]); Search::hide = std::getenv("VIARO_HIDE"); double a, b; std::sscanf(v[3], "%lf,%lf", &a, &b); auto q = [](std::string_view x) { std::string o; for (char k : x) { if (k == '"' || k == '\\') o += '\\'; if (uint8_t(k) >= 32) o += k; } return o; }; std::printf("[");
+    for (int i = 4; i < c; ++i) { auto t0 = std::chrono::steady_clock::now(); auto r = s.hits(v[i], project(a, b), 6); std::printf("%s{\"ms\":%.1f,\"l\":[", i > 4 ? "," : "", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count()); for (size_t k = 0; k < r.size(); ++k) { double la, lo; unproject(r[k].p, la, lo); std::printf("%s{\"n\":\"%s\",\"c\":\"%s\",\"k\":\"%s\",\"la\":%.6f,\"lo\":%.6f,\"a\":%d}", k ? "," : "", q(r[k].name + (r[k].number.empty() ? "" : " " + r[k].number)).c_str(), q(r[k].city).c_str(), q(r[k].cls).c_str(), la, lo, int(r[k].about)); } std::printf("]}"); }
     std::printf("]\n"); return 0;
+  }
+  if (cmd == "corners" && c >= 5) {  // corners file lat,lon n : random crossings of two streets with different names, up to 20 km away
+    Pack p(v[2]); Roads r(p); double a, b; std::sscanf(v[3], "%lf,%lf", &a, &b); std::mt19937 rnd(5); int left = std::atoi(v[4]);
+    for (int tries = 0; left && tries < 4000000; ++tries) { uint32_t const n = uint32_t(rnd() % (r.nodes.size() - 1)); double la, lo; unproject({r.nodes[n].x, r.nodes[n].y}, la, lo); if (std::hypot(la - a, lo - b) > .18) continue;
+      std::vector<std::string_view> k; for (Half h : r.out(n)) if (auto const x = r.str(r.attr(h).name); !x.empty() && std::find(k.begin(), k.end(), x) == k.end()) k.push_back(x);
+      if (k.size() == 2) { std::printf("%.6f\t%.6f\t%s\t%s\n", la, lo, std::string(k[0]).c_str(), std::string(k[1]).c_str()); --left; } }
+    return 0;
   }
   if (cmd == "survey" && c >= 4) {  // survey raw.osm.pbf addresses : random addresses, then how often something is written that Viaro does not understand
     pbf::File f(v[2]); std::mt19937 rnd(11); size_t const want = size_t(std::atoi(v[3])); size_t seen = 0; std::vector<std::string> a; std::map<std::string, std::map<std::string, int>> n;
     struct V : pbf::Visitor { std::function<void(pbf::Node const&)> no; std::function<void(pbf::Way const&)> wa; std::function<void(pbf::Relation const&)> re; void node(pbf::Node const& x) override { if (no) no(x); } void way(pbf::Way const& x) override { if (wa) wa(x); } void relation(pbf::Relation const& x) override { if (re) re(x); } } q;
     auto str = [](std::string_view x) { return std::string(x); };
-    auto address = [&](pbf::Tags const& t, double la, double lo) { if (!t.has("addr:housenumber") || !t.has("addr:street")) return; ++seen; std::string l = "A\t" + std::to_string(la) + "\t" + std::to_string(lo); for (char const* k : {"addr:street", "addr:housenumber", "addr:postcode", "addr:city"}) l += "\t" + str(t.get(k)); if (a.size() < want) a.push_back(l); else if (size_t const i = rnd() % seen; i < want) a[i] = l; };
+    double nearLa = 0, nearLo = 0; bool const close = std::getenv("VIARO_NEAR") && std::sscanf(std::getenv("VIARO_NEAR"), "%lf,%lf", &nearLa, &nearLo) == 2;
+    auto address = [&](pbf::Tags const& t, double la, double lo) { if ((close && std::hypot(la - nearLa, lo - nearLo) > .18) || !t.has("addr:housenumber") || !t.has("addr:street")) return; ++seen; std::string l = "A\t" + std::to_string(la) + "\t" + std::to_string(lo); for (char const* k : {"addr:street", "addr:housenumber", "addr:postcode", "addr:city"}) l += "\t" + str(t.get(k)); if (a.size() < want) a.push_back(l); else if (size_t const i = rnd() % seen; i < want) a[i] = l; };
     auto zone = [&](pbf::Tags const& t, char const* kind, int64_t id) { auto const b = t.get("boundary"); if (b == "low_emission_zone" || b == "limited_traffic_zone" || t.get("toll:scheme") != "" || b == "toll" || t.get("type") == "toll") ++n["zone"][str(b) + " | " + str(t.get("name")) + " | " + kind + std::to_string(id)]; };
-    q.no = [&](pbf::Node const& x) { address(x.tags, x.lat, x.lon); };
+    q.no = [&](pbf::Node const& x) { address(x.tags, x.lat, x.lon); if (x.tags.get("highway") == "milestone") ++n["milestones"][x.tags.has("distance") ? (x.tags.has("ref") ? "with km and road" : "with km") : "without km"]; };
     q.wa = [&](pbf::Way const& w) { auto const& t = w.tags; zone(t, "w", w.id); auto const h = t.get("highway"); if (h.empty() || h == "footway" || h == "path" || h == "steps" || h == "cycleway" || h == "pedestrian") return;
       for (char const* k : {"maxspeed", "maxspeed:type", "source:maxspeed", "zone:maxspeed"}) if (auto const m = t.get(k); !m.empty() && !parseSpeed(m) && (std::string_view(k) == "maxspeed" || m.find(':') != m.npos)) ++n[k][str(m)];
       for (auto const& [k, m] : t.items) if (k.ends_with(":conditional") && (k.starts_with("access") || k.starts_with("motor") || k.starts_with("vehicle") || k.starts_with("oneway"))) ++n[packHours(t).empty() ? "hours not used" : "hours used"][str(k) + "=" + str(m)];

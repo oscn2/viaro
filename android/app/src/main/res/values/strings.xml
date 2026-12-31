@@ -19,6 +19,8 @@
     <string name="navigation">Navigation</string>
     <string name="settings">Settings</string>
     <string name="search_hint">Where to?</string>
+    <string name="about_here">approximate position</string>
+    <string name="about_text">The exact address is not on the map. This position is estimated.</string>
     <string name="clear">Clear</string>
     <string name="close">Close</string>
     <string name="nothing_found">Nothing found</string>

@@ -22,7 +22,7 @@ private:
   struct Impl; std::unique_ptr<Impl> m;
 };
 
-struct Hit { DocType type; std::string name, city, cls, extra, number; Pt p; double metres; double score; };
+struct Hit { DocType type; std::string name, city, cls, extra, number; Pt p; double metres; double score; bool about = false, exact = false; };  // about: the position is an estimate
 class Search {
 public:
   explicit Search(Pack const& p);
@@ -33,10 +33,17 @@ public:
   Hit describe(Pt p, double maxMetres) const;                                 // what is at this place
   std::string nameOf(Doc const& d) const { return std::string(str(d.name)); }
   Hit hit(Doc const& d, Pt near) const;
+  // For addresses, see address.cpp.
+  static inline bool hide = false;                                            // tests: behave as if the asked house number were not on the map
+  void withWord(std::string_view w, bool begins, std::vector<uint32_t>& docs, bool town = false) const;   // documents with that word in their name; begins: or one that begins so
+  void alike(std::string_view w, std::vector<uint32_t>& docs) const;          // with a word that has one or two other letters
+  Doc const& doc(uint32_t i) const { return m_docs[i]; }
+  std::string_view text(uint32_t o) const { return str(o); }
+  void houses(Doc const& d, std::vector<std::pair<std::string, Pt>>& out) const;
+  int house(Doc const& d, std::string_view nr, Pt& p, std::string& found) const;
 private:
   std::string_view str(uint32_t o) const;
   std::string_view word(size_t i) const;
-  int house(Doc const& d, std::string_view nr, Pt& p, std::string& found) const;
   std::span<Doc const> m_docs; std::span<uint32_t const> m_words, m_posts, m_class; std::string_view m_str, m_post, m_addr;
 };
 }  // namespace viaro

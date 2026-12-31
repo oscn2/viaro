@@ -42,7 +42,7 @@ import java.util.Date
 @Composable fun PlaceRow(p: Place, icon: String = p.cls, onClick: () -> Unit) = Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
     Sign(icon, 24.dp, tint = MaterialTheme.colorScheme.onSurfaceVariant); Spacer(Modifier.width(14.dp))
     Column(Modifier.weight(1f)) { Text(p.name.ifEmpty { Words.kind(LocalContext.current, p.cls) }, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        val sub = listOf(p.city, Words.kind(LocalContext.current, p.cls)).filter { it.isNotEmpty() && it != p.name }.joinToString(" · "); if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        val sub = listOf(p.city, if (p.about) stringResource(R.string.about_here) else Words.kind(LocalContext.current, p.cls)).filter { it.isNotEmpty() && it != p.name }.joinToString(" · "); if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
     if (p.metres >= 0) Text(showMetres(p.metres), Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodyMedium)
 }
 
@@ -91,7 +91,8 @@ app.regions.all.value.flatMap { r -> try { Place.answers(Engine.find(r.handle, t
     val high by produceState<Double?>(null, p) { value = withContext(Dispatchers.IO) { app.relief.height(p.lat, p.lon) } }
     ElevatedCard(modifier) { Column(Modifier.padding(16.dp), Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.Top) { Column(Modifier.weight(1f)) { Text(saved?.place?.name ?: p.name.ifEmpty { Words.kind(c, p.cls) }, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(listOf(p.city, Words.kind(c, p.cls), if (p.metres > 0) showMetres(p.metres) else "").filter { it.isNotEmpty() }.joinToString(" · "), style = MaterialTheme.typography.bodyMedium) }
+            Text(listOf(p.city, Words.kind(c, p.cls), if (p.metres > 0) showMetres(p.metres) else "").filter { it.isNotEmpty() }.joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
+            if (p.about) Text(stringResource(R.string.about_text), style = MaterialTheme.typography.bodySmall) }
             IconButton({ s.browse() }) { Icon(Icons.close, stringResource(R.string.close)) } }
         high?.let { SignText("peak", stringResource(R.string.height, java.text.NumberFormat.getIntegerInstance().format(it.toInt())), style = MaterialTheme.typography.bodySmall) }
         if (p.hours.isNotEmpty()) SignText("clock", p.hours, style = MaterialTheme.typography.bodySmall, lines = 2)

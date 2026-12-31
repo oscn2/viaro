@@ -2,7 +2,7 @@
 """Checks cities the way London was checked: city_check.py CITY... [--only import,survey,search,hours,routes,transit]
 Raw data: engine/build/city/CITY.osm.pbf (BBBike extracts). Results: engine/build/city/CITY.txt, and one line per city here."""
 import argparse, json, math, pathlib, random, subprocess, sys, time, unicodedata, urllib.request, os
-R = pathlib.Path(__file__).resolve().parent.parent; D = R / "engine/build/city"; V = str(R / "engine/build/viaro"); sys.path.insert(0, str(R / "tools"))
+R = pathlib.Path(__file__).resolve().parent.parent; D = R / "engine/build/city"; V = os.environ.get("VIARO", str(R / "engine/build/viaro")); sys.path.insert(0, str(R / "tools"))
 # centre, time zone, a second place for trains and buses, places with their position to be found by name
 C = {
  "Berlin": (52.517, 13.389, "Europe/Berlin", (52.4229, 13.2215), {"Alexanderplatz": (52.5219, 13.4132), "Brandenburger Tor": (52.5163, 13.3777), "Berlin Hauptbahnhof": (52.5251, 13.3694), "Flughafen BER": (52.3647, 13.5100), "KaDeWe": (52.5017, 13.3410)}),
@@ -73,6 +73,49 @@ C = {
  "Sydney": (-33.8688, 151.2093, "Australia/Sydney", (-33.9461, 151.1772), {"Sydney Opera House": (-33.8568, 151.2153), "Central Station": (-33.8832, 151.2070), "Sydney Harbour Bridge": (-33.8523, 151.2108)}),
  "Melbourne": (-37.8136, 144.9631, "Australia/Melbourne", (-37.8679, 144.9740), {"Flinders Street Station": (-37.8183, 144.9671), "Federation Square": (-37.8180, 144.9691)}),
  "RiodeJaneiro": (-22.9068, -43.1729, "America/Sao_Paulo", (-22.9711, -43.1822), {"Cristo Redentor": (-22.9519, -43.2105), "Maracanã": (-22.9121, -43.2302), "Pão de Açúcar": (-22.9493, -43.1546)}),
+ "Lima": (-12.0464, -77.0428, "America/Lima", (-12.1219, -77.0297), {"Plaza Mayor": (-12.0459, -77.0305), "Huaca Pucllana": (-12.1110, -77.0338), "Aeropuerto Jorge Chávez": (-12.0219, -77.1143)}),
+ "Bogota": (4.6533, -74.0836, "America/Bogota", (4.6762, -74.0480), {"Museo del Oro": (4.6019, -74.0720), "Plaza de Bolívar": (4.5981, -74.0760), "Aeropuerto El Dorado": (4.7016, -74.1469)}),
+ "Montevideo": (-34.9011, -56.1645, "America/Montevideo", (-34.8941, -56.1520), {"Plaza Independencia": (-34.9067, -56.1998), "Estadio Centenario": (-34.8945, -56.1528)}),
+ "Curitiba": (-25.4284, -49.2733, "America/Sao_Paulo", (-25.4420, -49.2390), {"Museu Oscar Niemeyer": (-25.4100, -49.2670), "Jardim Botânico": (-25.4430, -49.2390)}),
+ "PortoAlegre": (-30.0346, -51.2177, "America/Sao_Paulo", (-29.9940, -51.1710), {"Mercado Público": (-30.0276, -51.2280), "Aeroporto Salgado Filho": (-29.9935, -51.1754)}),
+ "Leeds": (53.7997, -1.5492, "Europe/London", (53.8190, -1.5760), {"Leeds railway station": (53.7950, -1.5480), "Elland Road": (53.7778, -1.5722)}),
+ "Liverpool": (53.4084, -2.9916, "Europe/London", (53.4300, -2.9600), {"Anfield": (53.4308, -2.9608), "Lime Street": (53.4076, -2.9777)}),
+ "Glasgow": (55.8609, -4.2514, "Europe/London", (55.8720, -4.2890), {"Kelvingrove Art Gallery": (55.8686, -4.2906), "Glasgow Central": (55.8590, -4.2577)}),
+ "Bristol": (51.4545, -2.5879, "Europe/London", (51.4640, -2.6100), {"Temple Meads": (51.4491, -2.5810), "Clifton Suspension Bridge": (51.4549, -2.6279)}),
+ "Goeteborg": (57.7089, 11.9746, "Europe/Stockholm", (57.6960, 11.9870), {"Liseberg": (57.6950, 11.9920), "Göteborgs centralstation": (57.7089, 11.9733)}),
+ "Malmoe": (55.6050, 13.0038, "Europe/Stockholm", (55.5630, 12.9760), {"Turning Torso": (55.6133, 12.9764), "Malmö centralstation": (55.6093, 13.0007)}),
+ "Stuttgart": (48.7758, 9.1829, "Europe/Berlin", (48.7930, 9.2330), {"Schlossplatz": (48.7786, 9.1797), "Mercedes-Benz Museum": (48.7880, 9.2340)}),
+ "Duesseldorf": (51.2277, 6.7735, "Europe/Berlin", (51.2610, 6.7340), {"Rheinturm": (51.2179, 6.7618), "Düsseldorf Hauptbahnhof": (51.2200, 6.7940)}),
+ "Leipzig": (51.3397, 12.3731, "Europe/Berlin", (51.3120, 12.4130), {"Völkerschlachtdenkmal": (51.3123, 12.4133), "Leipzig Hauptbahnhof": (51.3455, 12.3814)}),
+ "Dresden": (51.0504, 13.7373, "Europe/Berlin", (51.0400, 13.7900), {"Zwinger": (51.0530, 13.7337), "Dresden Hauptbahnhof": (51.0404, 13.7322)}),
+ "Nuernberg": (49.4521, 11.0767, "Europe/Berlin", (49.4310, 11.1200), {"Kaiserburg": (49.4578, 11.0757), "Nürnberg Hauptbahnhof": (49.4455, 11.0826)}),
+ "Hannover": (52.3759, 9.7320, "Europe/Berlin", (52.3910, 9.6990), {"Hannover Hauptbahnhof": (52.3765, 9.7410), "Maschsee": (52.3530, 9.7440)}),
+ "Bremen": (53.0793, 8.8017, "Europe/Berlin", (53.0660, 8.8370), {"Weserstadion": (53.0664, 8.8376), "Bremen Hauptbahnhof": (53.0830, 8.8137)}),
+ "Dortmund": (51.5136, 7.4653, "Europe/Berlin", (51.4926, 7.4519), {"Signal Iduna Park": (51.4926, 7.4519), "Dortmund Hauptbahnhof": (51.5178, 7.4592)}),
+ "Lausanne": (46.5197, 6.6323, "Europe/Zurich", (46.5090, 6.6270), {"Ouchy": (46.5070, 6.6270), "Gare de Lausanne": (46.5168, 6.6291)}),
+ "Graz": (47.0707, 15.4395, "Europe/Vienna", (47.0560, 15.4500), {"Schloßberg": (47.0760, 15.4370), "Graz Hauptbahnhof": (47.0724, 15.4164)}),
+ "Salzburg": (47.8095, 13.0550, "Europe/Vienna", (47.7950, 13.0040), {"Festung Hohensalzburg": (47.7950, 13.0476), "Salzburg Hauptbahnhof": (47.8130, 13.0457)}),
+ "Toulouse": (43.6047, 1.4442, "Europe/Paris", (43.5860, 1.4930), {"Place du Capitole": (43.6044, 1.4434), "Cité de l'espace": (43.5866, 1.4932)}),
+ "Bordeaux": (44.8378, -0.5792, "Europe/Paris", (44.8620, -0.5500), {"Place de la Bourse": (44.8414, -0.5700), "Cité du Vin": (44.8625, -0.5502)}),
+ "Montpellier": (43.6108, 3.8767, "Europe/Paris", (43.6220, 3.8130), {"Place de la Comédie": (43.6085, 3.8797), "Gare Saint-Roch": (43.6047, 3.8808)}),
+ "Strassburg": (48.5734, 7.7521, "Europe/Paris", (48.5970, 7.7700), {"Petite France": (48.5800, 7.7410), "Gare de Strasbourg": (48.5850, 7.7340)}),
+ "Gdansk": (54.3520, 18.6466, "Europe/Warsaw", (54.4060, 18.5700), {"Długi Targ": (54.3486, 18.6532), "Gdańsk Główny": (54.3555, 18.6440)}),
+ "Wroclaw": (51.1079, 17.0385, "Europe/Warsaw", (51.1070, 17.0780), {"Hala Stulecia": (51.1069, 17.0773), "Wrocław Główny": (51.0980, 17.0365)}),
+ "Poznan": (52.4064, 16.9252, "Europe/Warsaw", (52.3980, 16.8580), {"Stary Rynek": (52.4083, 16.9340), "Poznań Główny": (52.4020, 16.9120)}),
+ "Lodz": (51.7592, 19.4560, "Europe/Warsaw", (51.7800, 19.4470), {"Manufaktura": (51.7800, 19.4470), "Łódź Fabryczna": (51.7690, 19.4680)}),
+ "DenHaag": (52.0705, 4.3007, "Europe/Amsterdam", (52.1100, 4.2800), {"Binnenhof": (52.0796, 4.3130), "Den Haag Centraal": (52.0808, 4.3248)}),
+ "Utrecht": (52.0907, 5.1214, "Europe/Amsterdam", (52.0850, 5.1700), {"Domtoren": (52.0907, 5.1213), "Utrecht Centraal": (52.0894, 5.1100)}),
+ "Brno": (49.1951, 16.6068, "Europe/Prague", (49.1860, 16.5800), {"Špilberk": (49.1944, 16.5994), "Brno hlavní nádraží": (49.1906, 16.6127)}),
+ "Bombay": (19.0760, 72.8777, "Asia/Kolkata", (19.0600, 72.8360), {"Gateway of India": (18.9220, 72.8347), "Chhatrapati Shivaji Terminus": (18.9398, 72.8355)}),
+ "CapeTown": (-33.9249, 18.4241, "Africa/Johannesburg", (-33.9080, 18.4170), {"V&A Waterfront": (-33.9036, 18.4205), "Cape Town International Airport": (-33.9700, 18.5970)}),
+ "Johannesburg": (-26.2041, 28.0473, "Africa/Johannesburg", (-26.1076, 28.0567), {"Sandton City": (-26.1090, 28.0530), "Apartheid Museum": (-26.2376, 28.0090)}),
+ "Auckland": (-36.8485, 174.7633, "Pacific/Auckland", (-36.8630, 174.7770), {"Sky Tower": (-36.8485, 174.7622), "Eden Park": (-36.8750, 174.7448)}),
+ "Brisbane": (-27.4698, 153.0251, "Australia/Brisbane", (-27.4850, 153.0350), {"South Bank Parklands": (-27.4790, 153.0220), "Suncorp Stadium": (-27.4648, 153.0095)}),
+ "Perth": (-31.9523, 115.8613, "Australia/Perth", (-31.9510, 115.8890), {"Kings Park": (-31.9610, 115.8420), "Optus Stadium": (-31.9510, 115.8890)}),
+ "Vancouver": (49.2827, -123.1207, "America/Vancouver", (49.2620, -123.1140), {"Canada Place": (49.2888, -123.1111), "Stanley Park": (49.3017, -123.1417)}),
+ "Seattle": (47.6062, -122.3321, "America/Los_Angeles", (47.6530, -122.3060), {"Space Needle": (47.6205, -122.3493), "Pike Place Market": (47.6097, -122.3425)}),
+ "Philadelphia": (39.9526, -75.1652, "America/New_York", (39.9680, -75.1790), {"Independence Hall": (39.9489, -75.1500), "30th Street Station": (39.9557, -75.1820)}),
+ "Miami": (25.7617, -80.1918, "America/New_York", (25.7930, -80.1390), {"Bayside Marketplace": (25.7785, -80.1868), "Miami International Airport": (25.7959, -80.2870)})
 }
 FIRST = {"Lyon", "Marseille", "Manchester", "Birmingham", "Edinburgh", "NewYork", "LosAngeles", "Chicago", "SanFrancisco", "Toronto", "Montreal", "Sydney", "Melbourne", "Paris", "Dublin", "Luxemburg", "London", "WashingtonDC", "Ottawa", "Canberra", "Singapore", "Bangkok"}  # number before the street
 def sh(*a, env=None, input=None): return subprocess.run([str(x) for x in a], capture_output=True, text=True, input=input, env={**os.environ, **(env or {})})

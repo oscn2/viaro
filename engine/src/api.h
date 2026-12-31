@@ -18,6 +18,7 @@ public:
   bool detailed(double lat, double lon) const { Pt p = project(lat, lon); int const x = p.x >> (kWorldBits - 14), y = p.y >> (kWorldBits - 14); for (int i = -1; i < 2; ++i) for (int j = -1; j < 2; ++j) if (x + i >= 0 && y + j >= 0 && pack.has(14, uint32_t(x + i), uint32_t(y + j))) return true; return false; }
   explicit Region(std::string const& path) : pack(path), roads(pack), overlay(pack, roads), search(pack), paths(pack, true), zones(readZones(pack.section("zones"))) {}
   Pack const pack; Roads const roads; Overlay const overlay; Search const search; Roads const paths; std::vector<MapZone> const zones;  // paths: for bicycle and foot, empty when made without
+  std::vector<Hit> hits(std::string_view q, Pt near, size_t limit) const;                    // names and addresses
   std::string find(std::string_view q, double lat, double lon, size_t limit) const;
   std::string nearest(std::string_view classes, double lat, double lon, size_t limit) const;  // "fuel,charging"
   std::string describe(double lat, double lon, double maxMetres) const;                      // "" when nothing is there

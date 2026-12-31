@@ -16,6 +16,8 @@
     <string name="navigation">Navigation</string>
     <string name="settings">Einstellungen</string>
     <string name="search_hint">Wohin?</string>
+    <string name="about_here">ungefähre Position</string>
+    <string name="about_text">Die genaue Adresse fehlt auf der Karte. Diese Position ist geschätzt.</string>
     <string name="clear">Löschen</string>
     <string name="close">Schliessen</string>
     <string name="nothing_found">Nichts gefunden</string>
