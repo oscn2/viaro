@@ -12,8 +12,13 @@ namespace viaro {
 using SV = std::string_view;
 namespace {
 void quote(std::string& o, SV s) { o += '"'; for (char c : s) { if (c == '"' || c == '\\') { o += '\\'; o += c; } else if (uint8_t(c) < 0x20) o += c == 0x1f ? "\\u001f" : " "; else o += c; } o += '"'; }
+std::string upper(std::string s) { auto abc = [](char c) { return (c | 32) >= 'a' && (c | 32) <= 'z'; }; for (size_t i = 1; i < s.size(); ++i) if (abc(s[i]) && !abc(s[i - 1]) && (i + 1 == s.size() || !abc(s[i + 1]))) s[i] = char(s[i] & ~32); return s; }
+// "Carrera 15 # 93-20": how Colombia writes it.
+std::string plateSign(Hit const& h) {
+  auto const w = splitWords(foldText(h.name)); auto digits = [](SV x) { return !x.empty() && x[0] >= '0' && x[0] <= '9'; }; size_t i = 0; while (i < w.size() && (w[i] == "calle" || w[i] == "carrera" || w[i] == "avenida" || w[i] == "transversal" || w[i] == "diagonal")) ++i;
+  return i && i < w.size() && digits(w[i]) && digits(h.number) && h.number.find('-') != std::string::npos ? "# " + upper(h.number) : h.number; }
 void hitJson(std::string& o, Hit const& h) {
-  double la, lo; unproject(h.p, la, lo); char b[160]; o += "{\"name\":"; quote(o, h.name); o += ",\"nr\":"; quote(o, h.number); o += ",\"city\":"; quote(o, h.city); o += ",\"cls\":"; quote(o, h.cls); o += ",\"extra\":"; quote(o, h.extra);
+  double la, lo; unproject(h.p, la, lo); char b[160]; o += "{\"name\":"; quote(o, h.name); o += ",\"nr\":"; quote(o, plateSign(h)); o += ",\"city\":"; quote(o, h.city); o += ",\"cls\":"; quote(o, h.cls); o += ",\"extra\":"; quote(o, h.extra);
   std::snprintf(b, sizeof b, ",\"lat\":%.6f,\"lon\":%.6f,\"m\":%.0f,\"score\":%.3f", la, lo, h.metres, h.score); o += b; if (h.about) o += ",\"about\":1";
 }
 std::string hitsJson(std::vector<Hit> const& v) { std::string o = "["; for (auto const& h : v) { if (o.size() > 1) o += ','; hitJson(o, h); o += '}'; } return o + "]"; }
@@ -25,7 +30,7 @@ Pt at(double la, double lo) { if (!sane(la, lo)) throw Error("position out of ra
 std::vector<Hit> Region::hits(SV q, Pt near, size_t n) const {
   // The town that was typed wins, also one that is no place of its own on the map and only known from its addresses.
   std::string const said = ' ' + foldText(q) + ' '; bool const nr = std::any_of(said.begin(), said.end(), [](char c) { return c >= '0' && c <= '9'; });
-  auto town = [&](Hit const& h) { if (h.type != DocType::Street || h.city.empty()) return 0.; auto const part = h.city.rfind(", "); std::string const c = foldText(part == std::string::npos ? SV(h.city) : SV(h.city).substr(part + 2)); return c.size() > 2 && said.find(' ' + c + ' ') != std::string::npos && (' ' + foldText(h.name) + ' ').find(' ' + c + ' ') == std::string::npos ? .3 : 0.; };
+  auto town = [&](Hit const& h) { if (h.type != DocType::Street || h.city.empty()) return 0.; auto const part = h.city.rfind(", "); std::string c = foldText(part == std::string::npos ? SV(h.city) : SV(h.city).substr(part + 2)); for (SV x : {" d.c.", " d.c", " dc", " d c", ","}) if (c.size() > x.size() + 3 && c.ends_with(x)) c.resize(c.size() - x.size()); return c.size() > 2 && said.find(' ' + c + ' ') != std::string::npos && (' ' + foldText(h.name) + ' ').find(' ' + c + ' ') == std::string::npos ? .3 : 0.; };
   auto v = search.find(q, near, nr ? std::max<size_t>(n, 150) : n); auto a = findAddress(search, roads, paths, q, near);
   bool const from = !a.empty() && a[0].about && a[0].type != DocType::Street;  // "200 m north of the church": there the town belongs to the church
   if (!from) for (auto& h : v) h.score += town(h); std::stable_sort(v.begin(), v.end(), [](auto const& x, auto const& y) { return x.score > y.score; });
@@ -34,7 +39,7 @@ std::vector<Hit> Region::hits(SV q, Pt near, size_t n) const {
   bool const exact = std::any_of(v.begin(), v.end(), [](Hit const& x) { return x.exact && x.score > 1.4; }) || std::any_of(a.begin(), a.end(), [](Hit const& x) { return !x.about && !x.number.empty(); }); if (exact) for (auto& h : a) if (h.about) h.score -= .15;
   for (auto& h : a) {  // the same house stays once; an estimate replaces the neighbour that was shown instead
     bool known = false; for (auto& x : v) if (x.name == h.name && x.type == h.type && !x.number.empty() && x.number == h.number && close(x, h) < 300) { known = true; x.score = std::max(x.score, h.score) + (h.about ? 0 : .06); } if (known) continue;
-    if (h.about && h.type == DocType::Street) std::erase_if(v, [&](Hit const& x) { return x.name == h.name && x.type == h.type && x.number != h.number && close(x, h) < 1200 && x.score < h.score + .3; }); v.push_back(std::move(h)); }
+    if (h.about && h.type == DocType::Street) std::erase_if(v, [&](Hit const& x) { return x.name == h.name && x.type == h.type && x.number != h.number && !x.about && close(x, h) < 1200 && x.score < h.score + .3; }); v.push_back(std::move(h)); }
   std::stable_sort(v.begin(), v.end(), [](auto const& x, auto const& y) { return x.score > y.score; }); if (v.size() > n) v.resize(n); return v;
 }
 std::string Region::find(SV q, double la, double lo, size_t n) const { return hitsJson(hits(q, at(la, lo), n)); }

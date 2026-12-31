@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstring>
 #include <functional>
+#include <iterator>
 #include <optional>
 #include <unordered_map>
 #include <unordered_set>
@@ -196,12 +197,14 @@ struct Finder {
   struct Number { int a = 0, b = -1; Str key, shown, cross; uint8_t side = 0; };  // 23-15: a 23, b 15, cross "23"
   static constexpr double kNone = -9;
   static int rank(SV n) { int k = valueOf(n) * 100; size_t i = 0; while (i < n.size() && digit(n[i])) ++i; if (i < n.size() && letter(n[i]) && n.substr(i, 3) != "bis") { k += (n[i] - 'a' + 1) * 3; ++i; } if (n.find("bis") != SV::npos) k += 1; return k; }
+  std::unordered_map<uint32_t, std::vector<Corner>> meets;  // all crossings of a street
   // Colombia, Guatemala: the number says after which cross street and how many metres.
   double plate(uint32_t d, Number const& n, Pt& p) {
     auto const& x = s.doc(d); Name const& me = docName(d); SV const main = s.text(x.name); uint32_t const own = me.types & kNumbered & ~kAvenida; bool const swap = !own && (me.types & kAvenida) && !me.num.empty();
-    struct Cross { int key; Pt p; }; std::vector<Cross> v;
-    for (auto const& c : corners(main, {x.x, x.y}, 3200, nullptr)) { Name const o = nameOf(splitWords(foldText(c.other))); if (o.num.empty()) continue; uint32_t const t = o.types & kNumbered & ~kAvenida; if (own && t && (own & t) && !(own & 24)) continue; if (swap && !(o.types & kCalle)) continue; if (n.side && o.side && n.side != o.side) continue; if (!n.side && o.side && (me.side & o.side) != o.side && !(o.side & 6)) continue; v.push_back({rank(o.num), c.p}); }
-    if (v.empty()) return kNone; int const want = rank(n.cross); Cross const *lo = nullptr, *hi = nullptr; Pt const mid{x.x, x.y};
+    struct Cross { int key; Pt p; }; std::vector<Cross> v; SV cross = n.cross; uint8_t side = n.side; if (cross.size() > 1 && cross.back() == 's' && digit(cross[cross.size() - 2])) { cross.remove_suffix(1); side |= 2; }
+    auto [met, fresh] = meets.try_emplace(d); if (fresh) met->second = corners(main, {x.x, x.y}, 3200, nullptr);
+    for (auto const& c : met->second) { Name const o = nameOf(splitWords(foldText(c.other))); if (o.num.empty()) continue; uint32_t const t = o.types & kNumbered & ~kAvenida; if (own && t && (own & t) && !(own & 24)) continue; if (swap && !(o.types & kCalle)) continue; if (side && o.side && side != o.side) continue; if (!side && o.side && (me.side & o.side) != o.side && !(o.side & 6)) continue; v.push_back({rank(o.num), c.p}); }
+    if (v.empty()) return kNone; int const want = rank(cross); Cross const *lo = nullptr, *hi = nullptr; Pt const mid{x.x, x.y};
     auto closer = [&](Cross const& a, Cross const* b, Pt to) { return !b || apart(a.p, to) < apart(b->p, to); };
     for (auto const& c : v) if (c.key <= want && (!lo || c.key > lo->key || (c.key == lo->key && closer(c, lo, mid)))) lo = &c;
     Pt const from = lo ? lo->p : mid; for (auto const& c : v) if (c.key > want && (!hi || c.key < hi->key || (c.key == hi->key && closer(c, hi, from)))) hi = &c;
@@ -229,23 +232,24 @@ struct Finder {
 
   void give(uint32_t d, Pt p, double score, bool about, Str number, Str name = {}) { Hit h = s.hit(s.doc(d), near); h.p = p; h.metres = apart(p, near); h.score = score; h.about = about; h.number = std::move(number); if (!name.empty()) h.name = std::move(name); out.push_back(std::move(h)); }
 
-  void withNumber(Name const& q, Number const& n, std::vector<Area> const& at, std::vector<std::pair<Name, bool>> const& cross) {
+  void withNumber(Name const& q, Number const& n, std::vector<Area> const& at, std::vector<std::pair<Name, bool>> const& cross, double less = 0, bool sure = false) {
     auto const v = streets(q, at, 70); size_t tried = 0; std::vector<std::pair<uint32_t, Pt>> done;
     for (auto const& x : v) {
-      Pt p; Str found; if (int const g = s.house(s.doc(x.doc), n.key, p, found); g == 3 || (g == 2 && n.b < 0 && !Search::hide)) { give(x.doc, p, x.score + (g == 3 ? .5 : .42), false, g == 3 ? found : n.shown); continue; }
+      Pt p; Str found; if (int const g = s.house(s.doc(x.doc), n.key, p, found); g == 3 || (g == 2 && n.b < 0 && !Search::hide)) { give(x.doc, p, x.score + (g == 3 ? .5 : .42) - less, false, g == 3 ? found : n.shown); continue; }
       auto const& c = s.doc(x.doc); bool again = false; for (auto const& [name, e] : done) again |= name == c.name && apart(e, {c.x, c.y}) < 1500; if (again && !c.info) continue; if (tried >= 16) continue; ++tried; done.push_back({c.name, {c.x, c.y}});
       double k = kNone; for (auto const& [o, _] : cross) { for (auto const& y : corners(s.text(c.name), {c.x, c.y}, 2600, &o)) { p = y.p; k = .4; break; } if (k > 0) break; } double const lost = !cross.empty() && k < 0 ? .25 : 0;
       if (k < 0) k = between(x.doc, v, n, p); if (n.b >= 0) { Pt q2; if (k < 0 || n.b < 0) if (double const o = plate(x.doc, n, q2); o > k) { k = o; p = q2; } }
+      if (sure && k < .2) continue;
       if (k == kNone) { p = {c.x, c.y}; k = -.35; }
-      give(x.doc, p, x.score + k - lost, true, n.shown); }
+      give(x.doc, p, x.score + k - lost - less, true, n.shown); }
   }
-  void crossing(Name const& a, Name const& b, std::vector<Area> const& at) {
+  void crossing(Name const& a, Name const& b, std::vector<Area> const& at, double less = 0) {
     if (a.empty() || b.empty()) return; auto const x = streets(a, at, 40), y = streets(b, at, 40); if (x.empty() || y.empty()) return;
     // From the street with fewer candidates.
     bool const turn = y.size() < x.size(); size_t tried = 0; std::vector<std::pair<uint32_t, Pt>> done;
     for (auto const& m : turn ? y : x) { auto const& c = s.doc(m.doc); bool again = false; for (auto const& [name, e] : done) again |= name == c.name && apart(e, {c.x, c.y}) < 1200; if (again) continue; if (++tried > 14) break; done.push_back({c.name, {c.x, c.y}});
       std::vector<Corner> v = corners(s.text(c.name), {c.x, c.y}, 3000, turn ? &a : &b); if (v.empty()) continue; Pt const to = at.empty() ? near : at[0].p; double const best = std::max_element(v.begin(), v.end(), [](auto const& i, auto const& j) { return i.fit < j.fit; })->fit; Corner const* k = nullptr; for (auto const& e : v) if (e.fit > best - .02 && (!k || apart(e.p, to) < apart(k->p, to))) k = &e;
-      Str const main(s.text(c.name)); double score = m.score + .5 * k->fit - (at.empty() ? .2 * (std::log10(1 + apart(k->p, near) / 1000) - std::log10(1 + apart({c.x, c.y}, near) / 1000)) : 0); give(m.doc, k->p, score, false, {}, turn ? k->other + " / " + main : main + " / " + k->other); }
+      Str const main(s.text(c.name)); double score = m.score + .5 * k->fit - (at.empty() ? .2 * (std::log10(1 + apart(k->p, near) / 1000) - std::log10(1 + apart({c.x, c.y}, near) / 1000)) : 0); give(m.doc, k->p, score - less, false, {}, turn ? k->other + " / " + main : main + " / " + k->other); }
   }
 
   // "Calle 60 #491 x 57 y 59", "13 entre 47 y 48": the middle of that block, or the house when it is there.
@@ -265,6 +269,40 @@ struct Finder {
     n.a = valueOf(a); n.cross = a; n.key = n.shown = a; bool const dash = k + 1 < t.size() && (t[k].kind == '-' || t[k].kind == '/') && t[k + 1].kind == 'n'; bool const gap = !dash && k < t.size() && t[k].kind == 'n' && (named || marked) && t[k].s.size() < 4 && !(k + 1 < t.size() && (t[k + 1].kind == '-' || t[k + 1].s == "de"));
     if (dash || gap) { Str b = t[k + (dash ? 1 : 0)].s; if (digit(b.back()) && valueOf(b) < 1000) { size_t e = k + (dash ? 2 : 1); if (valueOf(a) > 9999 && b.size() == 3) return false; if (valueOf(a) < 1000) { n.b = valueOf(b); } n.key += '/'; n.key += b; n.shown += '-'; n.shown += b; k = e; if (k < t.size() && t[k].kind == 'w') if (uint8_t const z = sideOf(t[k].s, false)) { n.side = z; ++k; } } }
     while (n.key.size() > 1 && n.key[0] == '0' && digit(n.key[1])) n.key.erase(0, 1); i = k; return true; }
+
+  // Only numbers, in any order and with any signs: "C93/20 cra 15", "Bogota 93-20,15", "15 93 20". Every way to read them is tried;
+  // only streets that really meet count. A kind that was not typed follows from the other one: a carrera meets calles.
+  bool options = false;  // several ways to read the same numbers: all of them are shown
+  bool loose(std::vector<Tok> const& in0) {
+    std::vector<Tok> t; auto kind = [](SV w) { return w == "k" ? kCarrera : typeOf(w) & kNumbered; };
+    for (auto const& x : in0) {  // "20k15", "15x93"
+      if (x.kind == 'n') { SV const w = x.s; size_t a = 0; while (a < w.size() && digit(w[a])) ++a; size_t b = a; while (b < w.size() && !digit(w[b])) ++b; if (b > a && b < w.size() && w.find_first_not_of("0123456789", b) == SV::npos) { SV const mid = w.substr(a, b - a); if (kind(mid) || mid == "x" || mid == "n" || mid == "no") { t.push_back({Str(w.substr(0, a)), 'n'}); t.push_back({Str(mid), 'w'}); t.push_back({Str(w.substr(b)), 'n'}); continue; } } }
+      else if (x.kind == 'w' && x.s.size() > 1 && x.s[0] == 'k' && x.s.find_first_not_of("0123456789", 1) == Str::npos) { t.push_back({"k", 'w'}); t.push_back({x.s.substr(1), 'n'}); continue; }
+      t.push_back(x); }
+    struct Part { Str num; uint32_t type = 0; uint8_t side = 0; char before = ' '; }; std::vector<Part> v; std::vector<Tok> rest; uint32_t type = 0; char sign = ' '; bool linked = false;
+    for (size_t i = 0; i < t.size(); ++i) { auto const& x = t[i];
+      if (x.kind == 'n') { if (v.size() == 3) return false; Part p; p.num = x.s; size_t d = 0; while (d < p.num.size() && digit(p.num[d])) ++d; if (d > 3 || p.num.size() - d > 4) return false;
+        if (digit(p.num.back()) && i + 1 < t.size() && t[i + 1].kind == 'w' && t[i + 1].s.size() == 1 && letter(t[i + 1].s[0]) && !in(" y e x n o s ", t[i + 1].s) && !(v.empty() && !type && kind(t[i + 1].s)) && !(i + 2 < t.size() && t[i + 2].kind == 'n' && kind(t[i + 1].s))) p.num += t[++i].s;
+        if (i + 1 < t.size() && t[i + 1].s == "bis") { p.num += "bis"; ++i; } if (i + 1 < t.size() && t[i + 1].kind == 'w' && t[i + 1].s.size() > 1 && t[i + 1].s != "no") if (uint8_t const z = sideOf(t[i + 1].s, false)) { p.side = z; ++i; }
+        p.type = type; p.before = sign; type = 0; sign = ' '; v.push_back(std::move(p)); continue; }
+      if (x.kind != 'w') { if (type) return false; if (sign != '#') sign = x.kind; if (x.kind == ',' && !rest.empty()) rest.push_back(x); continue; }
+      if (v.size() == 1 && !v[0].type && t[i - 1].kind == 'n' && kind(x.s)) return false;  // "5a avenida 10-20", "14 C # 4-00"
+      if (uint32_t const k = kind(x.s); k && (type || (i + 1 < t.size() && t[i + 1].kind == 'n') || (i + 2 < t.size() && t[i + 2].kind == 'n' && kind(t[i + 1].s)))) { type |= k; continue; }
+      if (type) return false; if (in(" y e x n no con esq esquina ", x.s)) { linked |= x.s != "n" && x.s != "no"; sign = ' '; continue; } if (x.s.size() > 1 && typeOf(x.s)) return false; rest.push_back(x); }
+    if (v.size() < 2 || type || (linked && std::count_if(v.begin(), v.end(), [](Part const& p) { return p.type != 0; }) > 1)) return false; auto const at = where(rest); if (at.empty()) for (auto const& x : rest) if (x.kind == 'w' && !in(kSmall, x.s)) return false;  // words that are no town: a street with a name
+    if (v.size() == 3 && v[0].type && !v[1].type && !v[2].type && v[1].before != '/' && v[1].before != ',') return false;  // the usual way: read() knows it
+    size_t const had = out.size(); auto name = [&](Part const& p, uint32_t k) { Name n; n.num = p.num; n.side = p.side; n.types = k; while (n.num.size() > 1 && n.num[0] == '0' && digit(n.num[1])) n.num.erase(0, 1); if (n.num.back() == 's') { n.num.pop_back(); n.side |= 2; } return n; }; auto other = [](uint32_t k) { return k & (kCalle | 16) && !(k & kCarrera) ? kCarrera : k & (kCarrera | 8) ? kCalle : 0u; };
+    if (v.size() == 2) { if (linked) return false; auto const &a = v[0], &b = v[1]; double const less = a.type && b.type ? 0 : a.type && b.before != '/' ? .5 : b.before == '/' || b.before == ',' || b.type ? .1 : .3;
+      if (a.type || b.type) crossing(name(a, a.type ? a.type : other(b.type)), name(b, b.type ? b.type : other(a.type)), at, less); else { crossing(name(a, kCalle), name(b, kCarrera), at, less); crossing(name(a, kCarrera), name(b, kCalle), at, less); }
+      return false; }
+    auto joined = [&](size_t i) { return !v[i].type && (v[i].before == '-' || v[i].before == '/'); }; bool const any = joined(1) || joined(2);
+    for (size_t st = 0; st < 3; ++st) for (size_t cr = 0; cr < 3; ++cr) { if (st == cr) continue; size_t const nr = 3 - st - cr; auto const &S = v[st], &C = v[cr], &B = v[nr]; if (B.type || !digit(B.num.back()) || valueOf(B.num) > 199 || (S.type && C.type && S.type == C.type && !(S.type & kAvenida))) continue;
+      bool const next = nr == cr + 1; double less = next ? (joined(nr) ? 0 : any ? .3 : B.before == ',' ? .15 : 0) : nr < cr ? .4 : .25;
+      if (!S.type) less += C.type ? .05 : 0; if (st && joined(1) == joined(2)) less += .12; if (C.before == '#') less -= .1; else if (S.before == '#' || B.before == '#') less += .2; if ((v[0].type || v[1].type || v[2].type) && !S.type && !C.type) continue;
+      Number n; n.a = valueOf(C.num); n.b = valueOf(B.num); n.cross = C.num; n.side = C.side ? C.side : B.side; n.key = C.num + "/" + B.num; n.shown = C.num + "-" + B.num;
+      for (uint32_t k : {kCarrera, kCalle}) { if (S.type ? k == kCalle : C.type && k != other(C.type)) continue; withNumber(name(S, S.type ? S.type : k), n, at, {}, less, true); } }
+    options = out.size() > had; return options;
+  }
 
   void read(std::vector<Tok> const& t) {
     auto part = [&](size_t a, size_t b) { return std::vector<Tok>(t.begin() + long(std::min(a, t.size())), t.begin() + long(std::min(b, t.size()))); };
@@ -365,8 +403,8 @@ std::vector<Hit> findAddress(Search const& s, Roads const& roads, Roads const& p
   if (size_t a, b; query.find('+') != SV::npos && plusCode(folded, la, lo, a, b)) { auto const at = f.where(tokens(folded.substr(b))); if (!at.empty()) unproject(at[0].p, la, lo); auto const c = *plusCode(folded, la, lo, a, b); Str n = folded.substr(a, b - a); for (char& x : n) x = char(toupper(uint8_t(x))); return spot(c.first, c.second, n); }
   { Str c; for (char k : folded) if (digit(k)) c += k; else if (k != ' ' && k != '-') { if (c.size() != 8) c.clear(); else break; }  // CEP 22021-001: one street
     size_t const at = c.size() == 8 ? std::min(folded.find(c.substr(0, 5) + "-" + c.substr(5)), folded.find(c)) : Str::npos; if (at != Str::npos && std::count_if(folded.begin(), folded.end(), digit) == 8) { std::vector<Hit> v; Str const dash = c.substr(0, 5) + "-" + c.substr(5); for (auto const& d : s.ofClass("street")) if (d.extra) if (SV const x = s.text(d.extra); x == dash || x == c) { v.push_back(s.hit(d, near)); v.back().score = 2; if (v.size() > 5) break; } if (!v.empty()) return v; } }
-  auto const t = tokens(folded); if (t.size() < 2) return {}; if (!f.offsets(t)) { f.out.clear(); f.read(t); }
-  auto& v = f.out; std::stable_sort(v.begin(), v.end(), [](auto const& a, auto const& b) { return a.score > b.score; }); std::vector<Hit> o; for (auto& h : v) { if (h.score < .6 || o.size() > 7) break; bool dup = false; for (auto const& x : o) dup |= (x.name == h.name && (apart(x.p, h.p) < 400 || (x.city == h.city && h.about))) || (h.about && !x.about && apart(x.p, h.p) < 250); if (!dup) o.push_back(std::move(h)); }
+  auto const t = tokens(folded); if (t.size() < 2) return {}; if (!f.offsets(t)) { f.out.clear(); if (!f.loose(t)) { auto more = std::move(f.out); f.out.clear(); f.read(t); std::move(more.begin(), more.end(), std::back_inserter(f.out)); } }
+  auto& v = f.out; std::stable_sort(v.begin(), v.end(), [](auto const& a, auto const& b) { return a.score > b.score; }); std::vector<Hit> o; for (auto& h : v) { if (h.score < .6 || o.size() > 7) break; bool dup = false; for (auto const& x : o) dup |= (x.name == h.name && !(f.options && x.number != h.number) && (apart(x.p, h.p) < 400 || (x.city == h.city && h.about))) || (h.about && !x.about && apart(x.p, h.p) < 250); if (!dup) o.push_back(std::move(h)); }
   return o;
 }
 }  // namespace viaro

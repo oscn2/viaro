@@ -4,7 +4,7 @@ Every real address of the map is asked in many local spellings; then again as if
 import argparse, json, math, os, random, re, subprocess, sys, unicodedata
 from collections import defaultdict
 from pathlib import Path
-R = Path(__file__).resolve().parent.parent; V = R / "engine/build/viaro"; D = R / "engine/build/city"
+R = Path(__file__).resolve().parent.parent; V = Path(os.environ.get("VIARO", R / "engine/build/viaro")); D = R / "engine/build/city"
 # style, centre, city as people write it, country
 P = {"Bogota": ("co", 4.6486, -74.0800, "Bogotá", "Colombia"), "Medellin": ("co", 6.2476, -75.5658, "Medellín", "Colombia", "Colombia"), "Cali": ("co", 3.4372, -76.5225, "Cali", "Colombia", "Colombia"), "Barranquilla": ("co", 10.9878, -74.7889, "Barranquilla", "Colombia", "Colombia"),
  "Lima": ("pe", -12.0464, -77.0300, "Lima", "Perú"), "Cusco": ("pe", -13.5170, -71.9785, "Cusco", "Perú"), "Arequipa": ("pe", -16.3989, -71.5350, "Arequipa", "Perú", "Peru"),
@@ -22,6 +22,11 @@ SHORT = {"co": [("Avenida Carrera", "AK"), ("Avenida Calle", "AC"), ("Carrera", 
 def short(style, s):
     for a, b in SHORT.get(style, SHORT[""]): s = re.sub(rf"\b{a}\b", b, s)
     return s
+def loose(s, h, city):  # only the numbers, in any order; the street kind often left out
+    m = re.match(r"^(?:Avenida )?(Calle|Carrera) (\d+ ?[A-Z]?)$", s); k = re.match(r"^#?\s*(\d+\s?[A-Za-z]?)\s*-\s*(\d+)$", h)
+    if not m or not k or int(k[2]) > 199: return []
+    n = m[2].replace(" ", ""); a, b = k[1].replace(" ", ""), k[2]; me, ot = ("c", "cra") if m[1] == "Calle" else ("cra", "c"); city = plain(city).lower()
+    return [f"{ot.upper()}{a}/{b} {me} {n} {city}", f"{city} {a}-{b},{n}", f"{a}-{b} {me} {n} {city}", f"{n} {a}-{b} {city}", f"{n} / {a} / {b} {city}", f"{me}{n} {ot}{a} {b} {city}", f"{ot} {a}-{b}, {me} {n}, {city}", f"{a}/{b} {me}{n} {city}"]
 def bare(s): return re.sub(r"^(Avenida|Calle|Jirón|Rua|Pasaje|Boulevard|Bulevar|Calzada|Av\.) (de la |de los |de las |de el |del |de |da |do |dos |das )?", "", s)
 def forms(st, s, h, city, land):
     k = short(st, s); m = re.match(r"^#?\s*(\d+\s?[A-Za-z]?(?:\s?[Bb]is)?)\s*-\s*(\d+)", h)
@@ -57,6 +62,11 @@ def run(name, n, show):
     q, w = [], []
     for x in a:
         for k in forms(st, x[2], x[3], x[5] if len(x) > 5 and x[5] else city, land): q.append(k); w.append((float(x[0]), float(x[1])))
+    if st == "co":
+        q2, w2 = [], []
+        for x in a:
+            for k in loose(x[2], x[3], city): q2.append(k); w2.append((float(x[0]), float(x[1])))
+        judge("loose", q2, w2, 200)
     judge("addresses", q, w, 150); judge("hidden", q, w, 250, True); q, w = [], []
     for x in c:
         if len(x) == 4:
