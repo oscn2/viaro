@@ -27,12 +27,94 @@ public:
     for (size_t i = 1; i < p.size(); ++i) { step(i, start[i]); }
     for (size_t i = 0; i + 1 < g.turns.size();) {  // two bends of one junction are one instruction
       auto &a = g.turns[i], &b = g.turns[i + 1]; double gap = b.at - a.at; bool const plain = simple(a.turn) && simple(b.turn);
-      if (plain && gap < 28 && a.angle * b.angle > 0 && a.turn != Turn::UTurn) { a.angle += b.angle; a.turn = std::abs(a.angle) > 160 ? Turn::UTurn : byAngle(a.angle); a.name = b.name; a.ref = b.ref; a.sign = b.sign; g.turns.erase(g.turns.begin() + long(i) + 1); }
+      if (plain && gap < 28 && a.angle * b.angle > 0 && a.turn != Turn::UTurn && (g.mode == Mode::Car || std::abs(a.angle + b.angle) < 130)) { a.angle += b.angle; a.turn = std::abs(a.angle) > 160 ? Turn::UTurn : byAngle(a.angle); a.name = b.name; a.ref = b.ref; a.sign = b.sign; g.turns.erase(g.turns.begin() + long(i) + 1); }
       else if (plain && gap < 16 && std::abs(a.angle + b.angle) < 35 && !a.needed && !b.needed) g.turns.erase(g.turns.begin() + long(i), g.turns.begin() + long(i) + 2);
       else ++i;
     }
   }
+  // By bicycle and on foot one is led by ear, and many streets are drawn as several lines: the road, a cycle path on each side, pavements.
+  // Only what someone must hear stays: who goes straight on and is still beside the route needs no word, who would get away from it needs one.
+  void byEar(std::vector<double> const& start, size_t first) {
+    auto part = [&](double at) { return size_t(std::lower_bound(start.begin(), start.end(), at - .01) - start.begin()); };
+    std::vector<Maneuver> out(g.turns.begin() + long(first), g.turns.end()); g.turns.resize(first); double const end = start.back() + r.length(p.back().half) * (p.back().to - p.back().from);
+    auto const firm = [&](double at) { for (auto const& m : out) if (m.at > at && !simple(m.turn) && m.turn != Turn::KeepLeft && m.turn != Turn::KeepRight) return m.at; return end; };
+    for (size_t i = 0; i < out.size(); ++i) if (auto& m = out[i]; simple(m.turn) && m.turn != Turn::UTurn) {  // the angle as one sees it
+      double b0, b1, from = m.at - 15, to = m.at + 20; if (i && out[i - 1].at > from) from = std::min(out[i - 1].at, m.at - 4); if (i + 1 < out.size() && out[i + 1].at < to) to = std::max(out[i + 1].at, m.at + 4);
+      Pt const x = g.pointAt(std::max(0., from)), y = g.pointAt(m.at), z = g.pointAt(std::min(to, end)); if ((x.x == y.x && x.y == y.y) || (z.x == y.x && z.y == y.y)) continue;
+      b0 = std::atan2(double(y.x) - x.x, double(x.y) - y.y); b1 = std::atan2(double(z.x) - y.x, double(y.y) - z.y); int const d = int(std::lround(std::remainder((b1 - b0) * 57.29578, 360))); if (std::abs(d) < 15) continue;
+      m.angle = d; m.turn = std::abs(d) < 25 ? (d < 0 ? Turn::KeepLeft : Turn::KeepRight) : std::abs(d) > 165 ? (d < 0 ? Turn::SharpLeft : Turn::SharpRight) : byAngle(d);
+    }
+    for (size_t i = 0; i < out.size();) {
+      if (out[i].turn == Turn::UTurn || (!simple(out[i].turn) && out[i].turn != Turn::KeepLeft && out[i].turn != Turn::KeepRight)) { ++i; continue; }
+      size_t const k = part(out[i].at); if (!k || k >= p.size()) { ++i; continue; }
+      double const stop = firm(out[i].at); double back; double const far = beside(k, out[i].at, stop, back); double upTo = far >= std::max(stop - 5, out[i].at + 10) ? far : back - .5; for (auto const& m : out) if (m.at > out[i].at && m.at > far - 30 && m.at < far + 8) { upTo = std::max(upTo, std::min(m.at - .1, far - 30)); break; }
+      size_t e = i; while (e < out.size() && out[e].at < stop && out[e].at <= upTo) ++e;  // beside it until a turn that is said anyway, or until both are one again
+      if (e > i) { out.erase(out.begin() + long(i), out.begin() + long(e)); continue; }
+      // Left and at once right across a street: what counts is where one goes after it.
+      if (i + 1 < out.size() && simple(out[i].turn) && simple(out[i + 1].turn) && out[i + 1].turn != Turn::UTurn && out[i + 1].at - out[i].at < 18 && out[i].angle * out[i + 1].angle < 0) {
+        int const net = out[i].angle + out[i + 1].angle; Maneuver m = out[i + 1]; m.angle = net; m.needed = true; if (std::abs(net) >= 25) { m.at = m.laneStart = net * out[i].angle > 0 ? out[i].at : out[i + 1].at; m.turn = byAngle(net); out[i] = m; out.erase(out.begin() + long(i) + 1); continue; }
+      }
+      ++i;
+    }
+    // Places where nothing is said although straight on leads away.
+    std::vector<Maneuver> add; size_t n = 0;
+    for (size_t k = 1; k < p.size(); ++k) {
+      double const at = start[k]; while (n < out.size() && out[n].at < at - .01) ++n; if (n < out.size() && out[n].at < at + 12) continue; if (n && at - out[n - 1].at < 4) continue;
+      Half const a = p[k - 1].half, b = p[k].half; if (r.head(a) != r.tail(b) || (r.attr(a).flags | r.attr(b).flags) & Roundabout || r.out(r.head(a)).size() < 3) continue;
+      bool clear; Half const s = straight(a, clear); if (s == b && clear) continue; if (s == kNoHalf) continue;
+      double const then = n < out.size() ? out[n].at : end; double back; if (beside(k, at, then, back) >= std::max(then - 30, std::min(then - 5, at + 25)) || back > at + 1) continue;
+      int const d = seenAngle(r, a, b); int other = s != b ? seenAngle(r, a, s) : 0; if (s == b) { int near = 999; for (Half o : r.out(r.head(a))) if (o != b && o != (a ^ 1) && inviting(a, o) < 1e8 && std::abs(seenAngle(r, a, o) - d) < near) { near = std::abs(seenAngle(r, a, o) - d); other = seenAngle(r, a, o); } }
+      Maneuver m{std::abs(d) >= 35 ? byAngle(d) : d < other ? Turn::KeepLeft : Turn::KeepRight, at, at}; m.angle = d; m.needed = true; describe(m, b); add.push_back(m);
+    }
+    out.insert(out.end(), add.begin(), add.end()); std::stable_sort(out.begin(), out.end(), [](auto& x, auto& y) { return x.at < y.at; });
+    for (auto& m : out) if ((simple(m.turn) || m.turn == Turn::KeepLeft || m.turn == Turn::KeepRight) && m.turn != Turn::UTurn) for (size_t k = part(m.at); k-- > 1 && m.at - start[k] < 60;) {
+      Half const a = p[k - 1].half, b = p[k].half; if (r.head(a) != r.tail(b)) break; bool decoy = false; for (Half o : r.out(r.head(a))) if (o != b && inviting(a, o) < 1e8 && !(g.mode == Mode::Bike && r.attr(o).cls == PathWay && r.attr(o).flags & Push)) { int const d = seenAngle(r, a, o); decoy |= d * m.angle > 0 && std::abs(d) > 20 && std::abs(d - m.angle) < 60; }
+      if (decoy) { m.alone = m.at - start[k]; break; }
+    } g.turns.insert(g.turns.end(), out.begin(), out.end());
+  }
 private:
+  // How little a way attracts someone who just goes on: degrees and more, 1e9 when it is none.
+  double inviting(Half in, Half o) const {
+    if (o == (in ^ 1)) return 1e9; auto const& a = r.attr(o); if (a.cls >= Ferry && a.cls != PathWay) return 1e9; if (!usable(a, int(o & 1), g.mode) || (g.mode == Mode::Bike && a.flags & Steps)) return 1e9;
+    return std::abs(seenAngle(r, in, o)) + (g.mode == Mode::Bike && a.cls == PathWay && a.flags & Push ? 45 : 0) + (a.cls == PathWay && r.attr(in).cls != PathWay ? 15 : 0) + (a.flags & Urban ? 25 : 0) + (a.cls == Service || a.cls == Track ? 8 : 0);
+  }
+  Half straight(Half in, bool& clear) const {
+    Half best = kNoHalf; double least = 1e8, second = 1e8; for (Half o : r.out(r.head(in))) { double const k = inviting(in, o); if (k < least) { second = least; least = k; best = o; } else second = std::min(second, k); }
+    clear = second > least + 20; return best;
+  }
+  // Someone goes straight on before part k instead of following the route: up to where (metres on the route) are they still beside it?
+  // back: where both were the same way again for the last time.
+  double beside(size_t k, double const from, double const stop, double& back) const {
+    Half const in = p[k - 1].half; double least = 1e8; for (Half o : r.out(r.head(in))) least = std::min(least, inviting(in, o)); if (least > 1e7) { back = from; return from; }
+    double far = 1e9, last = 1e9; for (Half o : r.out(r.head(in))) if (inviting(in, o) <= least + 20) { double b; far = std::min(far, goOn(k, o, from, stop, b)); last = std::min(last, b); }  // where two ways look equally straight, either may be taken
+    back = last; return far;
+  }
+  double goOn(size_t k, Half const begin, double const from, double const stop, double& back) const {
+    back = from; size_t at0 = k;
+    Half h = p[k - 1].half; double reached = from, gone = 0; std::vector<Pt> l; double const mpu = metresPerUnit(r.nodes[r.head(h)].y);
+    for (int n = 0; n < 120 && gone < 1200; ++n) {
+      bool clear = true; Half const s = n ? straight(h, clear) : begin; if (s == kNoHalf || std::abs(seenAngle(r, h, s)) > 50 || (r.attr(s).flags & Roundabout)) return reached;
+      if (!clear) return reached;
+      l.clear(); r.shape(s, l);
+      for (size_t i = 1; i < l.size(); ++i) {
+        double const dx = double(l[i].x) - l[i - 1].x, dy = double(l[i].y) - l[i - 1].y, m = std::hypot(dx, dy) * mpu; int const c = std::max(1, int(m / 8));
+        for (int q = 1; q <= c; ++q) {
+          gone += m / c; double at, d = off({int32_t(l[i - 1].x + dx * q / c), int32_t(l[i - 1].y + dy * q / c)}, reached - 15, reached + 40, mpu, at);
+          if (d > 20 || at - from < gone * .6 - 15) return reached; reached = std::max(reached, at); if (reached >= stop - 5) return reached;
+        }
+      }
+      h = s; for (size_t q = at0; q < p.size() && q < at0 + 40; ++q) if (p[q].half == s) { at0 = q; back = reached; if (gone > 150) return reached; break; }
+    }
+    return reached;
+  }
+  double off(Pt u, double from, double to, double mpu, double& at) const {
+    auto const& D = g.dist; size_t i = std::max<size_t>(1, size_t(std::upper_bound(D.begin(), D.end(), std::max(0., from)) - D.begin())); double best = 1e9; at = from;
+    for (; i < D.size() && D[i - 1] <= to; ++i) {
+      double const ax = g.pts[i - 1].x, ay = g.pts[i - 1].y, dx = g.pts[i].x - ax, dy = g.pts[i].y - ay, l = dx * dx + dy * dy, t = l > 0 ? std::clamp(((u.x - ax) * dx + (u.y - ay) * dy) / l, 0., 1.) : 0, d = std::hypot(u.x - ax - t * dx, u.y - ay - t * dy) * mpu;
+      if (d < best - .5) { best = d; at = D[i - 1] + (D[i] - D[i - 1]) * t; }
+    }
+    return best;
+  }
   Roads const& r; std::vector<RoutePart> const& p; Guide& g;
   static bool simple(Turn t) { return t <= Turn::UTurn; }
   static Turn byAngle(int d) {
@@ -40,6 +122,7 @@ private:
     if (d > 0) return a < 50 ? Turn::SlightRight : a < 125 ? Turn::Right : Turn::SharpRight;
     return a < 50 ? Turn::SlightLeft : a < 125 ? Turn::Left : Turn::SharpLeft;
   }
+  bool way(Half h) const { return g.mode == Mode::Car ? r.open(h) : usable(r.attr(h), int(h & 1), g.mode); }  // one may go there; in the network for bicycle and foot a one-way road is open to those on foot
   std::string text(uint32_t o) const { return std::string(r.str(o)); }
 
   // What the sign above this road says: the first destination on it before the next fork.
@@ -51,7 +134,7 @@ private:
       if (s.ref.empty()) s.ref = text(a.destRef[d]);
       if (a.cls <= MotorwayLink) s.motorway = s.motorway || a.cls == Motorway; trunk = trunk || a.cls == Trunk;
       if (!s.to.empty() || (!isLink(a.cls) && n)) break;
-      walked += r.length(h); Half nxt = 0; int c = 0; for (Half o : r.out(r.head(h))) if (o != (h ^ 1) && drivable(r, o)) { nxt = o; ++c; }
+      walked += r.length(h); Half nxt = 0; int c = 0; for (Half o : r.out(r.head(h))) if (o != (h ^ 1) && (way(o) && drivable(r, o))) { nxt = o; ++c; }
       if (c != 1) break; h = nxt;
     }
     if (s.ref.empty() && first.ref) s.ref = text(first.ref);
@@ -114,7 +197,7 @@ private:
     if (x.flags & Roundabout) return;
     // The other ways one could take here.
     std::vector<Half> alt; bool const small = y.cls >= Service || (y.flags & Restricted);
-    for (Half o : r.out(v)) if (o != b && o != (a ^ 1) && r.open(o) && (drivable(r, o) || (small && !r.banned(a, o)))) alt.push_back(o);
+    for (Half o : r.out(v)) if (o != b && o != (a ^ 1) && way(o) && ((way(o) && drivable(r, o)) || (small && !r.banned(a, o)))) alt.push_back(o);
     if (fast(x.cls)) { fork(i, at, alt); return; }
     if (fast(y.cls) && !isLink(x.cls) && alt.empty()) return;
     Maneuver m{byAngle(d), at, at}; m.angle = d; describe(m, b);
@@ -172,7 +255,7 @@ private:
   void roundabout(size_t i, double at) {
     Maneuver m{Turn::Roundabout, at, at}; size_t k = i; int n = 0; Half const in = p[i - 1].half;
     for (; k < p.size() && (r.attr(p[k].half).flags & Roundabout); ++k) {
-      for (Half o : r.out(r.head(p[k].half))) if (!(r.attr(o).flags & Roundabout) && o != (p[k].half ^ 1) && r.open(o) && ((k + 1 < p.size() && o == p[k + 1].half) || (drivable(r, o) && r.attr(o).cls <= Service))) { ++n; break; }
+      for (Half o : r.out(r.head(p[k].half))) if (!(r.attr(o).flags & Roundabout) && o != (p[k].half ^ 1) && way(o) && ((k + 1 < p.size() && o == p[k + 1].half) || ((way(o) && drivable(r, o)) && r.attr(o).cls <= Service))) { ++n; break; }
     }
     m.exit = std::max(1, n); if (k < p.size()) { describe(m, p[k].half); m.angle = int8_t(uint8_t(r.leaving(p[k].half) - r.arriving(in))) * 45 / 32; m.sign = signOf(p[k].half); if (m.sign.to.empty()) m.sign = {}; }
     m.lanes = parseLanes(r.str(r.attr(in).turn[in & 1])); if (!m.lanes.empty() && !mark(m.lanes, byAngle(m.angle))) m.lanes.clear();
@@ -190,7 +273,7 @@ void signJson(std::string& o, char const* k, Sign const& s) { if (s.to.empty() &
 }  // namespace
 
 Guide::Guide(Roads const& r, RouteResult const& q, std::vector<double> const& st) : Guide(std::array<Roads const*, 1>{&r}, q, st) {}
-Guide::Guide(std::span<Roads const* const> layers, RouteResult const& q, std::vector<double> const& st, std::vector<uint8_t> const& quiet) : stops(st) {
+Guide::Guide(std::span<Roads const* const> layers, RouteResult const& q, std::vector<double> const& st, std::vector<uint8_t> const& quiet, Mode way) : stops(st), mode(way) {
   std::vector<double> start; double at = 0, t = 0; std::vector<Pt> s;
   for (auto const& p : q.parts) {
     Roads const& r = *layers[p.layer]; start.push_back(at); double const len = r.length(p.half) * (p.to - p.from); s.clear(); r.shape(p.half, s);
@@ -210,7 +293,7 @@ Guide::Guide(std::span<Roads const* const> layers, RouteResult const& q, std::ve
   // Piece by piece, each with its own network. They meet in the middle of a road, so no junction is lost.
   for (size_t i = 0, e; i < q.parts.size(); i = e) {
     for (e = i + 1; e < q.parts.size() && q.parts[e].layer == q.parts[i].layer;) ++e;
-    std::vector<RoutePart> const piece(q.parts.begin() + long(i), q.parts.begin() + long(e)); Builder(*layers[q.parts[i].layer], piece, *this).run({start.begin() + long(i), start.begin() + long(e)});
+    std::vector<RoutePart> const piece(q.parts.begin() + long(i), q.parts.begin() + long(e)); std::vector<double> const from(start.begin() + long(i), start.begin() + long(e)); Builder b(*layers[q.parts[i].layer], piece, *this); size_t const had = turns.size(); b.run(from); if (mode != Mode::Car) b.byEar(from, had);
   }
   for (size_t i = 0; i < stops.size(); ++i) if (i >= quiet.size() || !quiet[i]) turns.push_back({Turn::Arrive, stops[i], stops[i]});
   if (stops.empty() || stops.back() < at - 1) { turns.push_back({Turn::Arrive, at, at}); stops.push_back(at); }
@@ -253,17 +336,19 @@ State Navigator::update(Fix const& f) {
   Pt p = project(f.lat, f.lon); double const dt = m_time < 0 ? 1 : std::clamp(f.time - m_time, 0.0, 30.0); double const acc = std::clamp(f.accuracy, 0.0, 100.0);
   double v = f.speed; if (v < 0 && m_fixTime >= 0 && f.time - m_fixTime > .5 && f.time - m_fixTime < 5) v = std::hypot(double(p.x) - m_last.x, double(p.y) - m_last.y) * metresPerUnit(p.y) / (f.time - m_fixTime);
   if (v < 0 || v > 90) v = m_speed;
-  if (v > 2.5) m_bearing = f.bearing; else if (v > 1) m_bearing = -1;
+  double const sure = m_g.mode == Mode::Car ? 2.5 : m_g.mode == Mode::Bike ? 1.5 : .9, wrong = m_g.mode == Mode::Car ? 4 : sure;  // from which speed the direction of the receiver holds, and from which it can be a wrong one
+  if (v > sure) m_bearing = f.bearing; else if (v > sure * .4) m_bearing = -1;
   double const br = m_bearing;  // a standing car still points where it did
   m_since = m_started ? m_at + v * dt : 0;  // where we should be by now
   // The window reaches ahead as far as one can have driven; after a gap (tunnel) it is wider.
   double const back = 60 + m_blind * .5;
   Hit h = nearest(p, m_started ? m_at - back : 0, m_started ? m_since + 150 + acc * 2 + m_blind * .8 : std::min(3000.0, m_g.metres()), br);
   bool wide = m_blind > 0;
-  if ((h.d > 45 + acc || (br >= 0 && h.heading > 100 && v > 4)) && m_started) { Hit w = nearest(p, m_at - 5000, m_at + 8000, br); if (w.d < 20 + acc * .5 && w.heading < 45) { h = w; wide = true; } }  // lost and found again elsewhere on the route
+  if ((h.d > 45 + acc || (br >= 0 && h.heading > 100 && v > wrong)) && m_started) { Hit w = nearest(p, m_at - 5000, m_at + 8000, br); if (w.d < 20 + acc * .5 && w.heading < 45) { h = w; wide = true; } }  // lost and found again elsewhere on the route
   if (m_blind > 100) m_exit = f.time;  // the first positions after a tunnel are often far off
   double const settle = m_exit >= 0 ? std::clamp(1 - (f.time - m_exit) / 25, 0., 1.) * 40 : 0;
-  bool const bad = h.d > 28 + acc * 1.2 + settle || (br >= 0 && h.heading > 100 && v > 4);
+  if (m_first < 0) m_first = f.time; bool const turning = m_g.mode != Mode::Car && !m_g.turns.empty() && m_g.turns[0].turn == Turn::UTurn && m_at < 15 && f.time - m_first < 12;  // was just told to turn round
+  bool const bad = h.d > 28 + acc * 1.2 + settle || (br >= 0 && h.heading > 100 && v > wrong && !turning);
   m_off = bad ? m_off + (h.d > 120 + acc ? 2 : 1) : 0;
   m_speed = v; m_last = p; m_fixTime = m_time = f.time; m_est = false; m_started = true;
   if (!bad) {
@@ -291,8 +376,13 @@ State Navigator::tick(double time) {
 std::atomic<bool> Navigator::miles{false};
 State Navigator::make(double) {
   State s; s.at = m_at; s.p = m_g.pointAt(m_at, &s.bearing); s.estimated = m_est; s.road = m_g.stretch(m_at); s.left = m_g.metres() - m_at; s.seconds = m_g.seconds() - m_g.timeAt(m_at); s.arrived = s.left < (m_g.mode == Mode::Foot ? 12 : 25);
+  if (m_g.mode != Mode::Car && s.left < 45 && m_started && !m_est && std::hypot(double(m_last.x) - m_g.pts.back().x, double(m_last.y) - m_g.pts.back().y) * metresPerUnit(m_last.y) < 18) s.arrived = true;  // beside it, maybe on the other side of the street
   for (double x : m_g.stops) s.stopsLeft += x > m_at + 25;
-  while (m_next < int(m_g.turns.size()) && m_g.turns[size_t(m_next)].at <= m_at + 3) ++m_next;  // never announce a passed turn again
+  while (m_next < int(m_g.turns.size()) && m_g.turns[size_t(m_next)].at <= m_at + 3) {  // never announce a passed turn again
+    auto const& m = m_g.turns[size_t(m_next)]; int& said = m_said[size_t(m_next)];
+    if (m_g.mode != Mode::Car && said >= 1 && said < 3 && m.turn != Turn::Arrive && m_at - m.at < 8 && s.say.empty()) { said = 3; s.say.push_back({m_next, 0, -1}); m_log.push_back({m_g.pointAt(m.at), m.turn, 0, m_time}); }  // the position jumped over the place where it had to be said
+    ++m_next;
+  }
   auto it = m_g.turns.begin() + m_next;
   if (it != m_g.turns.end()) {
     s.next = int(it - m_g.turns.begin()); s.inLane = it->laneStart < it->at && m_at >= it->laneStart; s.toNext = (s.inLane ? it->at : it->laneStart) - m_at;
@@ -301,15 +391,19 @@ State Navigator::make(double) {
     double const now = std::max(28.0, m_speed * (quick ? 5 : 4)); double lim[4] = {quick ? 2000. : m_speed > 17 ? 1000. : 0, quick ? 1000. : m_speed > 17 ? 400. : 300, quick ? 400. : 100, now};
     bool const mi = miles; if (mi) { lim[0] = quick ? 1640 : m_speed > 17 ? 820 : 0; lim[1] = quick ? 820 : m_speed > 17 ? 370 : 280; lim[2] = quick ? 370 : 95; }
     if (m_g.mode != Mode::Car) { bool const bike = m_g.mode == Mode::Bike; lim[0] = 0; lim[1] = bike ? 200 : 0; lim[2] = bike ? 80 : 50; lim[3] = bike ? std::max(18.0, m_speed * 4) : 12; }
+    if (m_g.mode != Mode::Car && it->alone < lim[3] + 8) lim[3] = std::max(it->alone - 4, m_g.mode == Mode::Bike ? 11. : 9.);  // a street before it where one would turn by mistake: speak behind it
     if (it->turn == Turn::Merge) lim[0] = lim[1] = lim[2] = 0; if (it->turn == Turn::Merge) lim[3] = 0;
     int level = -1; for (int k = 0; k < 4; ++k) if (lim[k] > 0 && d <= lim[k] && said < k) level = k;
+    if (m_g.mode != Mode::Car && level == 1 && d - lim[2] < m_speed * 6) level = 2;  // the next sentence would follow at once
     if (level >= 0) {
       Spoken y{s.next, 0, -1}; said = level;
       if (level < 3) { static constexpr int say[] = {50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000, 1500, 2000, 2500}, yards[] = {46, 91, 183, 274, 366, 805, 1207, 1609, 2414, 3219}; double b = 1e9; for (int q : mi ? std::span<int const>(yards) : std::span<int const>(say)) if (std::abs(q - d) < b) { b = std::abs(q - d); y.metres = q; } }
       auto n = it + 1; while (n != m_g.turns.end() && n->turn == Turn::Merge) ++n;
-      if (n != m_g.turns.end() && level >= 2 && n->at - it->at < std::max(120.0, m_speed * 9)) y.then = int(n - m_g.turns.begin());
-      if (level == 2 && d < now * 1.5) { said = 3; y.metres = 0; }  // too close for two sentences
-      s.say.push_back(y);
+      if (n != m_g.turns.end() && level >= 2 && n->at - it->at < (m_g.mode == Mode::Car ? std::max(120.0, m_speed * 9) : m_g.mode == Mode::Bike ? 45 : 25)) y.then = int(n - m_g.turns.begin());
+      if (level == 2 && d < (m_g.mode == Mode::Car ? now : lim[3]) * 1.5 && (m_g.mode == Mode::Car || it->alone > d)) { said = 3; y.metres = 0; }  // too close for two sentences
+      Pt const where = m_g.pointAt(it->at); bool old = false;
+      for (auto const& x : m_log) old |= it->turn == Turn::UTurn && x.turn == it->turn ? m_time - x.time < 20 : x.turn == it->turn && m_time - x.time < (y.metres ? 40 : 10) && y.metres >= x.metres && std::hypot(double(x.p.x) - where.x, double(x.p.y) - where.y) * metresPerUnit(where.y) < 25;  // a new route, but the same turn
+      if (!old || m_g.mode == Mode::Car) { s.say.push_back(y); m_log.push_back({where, it->turn, y.metres, m_time}); if (m_log.size() > 12) m_log.erase(m_log.begin()); }
     }
   }
   auto h = std::find_if(m_g.hints.begin(), m_g.hints.end(), [&](LaneHint const& x) { return x.at > m_at + 3; });

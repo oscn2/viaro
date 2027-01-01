@@ -2,6 +2,7 @@
 #include "hours.h"
 #include "zones.h"
 #include "../tools/limit.h"
+#include "../tools/ear.h"
 #include "../src/api.h"
 #include "../src/geom.h"
 #include "../src/guide.h"
@@ -179,7 +180,13 @@ int main(int c, char** v) {
     CHECK(legal > 2000 && !bad); double const flat = Trip(all, pq, -1, f).guide().seconds(); CHECK(flat > 1500 && flat < 4000); CHECK(Trip(cars, pq, -1, {}).guide().seconds() < flat / 3);
     Pt const at = project(pq[0], pq[1]); uint32_t const tx = uint32_t(at.x) >> 17, ty = uint32_t(at.y) >> 17; std::vector<int16_t> hill(65536); for (int i = 0; i < 65536; ++i) hill[size_t(i)] = int16_t(500 + (255 - i / 256) * 4); for (uint32_t i = 0; i < 9; ++i) heights().put(tx - 1 + i % 3, ty - 1 + i / 3, hill);
     CHECK(std::abs(heights().at(at) - 500) < 1100 && heights().at({5, 5}) == Heights::kUnknown); Trip up(all, pq, -1, f); CHECK(up.guide().seconds() > flat + 60); CHECK(up.json().find("\"up\":0,") == std::string::npos); heights().clear(); CHECK(std::abs(Trip(all, pq, -1, f).guide().seconds() - flat) < 1); CHECK(throws([] { heights().put(1, 1, std::vector<int16_t>(5)); }));
-    Trip w(all, pq, -1, f); auto const l = w.line(); int off = 0, said = 0; double t = 0; for (size_t i = 0; i + 3 < l.size(); i += 3, t += 8) { auto j = w.update({l[i], l[i + 1], 1.3, -1, 6, t}); off += j.find("\"off\":1") != std::string::npos; said += j.find("\"say\":[[") != std::string::npos; } CHECK(!off && said > 1); }
+    Trip w(all, pq, -1, f); auto const l = w.line(); int off = 0, said = 0; double t = 0; for (size_t i = 0; i + 3 < l.size(); i += 3, t += 8) { auto j = w.update({l[i], l[i + 1], 1.3, -1, 6, t}); off += j.find("\"off\":1") != std::string::npos; said += j.find("\"say\":[[") != std::string::npos; }CHECK(!off && said > 1);
+    // who rides away from the route is told once to turn round, and who goes on all the same gets another way
+    { Trip r1(all, pq, -1, b); auto const& g = r1.guide(); double br, la, lo; Pt const mid = g.pointAt(g.metres() / 2, &br); unproject(mid, la, lo); std::vector<double> const from{la, lo, pq[2], pq[3]}; double const back = std::fmod(br + 180, 360);
+      Trip fwd(all, from, br, b), r2(all, from, back, b); CHECK(fwd.guide().turns[0].turn != Turn::UTurn); int rounds = r2.guide().turns[0].turn == Turn::UTurn; std::string const j = r2.update({la, lo, 5, back, 6, 1}); CHECK(rounds == (j.find("\"say\":[[0,0") != std::string::npos));
+      Trip r3(all, from, back, b, nullptr, {}, &r2); std::string const j3 = r3.update({la, lo, 5, back, 6, 6}); if (rounds && r3.guide().turns[0].turn == Turn::UTurn) CHECK(j3.find("\"say\":[[0,0") == std::string::npos); CHECK(r3.guide().metres() >= r2.guide().metres() - 1); }
+    // by the voice alone
+    for (Mode m : {Mode::Bike, Mode::Foot}) { auto const e = ear::many(reg, m, 60, 5); std::printf("by ear: %d rides, %d without a mistake, %d arrived, lost %d times\n", e.rides, e.clean, e.arrived, e.lost); CHECK(e.rides > 50 && e.arrived * 100 > e.rides * 88 && e.clean * 100 > e.rides * 45); } }
   // lines of equal height: a cone, a plain, holes and nonsense
   { int const n = 64, m = n + 4; std::vector<float> h(size_t(m * m)); for (int y = 0; y < m; ++y) for (int x = 0; x < m; ++x) h[size_t(y * m + x)] = float(1010 - 12 * std::hypot(x - m / 2., y - m / 2.));
     std::string const t = contourTile(h, n, 100); CHECK(t.size() > 200 && t.find("contour") != std::string::npos && t.find("ele") != std::string::npos); CHECK(mergeTiles({t}).size() > 100);

@@ -3,7 +3,7 @@
 #include "overlay.h"
 #include <memory>
 namespace viaro {
-struct RouteOptions { bool noMotorway = false, noToll = false, noFerry = false, noUnpaved = false; Mode mode = Mode::Car; auto operator<=>(RouteOptions const&) const = default; };
+struct RouteOptions { bool noMotorway = false, noToll = false, noFerry = false, noUnpaved = false; Mode mode = Mode::Car; uint16_t back = 0; auto operator<=>(RouteOptions const&) const = default; };  // back: seconds that turning round at the start counts, 0: the usual
 
 struct Snap { uint32_t edge; double along; Pt p; double metres; };  // along: 0..1 from the edge's start
 
@@ -63,5 +63,7 @@ private:
 // A route that begins against the driving direction: adds the way to a place for turning round.
 void turnFirst(Roads const& r, Router const& q, RouteResult& res, double heading);
 double edgeSpeed(RoadAttr const& a, int dir, uint8_t curve, Mode mode = Mode::Car);  // expected km/h
+// Degrees from road a into road b as someone sees it: where the next 20 m lead, not the first step. > 0: right.
+int seenAngle(Roads const& r, Half a, Half b);
 inline bool usable(RoadAttr const& a, int dir, Mode m) { return a.flags & (m == Mode::Car ? (dir ? Backward : Forward) : m == Mode::Foot ? Foot : (dir ? BikeBackward : BikeForward)); }
 }  // namespace viaro

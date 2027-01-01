@@ -13,14 +13,14 @@ struct Sign { std::string to, ref; bool motorway = false, trunk = false; };  // 
 struct Maneuver {
   Turn turn; double at = 0; double laneStart = 0;                      // metres from the start; laneStart < at for exit lanes
   int exit = 0, angle = 0; std::string name, ref, exitRef, exitName;   // exit: number in a roundabout
-  Sign sign, other; std::vector<Lane> lanes; bool lanesGuessed = false, needed = false;  // needed: another road goes straighter here
+  Sign sign, other; std::vector<Lane> lanes; bool lanesGuessed = false, needed = false; double alone = 1e9;  // alone: metres back to a place where the same words would fit too; needed: another road goes straighter here
 };
 struct LaneHint { double at; std::vector<Lane> lanes; Sign through, exit; std::string exitRef, exitName; };  // no manoeuvre, but choose the right lane
 struct Stretch { double from; uint8_t cls, limit; uint16_t flags; std::string_view name, ref, hours{}; uint8_t direction = 0; };  // texts lie in the region files
 
 class Guide {  // immutable; one per route
 public:
-  Guide(std::span<Roads const* const> layers, RouteResult const& route, std::vector<double> const& stops, std::vector<uint8_t> const& quiet = {});  // quiet: 1 for stops where nobody arrives, areas driven through
+  Guide(std::span<Roads const* const> layers, RouteResult const& route, std::vector<double> const& stops, std::vector<uint8_t> const& quiet = {}, Mode mode = Mode::Car);  // quiet: 1 for stops where nobody arrives, areas driven through
   Guide(Roads const& r, RouteResult const& route, std::vector<double> const& stops);
   std::vector<Pt> pts; std::vector<double> dist, time;  // cumulative metres and seconds per point
   std::vector<Maneuver> turns; std::vector<LaneHint> hints; std::vector<Stretch> stretches; std::vector<double> stops;
@@ -34,6 +34,7 @@ public:
 };
 
 struct Fix { double lat, lon, speed, bearing, accuracy, time; };  // speed, bearing < 0 when unknown; time in seconds
+struct Said { Pt p; Turn turn; int metres; double time; };       // what was said, for the next route after a wrong turn
 struct Spoken { int turn, metres, then; };                       // metres 0: now; then: a second turn right after, or -1
 struct State {
   double at = 0; Pt p{}; double bearing = 0; bool offRoute = false, estimated = false, arrived = false; int stopsLeft = 0;
@@ -45,11 +46,14 @@ public:
   State update(Fix const& f);
   State tick(double time);  // no position arrived: move on along the route (tunnel)
   static std::string json(State const& s);
+  void adopt(std::vector<Said> s) { m_log = std::move(s); }
+  std::vector<Said> const& log() const { return m_log; }
+  double reached() const { return m_at; }
   static std::atomic<bool> miles;  // where signs are in miles: instructions come at round yards and miles
 private:
   State make(double time); struct Hit { double at, d, heading; };
   Hit nearest(Pt p, double from, double to, double bearing) const;
-  Guide const& m_g; double m_at = 0, m_speed = 0, m_time = -1, m_fixTime = -1, m_since = 0; Pt m_last{}; int m_off = 0; bool m_started = false, m_est = false; std::vector<int> m_said; double m_blind = 0, m_pace = 1, m_exit = -1, m_bearing = -1; int m_next = 0;
+  Guide const& m_g; double m_at = 0, m_speed = 0, m_time = -1, m_fixTime = -1, m_since = 0; Pt m_last{}; int m_off = 0; bool m_started = false, m_est = false; std::vector<int> m_said; double m_blind = 0, m_pace = 1, m_exit = -1, m_bearing = -1; int m_next = 0; std::vector<Said> m_log; double m_first = -1;
   double expected(double at) const;
 };
 }  // namespace viaro

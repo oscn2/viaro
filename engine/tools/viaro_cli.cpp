@@ -1,4 +1,6 @@
+#include <fstream>
 #include "limit.h"
+#include "ear.h"
 #include "hours.h"
 #include <functional>
 #include <map>
@@ -72,6 +74,33 @@ int main(int c, char** v) try {
     Traffic t; t.load(v[5]); MappedFile f(v[6]); std::printf("%zu messages\n", t.feed({reinterpret_cast<char const*>(f.data()), f.size()}, true)); double const now = c > 7 ? parseIsoTime(v[7]) : double(std::time(nullptr)); auto n = t.now(now);
     for (auto const& i : n->list) std::printf("%s %s %d->%d both %d delay %d %s\n", i.id.c_str(), kTroubleNames[size_t(i.kind)], i.from, i.to, i.both, i.delay, i.de.c_str());
     for (auto const& w : {std::shared_ptr<TrafficNow const>(), n}) { auto t0 = std::chrono::steady_clock::now(); Trip q(r, {a, b, x, y}, -1, {}, w); std::printf("%s: %.1f km %.0f min (%.0f ms) %s\n", w ? "with traffic" : "without", q.guide().metres() / 1000, q.guide().seconds() / 60, std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() * 1e3, q.troubles(*n, 0).c_str()); }
+    return 0;
+  }
+  if (cmd == "ride" && c >= 5) {  // ride bike|foot|car fixes.txt file... : a real trip again, recalculated like the app does. Lines "seconds lat lon speed bearing accuracy"; what is said, when, and where the route was lost
+    std::vector<std::shared_ptr<Region const>> r; for (int i = 4; i < c; ++i) r.push_back(std::make_shared<Region const>(v[i])); RouteOptions o; std::string const way = v[2]; o.mode = way == "foot" ? Mode::Foot : way == "bike" ? Mode::Bike : Mode::Car;
+    if (char const* dir = std::getenv("VIARO_HEIGHTS")) for (auto const& e : std::filesystem::directory_iterator(dir)) { unsigned hx, hy; if (std::sscanf(e.path().filename().c_str(), "%u-%u.bin", &hx, &hy) != 2) continue; MappedFile f(e.path().string()); std::vector<int16_t> h(f.size() / 2); std::memcpy(h.data(), f.data(), h.size() * 2); heights().put(hx, hy, std::move(h)); }
+    std::vector<Fix> fx; { std::ifstream in(v[3]); Fix f; while (in >> f.time >> f.lat >> f.lon >> f.speed >> f.bearing >> f.accuracy) fx.push_back(f); } if (fx.size() < 2) return 1;
+    auto all = std::make_shared<Atlas const>(r, o.mode != Mode::Car); double tla = fx.back().lat, tlo = fx.back().lon; if (char const* t = std::getenv("VIARO_TO")) std::sscanf(t, "%lf,%lf", &tla, &tlo);
+    std::unique_ptr<Trip> trip; double last = -99; int routes = 0, said = 0, lost = 0;
+    auto plan = [&](Fix const& f) { try { trip = std::make_unique<Trip>(all, std::vector<double>{f.lat, f.lon, tla, tlo}, f.speed > (o.mode == Mode::Car ? 2 : 1) ? f.bearing : -1, o, nullptr, std::vector<double>{}, trip.get()); ++routes; } catch (Error const& e) { std::printf("%.0f no route: %s\n", f.time, e.what()); } };
+    plan(fx[0]); if (!trip) return 1; if (std::getenv("VIARO_LIST")) for (auto const& m : trip->guide().turns) { double la, lo; unproject(trip->guide().pointAt(m.at), la, lo); std::printf("T %.0f %s %d %s %.5f,%.5f\n", m.at, kTurnNames[size_t(m.turn)], m.angle, m.name.c_str(), la, lo); }
+    auto field = [](std::string const& j, char const* k) { size_t const i = j.find(std::string("\"") + k + "\":"); return i == std::string::npos ? 0. : std::atof(j.c_str() + i + std::strlen(k) + 3); };
+    for (auto const& f : fx) for (int again = 0; again < 2; ++again) {
+      std::string const j = trip->update(f); bool const off = field(j, "off") > 0; auto const& g = trip->guide();
+      size_t i = j.find("\"say\":["); i += 7; while (j[i] == '[') { int t, m, n; std::sscanf(j.c_str() + i, "[%d,%d,%d]", &t, &m, &n); auto const& x = g.turns[size_t(t)]; double la, lo; unproject(g.pointAt(x.at), la, lo); ++said;
+        std::printf("SAY %.0f %.6f %.6f %.1f | %d %s %d | %s | %s %.0f | %.6f %.6f\n", f.time, f.lat, f.lon, f.speed, m, kTurnNames[size_t(x.turn)], x.angle, n >= 0 ? kTurnNames[size_t(g.turns[size_t(n)].turn)] : "-", x.name.empty() ? "-" : x.name.c_str(), field(j, "to"), la, lo); i = j.find(']', i) + 1; if (j[i] == ',') ++i; }
+      if (std::getenv("VIARO_EACH")) std::printf("AT %.0f %.6f %.6f %.1f %.0f off %d at %.0f next %.0f\n", f.time, f.lat, f.lon, f.speed, f.bearing, off, field(j, "at"), field(j, "to"));
+      if (field(j, "done") > 0) { std::printf("DONE %.0f\n", f.time); goto over; }
+      if (!off || f.time - last < 5) break; last = f.time; ++lost; std::printf("LOST %.0f %.6f %.6f %.1f\n", f.time, f.lat, f.lon, f.speed); plan(f); }
+    over: std::printf("SUM %zu fixes, %d sentences, %d routes, %d times lost\n", fx.size(), said, routes, lost); return 0;
+  }
+  if (cmd == "ear" && c == 6) return ear::main(*v[2] == 'f' ? Mode::Foot : Mode::Bike, std::atoi(v[3]), unsigned(std::atoi(v[4])), v[5]);  // ear bike|foot n seed file : random rides led by the voice alone
+  if (cmd == "near" && c == 5) {  // near file lat,lon metres : the ways there for bicycle and foot, for drawing: class flags name | lat lon ...
+    Region g(v[2]); Roads const& r = g.paths; double la, lo; if (r.empty() || std::sscanf(v[3], "%lf,%lf", &la, &lo) != 2) return 1; Pt const at = project(la, lo); double const reach = std::atof(v[4]) / metresPerUnit(at.y);
+    for (uint32_t e = 0; e < r.edges.size(); ++e) {
+      auto const& n = r.nodes[r.edges[e].from]; if (std::hypot(double(n.x) - at.x, double(n.y) - at.y) > reach + 500 / metresPerUnit(at.y)) continue;
+      std::vector<Pt> l; r.shape(e * 2, l); if (std::none_of(l.begin(), l.end(), [&](Pt u) { return std::hypot(double(u.x) - at.x, double(u.y) - at.y) < reach; })) continue;
+      auto const& a = r.attr(e * 2); std::printf("%d %d %s |", a.cls, a.flags, std::string(r.str(a.name)).c_str()); for (Pt u : l) { double x, y; unproject(u, x, y); std::printf(" %.6f %.6f", x, y); } std::printf("\n"); }
     return 0;
   }
   if (cmd == "track" && c >= 5) {  // track file lat,lon lat,lon [more files] : "seconds lat lon speed bearing tunnel" once per second, for simulated drives

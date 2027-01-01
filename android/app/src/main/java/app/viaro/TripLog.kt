@@ -41,6 +41,12 @@ class TripLog(private val c: Context, private val settings: Settings) {
     }
     /** The destination, also when it changes on the way. */
     fun call(name: String) { if (id != 0L) waiting.append("n ").append(name.replace('\n', ' ')).append('\n') }
+    /** What was spoken and where, to understand later why somebody went wrong. */
+    fun said(s: NavState, t: Trip, y: Say) {
+        fun what(i: Int): String? { val m = t.turns.getOrNull(i) ?: return null; return m.type.replace('_', ' ') + (if (m.exit > 0) " ${m.exit}" else "") }
+        val m = what(y.turn) ?: return; val then = what(y.then); said(s, (if (y.metres > 0) "${y.metres} m: " else "") + m + (if (then != null) ", then $then" else ""))
+    }
+    fun said(s: NavState, text: String) { if (id != 0L && (s.lat != 0.0 || s.lon != 0.0)) waiting.append(String.format(java.util.Locale.ROOT, "s %d %.6f %.6f %s\n", System.currentTimeMillis(), s.lat, s.lon, text.replace('\n', ' '))) }
     fun at(s: NavState, speed: Double) {
         if (id == 0L || s.lat == 0.0 && s.lon == 0.0) return; val now = System.currentTimeMillis()
         if (now - last < 900 || now - last < 5000 && metresBetween(lat, lon, s.lat, s.lon) < 8) return
@@ -68,7 +74,9 @@ class TripLog(private val c: Context, private val settings: Settings) {
     fun gpx(x: Logged, to: Uri, height: (Moment) -> Double?) {
         fun e(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
         (c.contentResolver.openOutputStream(to, "wt") ?: throw IOException("cannot write the file")).bufferedWriter().use { o ->
-            o.write("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<gpx version=\"1.1\" creator=\"Viaro\" xmlns=\"http://www.topografix.com/GPX/1/1\"><trk><name>${e(x.name)}</name><trkseg>\n")
+            o.write("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<gpx version=\"1.1\" creator=\"Viaro\" xmlns=\"http://www.topografix.com/GPX/1/1\">\n")
+            try { log(x.id).forEachLine { t -> val p = t.split(' ', limit = 5); if (p.size == 5 && p[0] == "s") { val w = p[1].toLongOrNull(); val a = p[2].toDoubleOrNull(); val b = p[3].toDoubleOrNull(); if (w != null && a != null && b != null) o.write("<wpt lat=\"$a\" lon=\"$b\"><time>${Instant.ofEpochMilli(w)}</time><name>${e(p[4])}</name></wpt>\n") } } } catch (_: IOException) {}
+            o.write("<trk><name>${e(x.name)}</name><trkseg>\n")
             for (p in moments(x)) { o.write("<trkpt lat=\"${p.lat}\" lon=\"${p.lon}\">"); if (!p.tunnel) height(p)?.let { o.write("<ele>${it.toInt()}</ele>") }; o.write("<time>${Instant.ofEpochMilli(p.time)}</time></trkpt>\n") }
             o.write("</trkseg></trk></gpx>\n") }
     }

@@ -40,7 +40,8 @@ public:
   Trip(std::shared_ptr<Region const> r, std::vector<double> const& points, double heading, RouteOptions const& o, std::shared_ptr<TrafficNow const> traffic = nullptr, std::vector<double> const& areas = {}) : Trip(std::make_shared<Atlas const>(std::vector{std::move(r)}), points, heading, o, std::move(traffic), areas) {}
   // points: lat, lon, ... start, stops, destination. Throws Error with "no route" when there is none.
   // areas: for each place after the start 0, or the metres around it that are enough to come through (never the last).
-  Trip(std::shared_ptr<Atlas const> all, std::vector<double> const& points, double heading, RouteOptions const& o, std::shared_ptr<TrafficNow const> traffic = nullptr, std::vector<double> const& areas = {});
+  Trip(std::shared_ptr<Atlas const> all, std::vector<double> const& points, double heading, RouteOptions const& o, std::shared_ptr<TrafficNow const> traffic = nullptr, std::vector<double> const& areas = {}, Trip const* before = nullptr);
+  // before: the trip that was left by mistake; by bicycle and on foot the new one does not say the same again, and does not insist on turning back.
   // Messages ahead of the driver as JSON; `new` marks those the route was not calculated with.
   std::string troubles(TrafficNow const& t, double at) const;
   std::string json() const;  // with "cams": [[metres from the start, limit, number], ...]
@@ -51,6 +52,6 @@ public:
   static std::atomic<int64_t> clock;  // seconds since 1970 instead of now, for tests
 private:
   std::string fees() const;  // tolls and charged zones on the way, as JSON
-  std::shared_ptr<Atlas const> m_all; std::unique_ptr<Guide> m_guide; std::mutex m_m; std::unique_ptr<Navigator> m_nav; double m_up = 0, m_down = 0; std::vector<std::string> m_known; std::string m_avoided; std::vector<CameraAhead> m_cams; std::vector<std::shared_ptr<Region const>> m_used;
+  std::shared_ptr<Atlas const> m_all; std::unique_ptr<Guide> m_guide; std::mutex mutable m_m; std::unique_ptr<Navigator> m_nav; double m_up = 0, m_down = 0; int m_ignored = 0; bool m_round = false; std::vector<std::string> m_known; std::string m_avoided; std::vector<CameraAhead> m_cams; std::vector<std::shared_ptr<Region const>> m_used;
 };
 }  // namespace viaro

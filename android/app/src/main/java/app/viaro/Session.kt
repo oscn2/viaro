@@ -153,12 +153,12 @@ class Session(private val app: ViaroApp) {
     private fun drop() { work?.cancel(); (_mode.value as? Mode.Preview)?.trip?.close() }
 
     @Volatile private var why = R.string.no_route
-    private suspend fun calculate(from: Fix, targets: List<Place>): Trip? = withContext(finder) {
+    private suspend fun calculate(from: Fix, targets: List<Place>, left: Trip? = null): Trip? = withContext(finder) {
         val p = DoubleArray(2 + targets.size * 2); p[0] = from.lat; p[1] = from.lon; targets.forEachIndexed { i, t -> p[2 + i * 2] = t.lat; p[3 + i * 2] = t.lon }
         val dark = (p.indices step 2).any { !app.regions.known(p[it], p[it + 1]) }; why = if (dark) R.string.no_map_there else R.string.no_route
         if (dark) return@withContext null  // the engine would take the nearest road it knows, which may be far off
         val way = app.settings.move; if (way != 0) { if ((p.indices step 2).any { i -> app.regions.all.value.none { it.paths && Engine.detailed(it.handle, p[i], p[i + 1]) } }) { why = R.string.paths_missing; return@withContext null }; if (app.settings.relief) try { app.relief.feed(p) } catch (e: Exception) { Log.w("viaro", "heights: ${e.message}") } }
-        try { val h = Engine.route(app.regions.roads(), p, DoubleArray(targets.size) { targets[it].area.toDouble() }, if (from.speed > 2) from.bearing else -1.0, app.settings.avoid); try { Trip(h, targets, way) } catch (e: Exception) { Engine.closeTrip(h); throw e } }
+        try { val h = Engine.route(app.regions.roads(), p, DoubleArray(targets.size) { targets[it].area.toDouble() }, if (from.speed > (if (way == 0) 2.0 else 1.0)) from.bearing else -1.0, app.settings.avoid, left?.handle ?: 0); try { Trip(h, targets, way) } catch (e: Exception) { Engine.closeTrip(h); throw e } }
         catch (e: Exception) { Log.w("viaro", "route: ${e.message}"); null }
     }
     /** A trip for which maps are missing, maybe only on the way. */
@@ -240,7 +240,7 @@ class Session(private val app: ViaroApp) {
             val s = withContext(engine) { try { NavState.of(call(t)) } catch (e: Exception) { Log.w("viaro", "trip: ${e.message}"); null } } ?: return@launch
             if ((_mode.value as? Mode.Driving)?.trip !== t) return@launch  // replaced meanwhile
             _nav.value = s; _road.value = Road(s.name, s.ref, s.limit); app.trips.at(s, app.locator.fix.value?.speed ?: 0.0); see(t, s)
-            if (!rerouting.value) { s.say.forEach { app.voice.turn(t, it) }; if (s.say.isEmpty() && (s.next < 0 || s.toNext > 700 || s.toNext < 0)) warn(s.at) }
+            if (!rerouting.value) { s.say.forEach { app.voice.turn(t, it); app.trips.said(s, t, it) }; if (s.say.isEmpty() && (s.next < 0 || s.toNext > 700 || s.toNext < 0)) warn(s.at) }
             cameras(t, s)
             if (!s.estimated) speed(app.locator.fix.value?.speed ?: 0.0, s.limit)
             if (System.currentTimeMillis() - noted > 60_000) { noted = System.currentTimeMillis(); remember(remaining(t)) }
@@ -259,10 +259,10 @@ class Session(private val app: ViaroApp) {
     private fun reroute(targets: List<Place>, wanted: Boolean) {
         val now = SystemClock.elapsedRealtimeNanos() / 1e9; val f = app.locator.fix.value ?: return
         if (rerouting.value) { if (wanted) waiting = targets; return }; if (!wanted && now - lastReroute < 5) return
-        lastReroute = now; rerouting.value = true
+        lastReroute = now; rerouting.value = true; _nav.value?.let { app.trips.said(it, if (wanted) "other stops" else "off the route") }
         if (!wanted && now - spokenReroute > 60) { spokenReroute = now; app.voice.rerouting() }
         scope.launch {
-            val t = calculate(f, targets); rerouting.value = false; val more = waiting; waiting = null
+            val t = calculate(f, targets, if (wanted) null else (_mode.value as? Mode.Driving)?.trip); rerouting.value = false; val more = waiting; waiting = null
             if (more != null && driving) { t?.close(); reroute(more, true); return@launch }  // the driver changed something meanwhile
             draft.value = null
             val old = (_mode.value as? Mode.Driving)?.trip; if (old == null) { t?.close(); return@launch }

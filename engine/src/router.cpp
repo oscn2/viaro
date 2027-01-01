@@ -21,7 +21,8 @@ double edgeSpeed(RoadAttr const& a, int dir, uint8_t curve, Mode mode) {
 
 Router::Router(Roads const& r, Router const* share) : m_r(r) { if (share) m_weights = share->m_weights; else { m_weights = std::make_shared<Weights>(); m_weights->w = ZeroArray<uint32_t>(r.edges.size() * 2); } }
 
-void Router::weigh(RouteOptions const& o) {
+void Router::weigh(RouteOptions const& wish) {
+  RouteOptions o = wish; o.back = 0;  // matters only where a route starts
   uint32_t const v = o.mode == Mode::Car ? 0 : heights().version.load(); if (o == m_o && v == m_seen) return; m_seen = v; m_o = o; m_weights->w.release(); m_avoid.clear(); }
 
 static bool avoided(RoadAttr const& a, RouteOptions const& o) { return (o.noMotorway && a.cls <= MotorwayLink) || (o.noToll && a.flags & Toll) || (o.noUnpaved && a.flags & Unpaved) || (o.noFerry && (a.cls == Ferry || a.cls == CarTrain)); }
@@ -280,7 +281,7 @@ RouteResult routeAcross(std::span<NetLayer> layers, Pt from, Pt to, double headi
   for (auto const& [l, s] : a) for (uint32_t d = 0; d < 2; ++d) {
     Router const& r = *layers[l].router; Half h = s.edge * 2 + d; uint32_t const w = r.cost(h); if (w >= kNever || (going && h != going->half)) continue; double left = d ? s.along : 1 - s.along; uint32_t c = uint32_t(w * left) + off(s.metres);
     if (heading >= 0 && !going) { std::vector<Pt> pts; r.m_r.shape(h, pts); size_t k = 0; double bd = 1e18; for (size_t i = 0; i + 1 < pts.size(); ++i) { double q = std::hypot(double(pts[i].x + pts[i + 1].x) / 2 - s.p.x, double(pts[i].y + pts[i + 1].y) / 2 - s.p.y); if (q < bd) { bd = q; k = i; } }
-      double br = std::atan2(double(pts[k + 1].x) - pts[k].x, double(pts[k].y) - pts[k + 1].y) * 57.29578; double df = std::abs(std::remainder(br - heading, 360)); if (df > 100) c += r.m_r.open(h ^ 1) ? 9000 : 400000;  // nobody drives the wrong way on a one-way road: it is the other carriageway
+      double br = std::atan2(double(pts[k + 1].x) - pts[k].x, double(pts[k].y) - pts[k + 1].y) * 57.29578; double df = std::abs(std::remainder(br - heading, 360)); if (o.mode != Mode::Car) c += df > 100 ? (o.back ? o.back : 30) * 100u : df > 50 ? 500 : 0; else if (df > 100) c += r.m_r.open(h ^ 1) ? 9000 : 400000;  // nobody drives the wrong way on a one-way road: it is the other carriageway
       else if (df > 50) c += 2000; }
     relax(relax, false, l, h, c, kRoot);
     for (auto const& [m, t] : b) if (m == l && t.edge == s.edge && meets(l, s.edge)) { double e = d ? 1 - t.along : t.along, st = d ? 1 - s.along : s.along; if (e >= st) { uint32_t x = c - uint32_t(w * left) + uint32_t(w * (e - st)) + off(t.metres); if (x < best) { best = x; bestF = h; bestL = l; direct = true; } } }
@@ -333,6 +334,18 @@ RouteResult routeAcross(std::span<NetLayer> layers, Pt from, Pt to, double headi
   if (area) { size_t i = 0; while (i < res.parts.size() && !meets(res.parts[i].layer, res.parts[i].half >> 1)) ++i; res.pass = i < res.parts.size() ? i : res.parts.size() / 2; }  // there is one, unless a border swallowed it
   return res;
 }
+int seenAngle(Roads const& r, Half a, Half b) {
+  auto aim = [&](Half h, double want) {  // from the start of h
+    std::vector<Pt> l; r.shape(h, l); Pt const from = l[0]; double const mpu = metresPerUnit(from.y); Pt to = l.back(); double left = want / mpu;
+    for (int n = 0;; ++n) {
+      bool full = false; for (size_t i = 1; i < l.size(); ++i) { double const dx = double(l[i].x) - l[i - 1].x, dy = double(l[i].y) - l[i - 1].y, m = std::hypot(dx, dy); if (m >= left) { to = {int32_t(l[i - 1].x + dx * left / std::max(m, 1e-9)), int32_t(l[i - 1].y + dy * left / std::max(m, 1e-9))}; full = true; break; } left -= m; to = l[i]; }
+      if (full || n > 3) break; auto const o = r.out(r.head(h)); if (o.size() != 2) break; h = o[0] == (h ^ 1) ? o[1] : o[0]; l.clear(); r.shape(h, l);
+    }
+    return std::atan2(double(to.x) - from.x, double(from.y) - to.y) * 57.29578;
+  };
+  return int(std::lround(std::remainder(aim(b, 20) - (aim(a ^ 1, 15) + 180), 360)));
+}
+
 // The driver cannot turn on the spot: first a bit further ahead, then round, then back over the same road.
 void turnFirst(Roads const& r, Router const& q, RouteResult& res, double heading) {
   if (heading < 0 || res.parts.empty()) return; RoutePart const first = res.parts[0]; Half h = first.half ^ 1; if (!r.open(h)) return;
