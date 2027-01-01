@@ -269,9 +269,9 @@
     <string name="paths">Velo und zu Fuss</string>
     <string name="paths_load">Wege laden</string>
     <string name="paths_missing">Die Karte hat hier noch keine Wege für Velo und zu Fuss.</string>
-    <string name="paths_text">Die Karte %1$s hat noch keine Wege für Velo und zu Fuss. Sie wird neu geladen und etwa %2$s grösser.</string>
+    <string name="paths_text">Die Karte %1$s hat noch keine Wege für Velo und zu Fuss. Sie wird nochmals heruntergeladen (etwa %2$s) und etwa %3$s grösser.</string>
     <string name="paths_loading">Die Wege für %s werden geladen. Sie können Viaro weiter benutzen.</string>
-    <string name="paths_setting">Karten bekommen die Wege mit der nächsten Aktualisierung und sind dann etwa 40 % grösser.</string>
+    <string name="paths_setting">Neue Karten kommen mit den Wegen und sind etwa 40 % grösser. Vorhandene Karten bekommen sie mit der nächsten Aktualisierung.</string>
     <string name="by_train">Zug und Bus</string>
     <string name="ride_there">Verbindungen</string>
     <string name="ride_notice">Braucht Internet. Start und Ziel gehen an den Fahrplandienst.</string>
@@ -420,4 +420,15 @@
     <string name="photo_of">Foto vom %s</string>
     <string name="photo_place">Diesen Ort zeigen</string>
     <plurals name="photos_here"><item quantity="one">%d Foto</item><item quantity="other">%d Fotos</item></plurals>
+    <string name="paths_with">Mit Wegen für Velo und zu Fuss (etwa 40 % grösser)</string>
+    <string name="photos_hide">Fotos ausblenden</string>
+    <string name="photos_open">Fotos zeigen</string>
+    <string name="look_map">Farben der Karte</string>
+    <string name="look_all">Farben der App</string>
+    <string name="look_app">Wie die App</string>
+    <string name="look_phone">Wie das Handy</string>
+    <string name="look_light">Hell</string>
+    <string name="look_dark">Dunkel</string>
+    <string name="thanks">Die Kartendaten stammen von Freiwilligen bei OpenStreetMap. Geofabrik bietet sie gratis zum Herunterladen an und bittet, OpenStreetMap zu unterstützen.</string>
+    <string name="donate">Für OpenStreetMap spenden</string>
 </resources>

@@ -53,12 +53,15 @@ import kotlinx.coroutines.withContext
                 row("pin", stringResource(R.string.set_flags), stringResource(WAYS[s.flagWay.coerceIn(0, 2)])) { sub = "flags" }
                 if (app.edits.possible) row("person", stringResource(R.string.osm_account), user.ifEmpty { off }) { sub = "osm" }
                 HorizontalDivider(Modifier.padding(vertical = 6.dp))
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), Arrangement.spacedBy(6.dp)) { Text(stringResource(R.string.thanks), style = MaterialTheme.typography.bodySmall)
+                    OutlinedButton({ try { c.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://supporting.openstreetmap.org/donate/"))) } catch (_: android.content.ActivityNotFoundException) {} }) { Text(stringResource(R.string.donate)) } }
                 Text("Viaro ${BuildConfig.VERSION_NAME}\n© OpenStreetMap contributors (ODbL)\n© Mapterhorn (mapterhorn.com/attribution)", Modifier.padding(16.dp, 6.dp), style = MaterialTheme.typography.bodySmall)
             } else Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), Arrangement.spacedBy(10.dp)) { when (sub) {
                 "map" -> { var hills by remember { mutableStateOf(s.relief) }; val loading by app.relief.progress.collectAsStateWithLifecycle(); val wrong by app.relief.wrong.collectAsStateWithLifecycle()
                     switch(R.string.relief, hills) { hills = it; app.relief.switch(it) }; small(stringResource(R.string.relief_text))
                     if (hills) { loading?.let { Text(stringResource(R.string.relief_loading, it)); LinearProgressIndicator({ it / 100f }, Modifier.fillMaxWidth()) }
                         when (val w = wrong) { is Relief.Wrong.Space -> Text(stringResource(R.string.relief_space, android.text.format.Formatter.formatShortFileSize(c, w.needed)), color = MaterialTheme.colorScheme.error); Relief.Wrong.Net -> Text(stringResource(R.string.relief_net)); Relief.Wrong.Wifi -> Text(stringResource(R.string.relief_wifi)); null -> {} } }
+                    HorizontalDivider(); Choice(R.string.look_map, s.mapLook, listOf(R.string.look_app, R.string.look_light, R.string.look_dark)) { s.mapLook = it }; Choice(R.string.look_all, s.look, listOf(R.string.look_phone, R.string.look_light, R.string.look_dark)) { s.look = it }
                     OwnLayers(app) }
                 "route" -> { switch(R.string.paths, s.paths) { s.paths = it }; small(stringResource(R.string.paths_setting)); Text(stringResource(R.string.avoid), style = MaterialTheme.typography.titleMedium); Avoid(s) {}; Text(stringResource(R.string.units), style = MaterialTheme.typography.titleMedium); Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { UNITS.forEachIndexed { i, r -> FilterChip(s.units == i, { s.units = i }, { Text(stringResource(r)) }) } }; if (s.recent.isNotEmpty()) OutlinedButton({ s.forget() }) { Text(stringResource(R.string.forget_recent)) } }
                 "voice" -> { switch(R.string.voice_on, s.voiceOn) { s.voiceOn = it }
@@ -72,6 +75,7 @@ import kotlinx.coroutines.withContext
             } } } }
     } }
 }
+@Composable private fun Choice(title: Int, now: Int, l: List<Int>, set: (Int) -> Unit) = Column { Text(stringResource(title), style = MaterialTheme.typography.titleMedium); Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { l.forEachIndexed { i, r -> FilterChip(now == i, { set(i) }, { Text(stringResource(r)) }) } } }
 private val UNITS = listOf(R.string.units_auto, R.string.units_km, R.string.units_miles)
 private val WAYS = listOf(R.string.flag_way_off, R.string.flag_way_short, R.string.flag_way_long)
 

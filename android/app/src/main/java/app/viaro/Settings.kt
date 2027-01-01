@@ -30,7 +30,9 @@ class Settings(private val c: Context) {
         override fun setValue(thisRef: Any?, property: KProperty<*>, value: String) { v = value; p.edit().putString(key, value).apply() }
     }
     /** Maps with the network for bicycle and foot. A file, because the process that prepares maps must see it too. */
-    private val pathFile = java.io.File(c.filesDir, "paths"); private var _paths by mutableStateOf(pathFile.exists())
+    private val pathFile = java.io.File(c.filesDir, "paths"); private var _paths by mutableStateOf(false)
+    /** New users get the paths with their first map. Who already has maps keeps what was chosen. */
+    init { if (!p.contains("pathsAsked")) { if (java.io.File(c.filesDir, "regions").list().isNullOrEmpty()) pathFile.createNewFile(); p.edit().putBoolean("pathsAsked", true).apply() }; _paths = pathFile.exists() }
     var paths: Boolean get() = _paths; set(v) { _paths = v; if (v) pathFile.createNewFile() else pathFile.delete() }
     /** 0 car, 1 bicycle, 2 foot, 3 train and bus. After some hours it is the car again: nobody should get a footpath by surprise. */
     private var _way by mutableStateOf(if (System.currentTimeMillis() - p.getLong("wayAt", 0) < 3 * 3_600_000L) p.getInt("way", 0) else 0)
@@ -46,6 +48,13 @@ class Settings(private val c: Context) {
     /** Contacts with an address, and places where photos were taken, on the map. Off until the user wants it. */
     var showPeople by flag("showPeople", false)
     var showPhotos by flag("showPhotos", false)
+    /** The button on the map: the photos can be hidden for a moment without switching them off. */
+    var photosOpen by flag("photosOpen", true)
+    /** Colours of the app and of the map. App: 0 like the phone, 1 light, 2 dark. Map: 0 like the app, 1 light, 2 dark. */
+    private var _look by mutableStateOf(p.getInt("look", 0)); var look: Int get() = _look; set(v) { _look = v; p.edit().putInt("look", v).apply() }
+    private var _mapLook by mutableStateOf(p.getInt("mapLook", 0)); var mapLook: Int get() = _mapLook; set(v) { _mapLook = v; p.edit().putInt("mapLook", v).apply() }
+    fun appDark(phone: Boolean) = if (look == 0) phone else look == 2
+    fun mapDark(phone: Boolean) = if (mapLook == 0) appDark(phone) else mapLook == 2
     /** Mountains shown by light and shadow. */
     var relief by flag("relief", true)
     /** Traffic messages of the countries a route runs through. */

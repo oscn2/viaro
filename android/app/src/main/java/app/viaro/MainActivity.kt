@@ -58,7 +58,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            val scheme = if (isSystemInDarkTheme()) darkColorScheme(primary = Color(0xFFFFB068), onPrimary = Color(0xFF3B1D00), primaryContainer = Color(0xFF6B3A00), onPrimaryContainer = Color(0xFFFFDCC0), secondaryContainer = Color(0xFF333B47), onSecondaryContainer = Color(0xFFE6EAF0),
+            val scheme = if (app.settings.appDark(isSystemInDarkTheme())) darkColorScheme(primary = Color(0xFFFFB068), onPrimary = Color(0xFF3B1D00), primaryContainer = Color(0xFF6B3A00), onPrimaryContainer = Color(0xFFFFDCC0), secondaryContainer = Color(0xFF333B47), onSecondaryContainer = Color(0xFFE6EAF0),
                 surface = Color(0xFF1A1F27), surfaceContainerLow = Color(0xFF20262F), surfaceContainer = Color(0xFF20262F), surfaceContainerHigh = Color(0xFF282F3A), surfaceContainerHighest = Color(0xFF303846)) else lightColorScheme(primary = Color(0xFFB85A00), primaryContainer = Color(0xFFFFE2C8), onPrimaryContainer = Color(0xFF5A2B00), secondaryContainer = Color(0xFFE6EAF0), onSecondaryContainer = Color(0xFF1C2430),
                 surface = Color(0xFFFFFFFF), surfaceContainerLow = Color(0xFFFDFCFA), surfaceContainer = Color(0xFFF6F4F0), surfaceContainerHigh = Color(0xFFF1EEE9), surfaceContainerHighest = Color(0xFFEAE6E0))
             MaterialTheme(scheme) { Screen() }
@@ -123,7 +123,9 @@ class MainActivity : ComponentActivity() {
         var stop by remember { mutableStateOf<Place?>(null) }  // being set: the map shows it from near
         LaunchedEffect(stop) { stop?.let { p -> delay(300); val a = p.area / 111_320.0 * 1.15; if (p.area == 0) driver.goTo(p.lat, p.lon, 15.5) else (a / Math.cos(Math.toRadians(p.lat))).let { b -> driver.showAll(listOf(doubleArrayOf(p.lat - a, p.lon - b), doubleArrayOf(p.lat + a, p.lon + b)), 20) } } }
         LaunchedEffect(trip) { driver.setTrip(trip) }
-        LaunchedEffect(trip, stop == null) { if (mode is Mode.Preview && trip != null && stop == null) { delay(if (trip.targets.size > 1) 300 else 60); driver.showAll(withContext(Dispatchers.Default) { trip.piece(0.0, trip.metres) }) } }
+        LaunchedEffect(trip, stop == null) { if (mode is Mode.Preview && trip != null && stop == null) { delay(if (trip.targets.size > 1) 300 else 60); val way = withContext(Dispatchers.Default) { trip.piece(0.0, trip.metres) }; driver.showAll(way)
+            // The panel grows a moment later, with the climb for instance, and would cover the destination.
+            var seen = driver.padding; repeat(15) { delay(150); if (!driver.padding.contentEquals(seen) && !session.follow.value) { seen = driver.padding; driver.showAll(way) } } } }
         val camera by session.camera.collectAsStateWithLifecycle(); var wish by remember { mutableStateOf<Wish?>(null) }
         val troubles by session.troubles.collectAsStateWithLifecycle(); LaunchedEffect(troubles, trip, drawn) { driver.setTroubles(troubles) }
         LaunchedEffect(nav, trip) { if (mode is Mode.Driving) driver.setState(nav) }
@@ -136,7 +138,7 @@ class MainActivity : ComponentActivity() {
         // People at the same address share one sign.
         val homes = remember(people) { people.groupBy { "%.5f %.5f".format(java.util.Locale.ROOT, it.lat, it.lon) }.values.map { l -> l[0].copy(name = l.map { it.name }.filter { it.isNotEmpty() }.distinct().let { n -> if (n.size > 3) n.take(3).joinToString() + " +${n.size - 3}" else n.joinToString() }) } }
         LaunchedEffect(homes) { driver.setPeople(withContext(Dispatchers.Default) { MapDriver.points(homes, { it.lat }, { it.lon }) { it.name } }) }
-        LaunchedEffect(photos) { photosAt = emptyList(); driver.setPhotos(withContext(Dispatchers.Default) { MapDriver.points(photos, { it.lat }, { it.lon }) { "${it.id}" } }) }
+        LaunchedEffect(photos, app.settings.photosOpen) { photosAt = emptyList(); if (!app.settings.photosOpen) driver.setPhotos(null) else driver.setPhotos(withContext(Dispatchers.Default) { MapDriver.points(photos, { it.lat }, { it.lon }) { "${it.id}" } }) }
         val driving0 = mode is Mode.Driving
         val relief by app.relief.version.collectAsStateWithLifecycle(); var hills by remember { mutableIntStateOf(relief) }
         LaunchedEffect(relief) { while (session.driving && hills != relief) delay(2000); hills = relief }  // not in the middle of a trip
@@ -169,6 +171,9 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(maps) { if (!drawn) shown = maps else { val new = maps.filter { it !in shown }; val less = shown.any { o -> maps.none { it.source.id == o.source.id } }
             while (shown != maps) { if (less || lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) && driver.sees { la, lo -> new.any { Engine.detailed(it.handle, la, lo) } }) shown = maps else delay(700) } } }
         val driving = mode is Mode.Driving
+        // Clock and battery above: dark signs on a light map, whatever the phone itself looks like.
+        val night = isSystemInDarkTheme(); val above = if (page.isEmpty()) app.settings.mapDark(night) else app.settings.appDark(night)
+        LaunchedEffect(above) { androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).let { it.isAppearanceLightStatusBars = !above; it.isAppearanceLightNavigationBars = !above } }
         LaunchedEffect(driving, drawn) { driver.setCalm(driving); driver.map?.uiSettings?.isCompassEnabled = !driving }
         LaunchedEffect(driving) {
             if (Build.VERSION.SDK_INT >= 27) setShowWhenLocked(driving)
@@ -183,7 +188,7 @@ class MainActivity : ComponentActivity() {
         val den = LocalDensity.current; val side = with(den) { if (wide) 390.dp.toPx().toDouble() else 0.0 }
         SideEffect { driver.padding = if (wide) doubleArrayOf(if (topH + bottomH > 0) side else 0.0, 0.0, 0.0, 0.0) else doubleArrayOf(0.0, topH.toDouble(), 0.0, bottomH.toDouble()) }
         Box(Modifier.fillMaxSize().pointerInput(Unit) { awaitPointerEventScope { while (true) { val e = awaitPointerEvent(PointerEventPass.Initial); driver.touched(); if (e.type == PointerEventType.Press) session.stopCountdown(); if (locked()) unlock(); } } }) {
-            MapScreen(if (app.health.safeMode) 0L else if (!looked) null else shown.fold(1L) { a, m -> a * 31 + m.stamp }, driver, Modifier.fillMaxSize(), onTap = { p ->
+            MapScreen(if (app.health.safeMode) 0L else if (!looked) null else shown.fold(1L) { a, m -> a * 31 + m.stamp }, app.settings.mapDark(isSystemInDarkTheme()), driver, Modifier.fillMaxSize(), onTap = { p ->
                 session.stopCountdown()
                 app.edits.task.value?.let { app.edits.task.value = it.touched(p.latitude, p.longitude); return@MapScreen }; if (mineSet != 0L) { mineSet = 0; return@MapScreen }
                 val m = session.mode.value; if (flagId != 0L && !flagShort) { app.flags.change(flagId) { it.copy(lat = p.latitude, lon = p.longitude) }; return@MapScreen }
@@ -192,7 +197,7 @@ class MainActivity : ComponentActivity() {
                     photosAt = emptyList(); fun off(la: Double, lo: Double) = metresBetween(la, lo, p.latitude, p.longitude)
                     val mark = marks.firstOrNull { metresBetween(it.place.lat, it.place.lon, p.latitude, p.longitude) < reach * 1.6 }?.place
                         ?: homes.minByOrNull { off(it.lat, it.lon) }?.takeIf { off(it.lat, it.lon) < reach }?.let { Place(it.name, it.lat, it.lon, it.address, "contact", about = it.about) }
-                    if (mark == null && photos.isNotEmpty()) { val ids = driver.photosAt(p).toSet(); if (ids.isNotEmpty()) { val l = withContext(Dispatchers.Default) { photos.filter { it.id in ids }.sortedByDescending { it.time } }; if (l.isNotEmpty()) { session.browse(); photosAt = l; return@launch } } }
+                    if (mark == null && app.settings.photosOpen && photos.isNotEmpty()) { val ids = driver.photosAt(p).toSet(); if (ids.isNotEmpty()) { val l = withContext(Dispatchers.Default) { photos.filter { it.id in ids }.sortedByDescending { it.time } }; if (l.isNotEmpty()) { session.browse(); photosAt = l; return@launch } } }
                     if (mark == null && app.regions.looked.value && !app.health.safeMode && !app.regions.known(p.latitude, p.longitude)) { wish = Wish(p.latitude, p.longitude); return@launch }
                     val f = mark ?: withContext(Dispatchers.Default) { try { app.regions.at(p.latitude, p.longitude)?.let { r -> Engine.describe(r.handle, p.latitude, p.longitude, reach)?.let { Place.of(org.json.JSONObject(String(it))) } } } catch (_: Exception) { null } }
                     if (f != null) session.show(f.copy(metres = -1.0)) else session.browse() }
@@ -219,6 +224,7 @@ class MainActivity : ComponentActivity() {
                         val own0 = if (task == null) null else marked.pins.firstOrNull { it.kind == "flag" }
                         if (own0 != null) FloatingActionButton({ driver.goTo(own0.lat, own0.lon, 17.0) }, containerColor = Color(0xFFF57C00), contentColor = Color.White) { Icon(Icons.flag, stringResource(R.string.edit_to_flag)) }
                         if (onRoad && flag == null && task == null) FloatingActionButton({ session.flag()?.let { flagShort = true; flagId = it.id } }, containerColor = MaterialTheme.colorScheme.secondaryContainer) { Icon(Icons.flag, stringResource(R.string.flag)) }
+                        if (!driving && photos.isNotEmpty()) { val open = app.settings.photosOpen; FilledTonalButton({ app.settings.photosOpen = !open }, colors = if (open) ButtonDefaults.buttonColors(containerColor = Color(0xFF00897B), contentColor = Color.White) else ButtonDefaults.filledTonalButtonColors()) { Icon(Icons.of("camera"), stringResource(if (open) R.string.photos_hide else R.string.photos_open)) } }
                         if (!driving) FilledTonalButton({ driver.map?.let { x -> val c = x.cameraPosition; session.follow.value = false; x.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(c).tilt(if (c.tilt < 20) 55.0 else 0.0).build()), 500) } }) { Text("3D") }
                         if (!following) FloatingActionButton({ if (app.locator.allowed) { if (!app.locator.switchedOn) session.message.value = R.string.no_position; session.follow.value = true } else askLocation.launch(LOCATION) }) { Icon(Icons.here, stringResource(R.string.my_position)) }
                     }

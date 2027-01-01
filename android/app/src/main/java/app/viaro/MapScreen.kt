@@ -3,7 +3,6 @@ package app.viaro
 import android.content.Context
 import android.os.Bundle
 import android.util.Log
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.runtime.Composable
@@ -43,10 +42,9 @@ private class CameraMemory(c: Context) {
 }
 
 @Composable
-fun MapScreen(stamp: Long?, driver: MapDriver, modifier: Modifier = Modifier, onTap: (LatLng) -> Unit, onHold: (LatLng) -> Unit, onDrawn: () -> Unit) {
+fun MapScreen(stamp: Long?, dark: Boolean, driver: MapDriver, modifier: Modifier = Modifier, onTap: (LatLng) -> Unit, onHold: (LatLng) -> Unit, onDrawn: () -> Unit) {
     val context = LocalContext.current; val tapped by rememberUpdatedState(onTap); val held by rememberUpdatedState(onHold)  // the map is made once, what a touch means changes
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val dark = isSystemInDarkTheme()
     val memory = remember { CameraMemory(context) }
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     val view = remember {

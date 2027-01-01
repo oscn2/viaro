@@ -1,7 +1,35 @@
 # Viaro
 
-Android navigation for drivers. Offline, no account, no server: the phone downloads raw OpenStreetMap data and
-prepares map, search and routing itself.
+Navigation for Android: car, bicycle, on foot. Offline, no account, no own server: the phone downloads raw OpenStreetMap
+data (free extracts from [Geofabrik](https://download.geofabrik.de)) and prepares map, search and routing itself.
+
+| Map | Driving, with lanes | Bicycle | Route and climbing |
+|---|---|---|---|
+| ![Map with mountains](docs/pictures/map.jpg) | ![Driving on a motorway with lanes, limit and speed](docs/pictures/drive.jpg) | ![Guidance by bicycle](docs/pictures/bicycle.jpg) | ![Route by bicycle with climbing](docs/pictures/route.jpg) |
+| **Search** | **Trains and buses** | **Flag a mistake in the map** | **Dark** |
+| ![Search](docs/pictures/search.jpg) | ![Connections](docs/pictures/trains.jpg) | ![Flag](docs/pictures/flag.jpg) | ![Driving in the dark](docs/pictures/dark.jpg) |
+
+## Why another navigation app?
+
+What is different in Viaro:
+
+- **Nobody between you and the OSM data.** Most offline apps load map files that the makers of the app prepare and host. Viaro
+  makes its maps on the phone, from the public raw data. If this project stops, the app can still load fresh maps.
+- **Words that fit one way only.** "Take the second street on the left", "Turn right onto the cycle path", "Take the cycle path
+  between the two main roads": only where a plain "turn left" could be misunderstood. Made for riding with the phone in the pocket.
+- **Flag now, look later.** One touch on the road keeps the place, and the way before and after it to play again at home. Then
+  send it as a note to OpenStreetMap, or correct a speed limit yourself with your own OSM account.
+- **Traffic messages without an account or key**: roadworks, closures and incidents in Switzerland, Germany (motorways), France,
+  Spain, the Netherlands, Flanders and London.
+- **One app for car, bicycle, walking, trains and buses**, free and open source, without ads and analytics.
+
+What others do better today:
+
+- Android Auto, and live speeds on every road: Viaro does not have them.
+- OsmAnd has far more functions and settings; Organic Maps and CoMaps have been tested by many more people and need less time
+  and memory for a new map, because their files are already prepared.
+
+## Status
 
 **Status: in active development.** This is a complete rewrite. Any region of the world can be loaded; most tested in Switzerland. Working: map, search, routing, spoken navigation with
 lanes and signs, places on the way, own places, traffic messages without a key (Switzerland: roadworks and closures, Germany: motorways, France, Spain, the Netherlands, Flanders, London; sudden jams in Switzerland with your own free key), routes for bicycle and on foot with climbing, trains and buses (online: transport.opendata.ch, Transport for London, Transitous), flags for places to look at later (with the way driven, playable; can be sent as a note to OpenStreetMap), mountains by light and shadow, a log of driven trips on the phone (switch, off at first), warnings about fixed speed cameras (switch, off at first). A simple world map is built in. Routes run through all loaded regions, also across borders. If maps are missing for a route, the app offers exactly those.
@@ -24,7 +52,7 @@ Plan and design: [docs/CONCEPT.md](docs/CONCEPT.md) and
   stand-in for the traffic service (`fake_traffic.py`)
 - `voice/` everything a person has to speak for a complete voice (`make_script.py` writes the list and a recording page)
 
-Map data © OpenStreetMap contributors (ODbL), extracts by Geofabrik. World map: Natural Earth (public domain). Map drawing: MapLibre Native (BSD-2-Clause).
+Map data © OpenStreetMap contributors (ODbL), extracts by Geofabrik. Thank you to both. Geofabrik takes no donations for its downloads and asks to [support OpenStreetMap](https://supporting.openstreetmap.org/donate/) instead. World map: Natural Earth (public domain). Map drawing: MapLibre Native (BSD-2-Clause).
 Fonts: Noto Sans (OFL).
 Traffic: Data source: Federal Roads Office (FEDRO) Traffic Data Platform (TDP), via opentransportdata.swiss. The key and the messages stay on the phone. Without a key: truckinfo.ch (FEDRO), Autobahn GmbH, Bison Futé, DGT, NDW, Verkeerscentrum. London: Powered by TfL Open Data (contains OS data © Crown copyright and database rights).
 

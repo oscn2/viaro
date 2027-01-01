@@ -22,4 +22,17 @@
     <string name="x_fog">Niebla</string>
     <string name="x_danger">Peligro</string>
     <string name="camera">Radar de velocidad</string>
+    <string name="paths_with">Con caminos para bicicleta y a pie (un 40 % más grande)</string>
+    <string name="photos_hide">Ocultar fotos</string>
+    <string name="photos_open">Mostrar fotos</string>
+    <string name="look_map">Colores del mapa</string>
+    <string name="look_all">Colores de la app</string>
+    <string name="look_app">Como la app</string>
+    <string name="look_phone">Como el teléfono</string>
+    <string name="look_light">Claro</string>
+    <string name="look_dark">Oscuro</string>
+    <string name="paths_text">El mapa %1$s aún no tiene caminos para bicicleta y a pie. Se descarga de nuevo (unos %2$s) y ocupa unos %3$s más.</string>
+    <string name="paths_setting">Los mapas nuevos vienen con los caminos y son un 40 % más grandes. Los que ya tiene los reciben con la próxima actualización.</string>
+    <string name="thanks">Los datos del mapa los crean voluntarios de OpenStreetMap. Geofabrik los ofrece gratis para descargar y pide apoyar a OpenStreetMap.</string>
+    <string name="donate">Donar a OpenStreetMap</string>
 </resources>

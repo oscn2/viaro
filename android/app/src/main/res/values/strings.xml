@@ -272,9 +272,9 @@
     <string name="paths">Bicycle and walking</string>
     <string name="paths_load">Load the paths</string>
     <string name="paths_missing">The map has no paths for bicycle and walking here yet.</string>
-    <string name="paths_text">The map %1$s has no paths for bicycle and walking yet. It is loaded again and gets about %2$s bigger.</string>
+    <string name="paths_text">The map %1$s has no paths for bicycle and walking yet. It is downloaded again (about %2$s) and gets about %3$s bigger.</string>
     <string name="paths_loading">The paths for %s are being loaded. You can go on using Viaro.</string>
-    <string name="paths_setting">Maps get the paths with their next update and are then about 40 % bigger.</string>
+    <string name="paths_setting">New maps come with the paths and are about 40 % bigger. Maps you already have get them with their next update.</string>
     <string name="by_train">Train and bus</string>
     <string name="ride_there">Connections</string>
     <string name="ride_notice">Needs internet. Start and destination are sent to the timetable service.</string>
@@ -423,4 +423,15 @@
     <string name="photo_of">Photo of %s</string>
     <string name="photo_place">Show this place</string>
     <plurals name="photos_here"><item quantity="one">%d photo</item><item quantity="other">%d photos</item></plurals>
+    <string name="paths_with">With paths for bicycle and walking (about 40 % bigger)</string>
+    <string name="photos_hide">Hide photos</string>
+    <string name="photos_open">Show photos</string>
+    <string name="look_map">Colours of the map</string>
+    <string name="look_all">Colours of the app</string>
+    <string name="look_app">Like the app</string>
+    <string name="look_phone">Like the phone</string>
+    <string name="look_light">Light</string>
+    <string name="look_dark">Dark</string>
+    <string name="thanks">The map data is made by volunteers of OpenStreetMap. Geofabrik offers it as a free download and asks to support OpenStreetMap.</string>
+    <string name="donate">Donate to OpenStreetMap</string>
 </resources>

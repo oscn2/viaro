@@ -120,14 +120,14 @@ class Catalogue(private val items: List<Item>) {
 
 /** What loading [list] one after the other takes. */
 private class Plan(val list: List<RegionSource>, val bytes: Long, val largest: Long) {
-    /** What stays on the phone: a finished map is about 15 % larger than its raw data. */
-    val used get() = bytes * 115 / 100
-    /** The finished maps, and while one is prepared about four times its raw data. */
-    val space get() = if (list.size == 1) bytes * 42 / 10 else bytes * 12 / 10 + largest * 32 / 10
+    /** What stays on the phone: a finished map is about 15 % larger than its raw data, with paths 60 %. */
+    fun used(paths: Boolean) = bytes * (if (paths) 160 else 115) / 100
+    /** The finished maps, and while one is prepared about four times its raw data, with paths five times. */
+    fun space(paths: Boolean) = if (list.size == 1) bytes * (if (paths) 52 else 42) / 10 else bytes * (if (paths) 16 else 12) / 10 + largest * (if (paths) 42 else 32) / 10
 }
 /** The region itself, or when memory or space is too short to prepare it in one go, its parts. Null: no answer. Not for the main thread. */
 private fun planFor(c: Context, a: RegionSource, have: Set<String>): Plan? = try {
-    val whole = Catalogue.size(a.url); val one = Plan(listOf(a), whole, whole); val missing = one.space - c.filesDir.usableSpace; val big = tooBig(c, whole)
+    val whole = Catalogue.size(a.url); val one = Plan(listOf(a), whole, whole); val missing = one.space(java.io.File(c.filesDir, "paths").exists()) - c.filesDir.usableSpace; val big = tooBig(c, whole)
     if (whole <= 0) null else if (!big && missing <= 0) one else {
         val all = Catalogue.load(c); val out = ArrayList<Pair<RegionSource, Long>>(); var next = listOf(a); var fits = true
         while (next.isNotEmpty()) {
@@ -144,16 +144,17 @@ private fun planFor(c: Context, a: RegionSource, have: Set<String>): Plan? = try
 @Composable fun AskRegion(app: ViaroApp, choices: List<RegionSource>, onClose: () -> Unit, onLoad: (List<RegionSource>) -> Unit) {
     val c = LocalContext.current; var a by remember(choices) { mutableStateOf(choices[0]) }; var plan by remember { mutableStateOf<Plan?>(null) }; var asked by remember { mutableStateOf(false) }
     val mine by app.regions.all.collectAsStateWithLifecycle(); var free by remember { mutableLongStateOf(Long.MAX_VALUE) }
-    LaunchedEffect(a, mine.size) { asked = false; plan = null; plan = withContext(Dispatchers.IO) { planFor(c, a, mine.mapTo(HashSet()) { it.source.id }) }; asked = true }
+    val paths = app.settings.paths; LaunchedEffect(a, mine.size, paths) { asked = false; plan = null; plan = withContext(Dispatchers.IO) { planFor(c, a, mine.mapTo(HashSet()) { it.source.id }) }; asked = true }
     LaunchedEffect(mine) { free = withContext(Dispatchers.IO) { c.filesDir.usableSpace } }
-    val p = plan; val enough = p == null || p.space <= free; fun size(b: Long) = Formatter.formatShortFileSize(c, b)
+    val p = plan; val enough = p == null || p.space(app.settings.paths) <= free; fun size(b: Long) = Formatter.formatShortFileSize(c, b)
     AlertDialog(onClose, title = { Text(if (choices.size == 1) a.name else stringResource(R.string.load_here)) }, dismissButton = { TextButton(onClose) { Text(stringResource(R.string.cancel)) } },
         confirmButton = { Button({ p?.let { onLoad(it.list) } }, enabled = p != null && p.list.isNotEmpty() && enough) { Text(stringResource(R.string.download)) } },
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (choices.size > 1) Column { choices.forEach { x -> Row(Modifier.fillMaxWidth().clickable { a = x }, verticalAlignment = Alignment.CenterVertically) { RadioButton(a.id == x.id, { a = x }); Text(x.name, fontSize = 17.sp) } } }
             if (!asked) LinearProgressIndicator(Modifier.fillMaxWidth()) else if (p == null) Text(stringResource(R.string.no_answer)) else if (p.list.isEmpty()) Text(if (p.bytes == 0L) stringResource(R.string.parts_there) else stringResource(R.string.too_big, size(p.bytes))) else {
-                PlanText(p.list.size, size(p.bytes), size(p.used))
-                if (!enough) { Text(stringResource(R.string.space_short, size(p.space), size(p.space - free)), color = MaterialTheme.colorScheme.error); if (mine.isNotEmpty()) { Text(stringResource(R.string.space_delete)); mine.forEach { DeleteRow(app, it) } } }
+                PlanText(p.list.size, size(p.bytes), size(p.used(app.settings.paths)))
+                Row(Modifier.fillMaxWidth().clickable { app.settings.paths = !paths }, verticalAlignment = Alignment.CenterVertically) { Text(stringResource(R.string.paths_with), Modifier.weight(1f)); Switch(paths, { app.settings.paths = it }) }
+                if (!enough) { Text(stringResource(R.string.space_short, size(p.space(app.settings.paths)), size(p.space(app.settings.paths) - free)), color = MaterialTheme.colorScheme.error); if (mine.isNotEmpty()) { Text(stringResource(R.string.space_delete)); mine.forEach { DeleteRow(app, it) } } }
                 if (Catalogue.metered(c)) Text(stringResource(R.string.on_mobile)) } } })
 }
 
@@ -178,14 +179,14 @@ private fun planFor(c: Context, a: RegionSource, have: Set<String>): Plan? = try
     LaunchedEffect(found, mine.size) { val l = found ?: return@LaunchedEffect; free = withContext(Dispatchers.IO) { c.filesDir.usableSpace }
         val all = withContext(Dispatchers.IO) { l.map { planFor(c, it, have) } }
         if (all.any { it == null }) failed = true else { val p = all.filterNotNull(); plan = if (p.any { it.list.isEmpty() && it.bytes > 0 }) Plan(emptyList(), p.first { it.list.isEmpty() && it.bytes > 0 }.bytes, 0) else Plan(p.flatMap { it.list }.distinctBy { it.id }, p.sumOf { it.bytes }, p.maxOf { it.largest }) } }
-    val p = plan; val enough = p == null || p.space <= free; fun size(b: Long) = Formatter.formatShortFileSize(c, b)
+    val p = plan; val enough = p == null || p.space(app.settings.paths) <= free; fun size(b: Long) = Formatter.formatShortFileSize(c, b)
     AlertDialog(onClose, title = { Text(stringResource(R.string.way_title)) }, dismissButton = { TextButton(onClose) { Text(stringResource(R.string.cancel)) } },
         confirmButton = { if (failed) Button({ plan = null; found = null; tries++ }) { Text(stringResource(R.string.retry)) } else Button({ p?.let { onLoad(it.list) } }, enabled = p != null && p.list.isNotEmpty() && enough) { Text(stringResource(R.string.download)) } },
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (failed) Text(stringResource(R.string.no_answer)) else if (p == null) { Text(stringResource(R.string.way_looking)); LinearProgressIndicator(Modifier.fillMaxWidth()) }
             else if (p.list.isEmpty()) Text(stringResource(R.string.too_big, size(p.bytes)))
-            else { Text(stringResource(R.string.way_needs, w.targets.last().name)); p.list.forEach { Text("• " + it.name) }; PlanText(p.list.size, size(p.bytes), size(p.used))
-                if (!enough) { Text(stringResource(R.string.space_short, size(p.space), size(p.space - free)), color = MaterialTheme.colorScheme.error); if (mine.isNotEmpty()) { Text(stringResource(R.string.space_delete)); mine.forEach { DeleteRow(app, it) } } }
+            else { Text(stringResource(R.string.way_needs, w.targets.last().name)); p.list.forEach { Text("• " + it.name) }; PlanText(p.list.size, size(p.bytes), size(p.used(app.settings.paths)))
+                if (!enough) { Text(stringResource(R.string.space_short, size(p.space(app.settings.paths)), size(p.space(app.settings.paths) - free)), color = MaterialTheme.colorScheme.error); if (mine.isNotEmpty()) { Text(stringResource(R.string.space_delete)); mine.forEach { DeleteRow(app, it) } } }
                 if (Catalogue.metered(c)) Text(stringResource(R.string.on_mobile)); Text(stringResource(R.string.way_after)) } } })
 }
 
@@ -215,8 +216,8 @@ data class Wish(val lat: Double, val lon: Double)
     else if (s?.phase == ImportStatus.Phase.FAILED && waiting.isNotEmpty()) Column(modifier) { Text(stringResource(R.string.failed, s.message)); Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Button(onRetry) { Text(stringResource(R.string.retry)) }; TextButton({ ImportService.cancel(c) }) { Text(stringResource(R.string.cancel)) } } }
 }
 
-/** Preparing a map takes memory of about half the size of the raw data (measured: Switzerland 0.4 GB, the Alps 1.2 GB); Android stops an app that takes too much of the phone. */
+/** Preparing a map takes memory of about half the size of the raw data (measured: Switzerland 0.4 GB, with paths 0.6 GB, the Alps 1.2 GB); Android stops an app that takes too much of the phone. */
 private fun tooBig(c: android.content.Context, size: Long): Boolean {
     val m = android.app.ActivityManager.MemoryInfo(); c.getSystemService(android.app.ActivityManager::class.java).getMemoryInfo(m)
-    return size * 0.6 + 150_000_000 > m.totalMem * 0.4
+    return size * (if (File(c.filesDir, "paths").exists()) 0.8 else 0.6) + 150_000_000 > m.totalMem * 0.4
 }
