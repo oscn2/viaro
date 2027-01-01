@@ -99,7 +99,8 @@ std::string Trip::fees() const {
 }
 
 Trip::Trip(std::shared_ptr<Atlas const> all_, std::vector<double> const& p, double heading, RouteOptions const& wish, std::shared_ptr<TrafficNow const> traffic, std::vector<double> const& areas, Trip const* before) : m_all(std::move(all_)) {
-  RouteOptions o = wish; std::vector<Said> log; bool const car = o.mode == Mode::Car;
+  RouteOptions o = wish; std::vector<Said> log; bool const car = o.mode == Mode::Car; double pace = 0; int soon = 0;
+  if (car && before && before->m_guide->mode == o.mode) { std::lock_guard l(before->m_m); log = before->m_nav->log(); pace = before->m_nav->speed(); }
   if (!car) {  // they turn on the spot, but who goes on although told to turn round wants to go on: each time a way ahead may be longer
     traffic = nullptr; if (before && before->m_guide->mode == o.mode) { std::lock_guard l(before->m_m); double const at = before->m_nav->reached(); log = before->m_nav->log(); m_ignored = before->m_round && at < 15 ? before->m_ignored + 1 : at > 200 ? 0 : before->m_ignored; }
     Pt const here = at(p[0], p[1]); int round = 0; for (auto const& x : log) round += x.turn == Turn::UTurn && log.back().time - x.time < 180 && std::hypot(double(x.p.x) - here.x, double(x.p.y) - here.y) * metresPerUnit(here.y) < 200; if (round > 1) m_ignored = std::max(m_ignored, round);  // going to and fro at one place: better another way
@@ -140,6 +141,11 @@ Trip::Trip(std::shared_ptr<Atlas const> all_, std::vector<double> const& p, doub
       } }
     m_guide = std::make_unique<Guide>(roads, all, stops, quiet, o.mode);
     if (!car && heading >= 0) { double br; m_guide->pointAt(std::min(3., m_guide->metres()), &br); m_round = std::abs(std::remainder(br - heading, 360)) > 120; if (m_round) { Maneuver m{Turn::UTurn, 4, 4}; m.angle = 180; auto& t = m_guide->turns; while (t.size() > 1 && t[0].at < 8 && t[0].turn != Turn::Arrive) t.erase(t.begin()); m.name = std::string(m_guide->stretches[0].name); t.insert(t.begin(), m); } }
+    if (car && pace > 4 && soon < 3) {  // a new route while driving: nobody can follow a turn that comes at once, if there is another way
+      auto const& t = m_guide->turns; if (!t.empty() && t[0].turn != Turn::Arrive && t[0].turn != Turn::Merge && t[0].turn != Turn::KeepLeft && t[0].turn != Turn::KeepRight && t[0].at < std::max(20., pace * 3)) {
+        double w = 0; for (auto const& q : all.parts) { if (&q != &all.parts[0] && w >= t[0].at - 1) { cost[{q.layer, q.half}] += 4500; break; } w += roads[q.layer]->length(q.half) * (q.to - q.from); }
+        ++soon; for (auto& e : extra) e.clear(); for (auto const& [k, c] : cost) extra[k.first].push_back({k.second, c}); m_up = m_down = 0; continue; }
+    }
     if (traffic) {
       auto const here = onRoute(*traffic, *m_guide); bool fresh = false;
       for (auto const& x : here) {
@@ -158,7 +164,7 @@ Trip::Trip(std::shared_ptr<Atlas const> all_, std::vector<double> const& p, doub
     }
     break;
   }
-  m_nav = std::make_unique<Navigator>(*m_guide);
+  m_nav = std::make_unique<Navigator>(*m_guide); if (before && before->m_guide->mode == o.mode) m_nav->adopt(std::move(log));
 }
 std::string Trip::json() const {
   std::string o = m_guide->json(); o.pop_back(); o += ",\"cams\":["; bool f = true;

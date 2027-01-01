@@ -24,8 +24,9 @@ class Voice(private val c: Context, private val s: Settings) {
     private var tts: TextToSpeech? = null; private var ttsReady = false
 
     fun turn(trip: Trip, y: Say) {
+        if (y.turn < 0) return say(listOf(Part.Clip("go_straight")), add = true)  // a new route: first the word about that, if there is one
         val m = trip.turns.getOrNull(y.turn) ?: return; val parts = ArrayList<Part>()
-        val act = action(m, y.metres); if (act.isEmpty()) return
+        val act = action(m, y.metres, y.way); if (act.isEmpty()) return
         if (y.metres > 0) parts += Part.Clip(Units.clip(y.metres))
         parts += act
         if (s.speakNames && y.metres > 0) name(m)?.let { parts += Part.Text(it) }
@@ -43,10 +44,10 @@ class Voice(private val c: Context, private val s: Settings) {
     fun sample() = say(listOf(Part.Clip(Units.clip(300)), Part.Clip("make_a_right_turn")), true)
 
     private val clips = HashMap<String, Set<String>>()
-    private fun action(m: Maneuver, metres: Int): List<Part> {
-        if (m.way.isNotEmpty()) { val has = clips.getOrPut(s.voice) { (c.assets.list("voice/${s.voice}") ?: emptyArray()).toSet() }; val w = m.way.substringAfter("cross+"); val l = ArrayList<Part>()
-            if (w != m.way && "way_cross.ogg" in has) { l += Part.Clip("way_cross"); l += Part.Clip("then") }
-            l += if ("way_$w.ogg" in has) listOf(Part.Clip("way_$w")) else action(m.copy(way = ""), metres); return l }
+    private fun action(m: Maneuver, metres: Int, way: String = m.way): List<Part> {
+        if (way.isNotEmpty()) { val has = clips.getOrPut(s.voice) { (c.assets.list("voice/${s.voice}") ?: emptyArray()).toSet() }; val l = ArrayList<Part>()
+            for (w in way.split('+').dropLast(1)) if ("way_$w.ogg" in has) { l += Part.Clip("way_$w"); if (w == "cross") l += Part.Clip("then") }
+            val w = way.substringAfterLast('+'); l += if ("way_$w.ogg" in has) listOf(Part.Clip("way_$w")) else action(m, metres, ""); return l }
         val clip = when (m.type) {
             "left" -> "make_a_left_turn"; "right" -> "make_a_right_turn"; "sharp_left" -> "make_a_sharp_left_turn"; "sharp_right" -> "make_a_sharp_right_turn"
             "slight_left", "keep_left" -> "make_a_slight_left_turn"; "slight_right", "keep_right" -> "make_a_slight_right_turn"

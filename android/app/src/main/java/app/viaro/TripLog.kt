@@ -43,8 +43,8 @@ class TripLog(private val c: Context, private val settings: Settings) {
     fun call(name: String) { if (id != 0L) waiting.append("n ").append(name.replace('\n', ' ')).append('\n') }
     /** What was spoken and where, to understand later why somebody went wrong. */
     fun said(s: NavState, t: Trip, y: Say) {
-        fun what(i: Int): String? { val m = t.turns.getOrNull(i) ?: return null; return (m.way.replace("cross+", "cross, then ").takeIf { it.isNotEmpty() && !it.endsWith(" ") } ?: m.type).replace('_', ' ') + (if (m.exit > 0) " ${m.exit}" else "") }
-        val m = what(y.turn) ?: return; val then = what(y.then); said(s, (if (y.metres > 0) "${y.metres} m: " else "") + m + (if (then != null) ", then $then" else ""))
+        fun what(i: Int, way: String?): String? { val m = t.turns.getOrNull(i) ?: return null; val w = way ?: m.way; return (w.substringBeforeLast('+', "").let { if (it.isEmpty()) "" else "$it: " } + w.substringAfterLast('+').ifEmpty { m.type }).replace('_', ' ') + (if (m.exit > 0) " ${m.exit}" else "") }
+        if (y.turn < 0) return said(s, "straight on"); val m = what(y.turn, y.way) ?: return; val then = what(y.then, null); said(s, (if (y.metres > 0) "${y.metres} m: " else "") + m + (if (then != null) ", then $then" else ""))
     }
     fun said(s: NavState, text: String) { if (id != 0L && (s.lat != 0.0 || s.lon != 0.0)) waiting.append(String.format(java.util.Locale.ROOT, "s %d %.6f %.6f %s\n", System.currentTimeMillis(), s.lat, s.lon, text.replace('\n', ' '))) }
     fun at(s: NavState, speed: Double) {

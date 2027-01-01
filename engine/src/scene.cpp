@@ -54,7 +54,7 @@ Phrase phraseFor(Scene const& s, Mode mode) {
   auto word = [](WayKind k) { return k == WayKind::Lane ? WayKind::Street : k; };  // a small service road looks like a street
   std::vector<SeenWay const*> near, same;
   for (auto const& w : s.ways) {
-    if (&w == t || (w.kind == WayKind::Footpath && t->kind != WayKind::Footpath && (mode == Mode::Bike || size < 128))) continue;
+    if (&w == t || (w.kind == WayKind::Footpath && t->kind != WayKind::Footpath && (mode == Mode::Bike || size < 128)) || (mode == Mode::Car && w.kind == WayKind::Lane && t->kind != WayKind::Lane)) continue;
     int const d = std::abs(int(std::remainder(w.angle - a, 360)));
     if (size < 50 ? d < 50 : d < 40 || (w.angle * side >= 25 && w.angle * side < 150)) { near.push_back(&w); if (word(w.kind) == word(t->kind)) same.push_back(&w); }
   }
@@ -66,7 +66,7 @@ Phrase phraseFor(Scene const& s, Mode mode) {
   if (same.empty()) return p;
   if (size < 50) return p;
   // One after the other on the same side: count them.
-  bool row = t->at < 1e8; int n = 1; for (auto const* w : same) { if (w->at > 1e8 || std::abs(w->at - t->at) < 7) row = false; else n += w->at < t->at; }
+  bool row = t->at < 1e8 && mode != Mode::Car; int n = 1; for (auto const* w : same) { if (w->at > 1e8 || std::abs(w->at - t->at) < 7) row = false; else n += w->at < t->at; }
   if (row) { p.aim = a < 0 ? Aim::CountLeft : Aim::CountRight; p.count = n; return p; }
   bool most = true, least = true; for (auto const* w : same) { if (std::abs(w->angle) > size - 25) most = false; if (std::abs(w->angle) < size + 25) least = false; }
   if (most && size > 95) p.aim = a < 0 ? Aim::SharpLeft : Aim::SharpRight; else if (least && size < 75) p.aim = a < 0 ? Aim::SlightLeft : Aim::SlightRight;

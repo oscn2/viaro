@@ -32,6 +32,28 @@ public:
       else ++i;
     }
   }
+  // By car the turn is announced while other streets still lie before it: remember them, the words are chosen when it is said.
+  void byCar(std::vector<double> const& start, size_t first) {
+    for (size_t t = first; t < g.turns.size(); ++t) {
+      auto& m = g.turns[t]; if (!simple(m.turn) && m.turn != Turn::KeepLeft && m.turn != Turn::KeepRight) continue; if (m.turn == Turn::UTurn) continue;
+      size_t const k = size_t(std::lower_bound(start.begin(), start.end(), m.at - .01) - start.begin()); if (!k || k >= p.size() || r.head(p[k - 1].half) != r.tail(p[k].half)) continue;
+      Half const in = p[k - 1].half, to = p[k].half; if (fast(r.attr(in).cls) && fast(r.attr(to).cls)) continue; bool const right = m.angle > 0;
+      auto see = [&](Half from, Half next, double back) {  // the node at the end of from, where the road goes on with next
+        if (r.nodes[r.head(from)].info >> 31) m.sides.push_back({back, 2});
+        for (Half o : r.out(r.head(from))) { if (o == (from ^ 1) || (o >> 1) == (next >> 1)) continue; int const a = angle(r, from, o); if ((a > 0) != right || std::abs(a) < 30 || std::abs(a) > 155) continue;
+          auto const& x = r.attr(o); if (x.cls == Ferry || x.cls == CarTrain || !r.open(o)) continue;  // nobody turns into a one-way street from behind
+          m.sides.push_back({back, uint8_t(x.cls <= LivingStreet && !(x.flags & Restricted) ? 0 : 1)}); }
+      };
+      for (size_t i = k; i-- > 0 && i + 1 < p.size();) { double const back = m.at - (start[i] + r.length(p[i].half) * (p[i].to - p[i].from)); if (back > 260 || (i + 1 < k && r.head(p[i].half) != r.tail(p[i + 1].half))) break;
+        if (i + 1 < k) see(p[i].half, p[i + 1].half, back); else { if (r.nodes[r.head(in)].info >> 31) m.sides.push_back({0, 2}); } if (int const lights = r.edges[p[i].half >> 1].flags >> 4; lights && i) m.sides.push_back({back + (i + 1 == k && r.length(p[i].half) < 120 ? 0 : 41), 2}); }
+      // what follows if one drives on
+      Half at = in; double gone = 0; bool open = false; for (int n = 0; n < 6 && gone < 45; ++n) { Half best = kNoHalf; int least = 40; for (Half o : r.out(r.head(at))) if (o != (at ^ 1) && !(n == 0 && o == to) && r.attr(o).cls <= Service && std::abs(angle(r, at, o)) < least) { least = std::abs(angle(r, at, o)); best = o; }
+        if (n == 0) { int ways = 0; for (Half o : r.out(r.head(in))) ways += o != (in ^ 1) && r.attr(o).cls <= LivingStreet; open = best != kNoHalf; m.end = !open && ways >= 2 && std::abs(m.angle) > 50; } if (best == kNoHalf) break; gone += r.length(best); if (gone > 45) break; see(best, kNoHalf, -gone); at = best; }
+      Pt const c = g.pointAt(m.at), x = g.pointAt(std::max(0., m.at - 20)); if (x.x == c.x && x.y == c.y) continue; double const mpu = metresPerUnit(c.y), radius = 30, last = start.back() + r.length(p.back().half) * (p.back().to - p.back().from); double e = m.at; auto away = [&] { Pt const u = g.pointAt(e); return std::hypot(double(u.x) - c.x, double(u.y) - c.y) * mpu; };
+      while (e < last && e < m.at + 80 && away() < radius) e += 1; if (away() < radius - 1) continue;
+      size_t const l = std::min(size_t(std::upper_bound(start.begin(), start.end(), e) - start.begin()), p.size()) - 1; m.scene = sceneAt(r, r.head(in), std::atan2(double(c.x) - x.x, double(x.y) - c.y) * 57.29578, g.pointAt(e), p[l].half, radius, Mode::Car, in); m.way = phraseKey(phraseFor(m.scene, Mode::Car));
+    }
+  }
   // By bicycle and on foot one is led by ear, and many streets are drawn as several lines: the road, a cycle path on each side, pavements.
   // Only what someone must hear stays: who goes straight on and is still beside the route needs no word, who would get away from it needs one.
   void byEar(std::vector<double> const& start, size_t first) {
@@ -298,7 +320,7 @@ Guide::Guide(std::span<Roads const* const> layers, RouteResult const& q, std::ve
   // Piece by piece, each with its own network. They meet in the middle of a road, so no junction is lost.
   for (size_t i = 0, e; i < q.parts.size(); i = e) {
     for (e = i + 1; e < q.parts.size() && q.parts[e].layer == q.parts[i].layer;) ++e;
-    std::vector<RoutePart> const piece(q.parts.begin() + long(i), q.parts.begin() + long(e)); std::vector<double> const from(start.begin() + long(i), start.begin() + long(e)); Builder b(*layers[q.parts[i].layer], piece, *this); size_t const had = turns.size(); b.run(from); if (mode != Mode::Car) b.byEar(from, had);
+    std::vector<RoutePart> const piece(q.parts.begin() + long(i), q.parts.begin() + long(e)); std::vector<double> const from(start.begin() + long(i), start.begin() + long(e)); Builder b(*layers[q.parts[i].layer], piece, *this); size_t const had = turns.size(); b.run(from); if (mode != Mode::Car) b.byEar(from, had); else b.byCar(from, had);
   }
   for (size_t i = 0; i < stops.size(); ++i) if (i >= quiet.size() || !quiet[i]) turns.push_back({Turn::Arrive, stops[i], stops[i]});
   if (stops.empty() || stops.back() < at - 1) { turns.push_back({Turn::Arrive, at, at}); stops.push_back(at); }
@@ -353,7 +375,9 @@ State Navigator::update(Fix const& f) {
   if (m_blind > 100) m_exit = f.time;  // the first positions after a tunnel are often far off
   double const settle = m_exit >= 0 ? std::clamp(1 - (f.time - m_exit) / 25, 0., 1.) * 40 : 0;
   if (m_first < 0) m_first = f.time; bool const turning = m_g.mode != Mode::Car && !m_g.turns.empty() && m_g.turns[0].turn == Turn::UTurn && m_at < 15 && f.time - m_first < 12;  // was just told to turn round
-  bool const bad = h.d > 28 + acc * 1.2 + settle || (br >= 0 && h.heading > 100 && v > wrong && !turning);
+  bool leaving = false; if (br >= 0 && h.d > 5) { Pt const u = m_g.pointAt(h.at); double const x = double(p.x) - u.x, y = double(u.y) - p.y, l = std::hypot(x, y); leaving = l > 0 && (x * std::sin(br / 57.29578) + y * std::cos(br / 57.29578)) / l > .75; }  // straight away from the closest point: past a corner
+  bool const away = br >= 0 && v > wrong && (h.heading > 50 || leaving) && !turning && m_blind == 0 && settle == 0 && h.d > (m_g.mode == Mode::Car ? 16 : m_g.mode == Mode::Bike ? 11 : 9) + acc * .8;  // not far yet, but going somewhere else
+  bool const bad = away || h.d > 28 + acc * 1.2 + settle || (br >= 0 && h.heading > 100 && v > wrong && !turning);
   m_off = bad ? m_off + (h.d > 120 + acc ? 2 : 1) : 0;
   m_speed = v; m_last = p; m_fixTime = m_time = f.time; m_est = false; m_started = true;
   if (!bad) {
@@ -379,13 +403,24 @@ State Navigator::tick(double time) {
   m_time = time; return make(time);
 }
 std::atomic<bool> Navigator::miles{false};
+std::string Navigator::wordsAt(Maneuver const& m, double d, int level) const {
+  if (m_g.mode != Mode::Car || level < 2 || d > 140) return m.way;
+  int before = 0, blur = 0, after = 0, lights = 0, early = 0; double close = 1e9;
+  for (auto const& s : m.sides) { bool const between = s.back > 7 && s.back < d - 4; if (s.kind == 2) { (s.back < 35 ? lights : early) += s.back > -5 && s.back < d - 2; continue; } if (between) { ++(s.kind ? blur : before); if (!s.kind) close = std::min(close, s.back); } else if ((s.back < -7 || (s.back >= d - 4 && s.back < d + 30)) && !s.kind) ++after; }  // also one that was just passed
+  for (auto const& s : m.sides) if (s.kind == 2 && s.back > close - 12 && s.back < 35) lights = 0;  // these may belong to the street before
+  if (!before && !blur && !after) return m.way;
+  if (lights && !early) return "lights+" + m.way;
+  if (m.end) return "end+" + m.way;
+  if ((blur && !before) || before > 2 || std::abs(m.angle) < 40) return m.way;
+  return std::to_string(before + 1) + (m.angle < 0 ? "_left_street" : "_right_street");
+}
 State Navigator::make(double) {
   State s; s.at = m_at; s.p = m_g.pointAt(m_at, &s.bearing); s.estimated = m_est; s.road = m_g.stretch(m_at); s.left = m_g.metres() - m_at; s.seconds = m_g.seconds() - m_g.timeAt(m_at); s.arrived = s.left < (m_g.mode == Mode::Foot ? 12 : 25);
   if (m_g.mode != Mode::Car && s.left < 45 && m_started && !m_est && std::hypot(double(m_last.x) - m_g.pts.back().x, double(m_last.y) - m_g.pts.back().y) * metresPerUnit(m_last.y) < 18) s.arrived = true;  // beside it, maybe on the other side of the street
   for (double x : m_g.stops) s.stopsLeft += x > m_at + 25;
   while (m_next < int(m_g.turns.size()) && m_g.turns[size_t(m_next)].at <= m_at + 3) {  // never announce a passed turn again
     auto const& m = m_g.turns[size_t(m_next)]; int& said = m_said[size_t(m_next)];
-    if (m_g.mode != Mode::Car && said >= 1 && said < 3 && m.turn != Turn::Arrive && m_at - m.at < 8 && s.say.empty()) { said = 3; s.say.push_back({m_next, 0, -1}); m_log.push_back({m_g.pointAt(m.at), m.turn, 0, m_time}); }  // the position jumped over the place where it had to be said
+    if (m_g.mode != Mode::Car && (said >= 1 || m_fresh) && said < 3 && m.turn != Turn::Arrive && m_at - m.at < 8 && s.say.empty()) { said = 3; s.say.push_back({m_next, 0, -1}); m_log.push_back({m_g.pointAt(m.at), m.turn, 0, m_time}); }  // the position jumped over the place where it had to be said
     ++m_next;
   }
   auto it = m_g.turns.begin() + m_next;
@@ -401,16 +436,25 @@ State Navigator::make(double) {
     if (it->turn == Turn::Merge) lim[0] = lim[1] = lim[2] = 0; if (it->turn == Turn::Merge) lim[3] = 0;
     int level = -1; for (int k = 0; k < 4; ++k) if (lim[k] > 0 && d <= lim[k] && said < k) level = k;
     if (m_g.mode != Mode::Car && level == 1 && d - lim[2] < m_speed * 6) level = 2;  // the next sentence would follow at once
+    if (level >= 2 && m_g.mode == Mode::Car && !quick) for (auto const& x : it->sides) if (x.kind == 0 && x.back > 7 && x.back < d + 3 && x.back > d - 12 && x.back - 5 > std::max(20., m_speed * 2.3)) { level = -1; break; }  // right at another street: speak when it is behind the car
+    if (m_g.mode == Mode::Car && level >= 0 && level < 2 && lim[level + 1] > 0 && d - lim[level + 1] < m_speed * 5) ++level;  // the same here: two sentences in a row say the same
+    if (level >= 0 && level < 3 && m_next > 0 && d > 60) { auto const& gone = m_g.turns[size_t(m_next) - 1]; if (gone.turn != Turn::Arrive && m_at < gone.at + (m_g.mode == Mode::Car ? 25 : 14)) level = -1; }  // first see whether the last turn was taken
     if (level >= 0) {
       Spoken y{s.next, 0, -1}; said = level;
       if (level < 3) { static constexpr int say[] = {50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000, 1500, 2000, 2500}, yards[] = {46, 91, 183, 274, 366, 805, 1207, 1609, 2414, 3219}; double b = 1e9; for (int q : mi ? std::span<int const>(yards) : std::span<int const>(say)) if (std::abs(q - d) < b) { b = std::abs(q - d); y.metres = q; } }
       auto n = it + 1; while (n != m_g.turns.end() && n->turn == Turn::Merge) ++n;
       if (n != m_g.turns.end() && level >= 2 && n->at - it->at < (m_g.mode == Mode::Car ? std::max(120.0, m_speed * 9) : m_g.mode == Mode::Bike ? 45 : 25)) y.then = int(n - m_g.turns.begin());
       if (level == 2 && d < (m_g.mode == Mode::Car ? now : lim[3]) * 1.5 && (m_g.mode == Mode::Car || it->alone > d)) { said = 3; y.metres = 0; }  // too close for two sentences
+      y.way = wordsAt(*it, d, level);
+      if (y.then >= 0) m_said[size_t(y.then)] = std::max(m_said[size_t(y.then)], 2);  // its next word is the one that counts
       Pt const where = m_g.pointAt(it->at); bool old = false;
       for (auto const& x : m_log) old |= it->turn == Turn::UTurn && x.turn == it->turn ? m_time - x.time < 20 : x.turn == it->turn && m_time - x.time < (y.metres ? 40 : 10) && y.metres >= x.metres && std::hypot(double(x.p.x) - where.x, double(x.p.y) - where.y) * metresPerUnit(where.y) < 25;  // a new route, but the same turn
       if (!old || m_g.mode == Mode::Car) { s.say.push_back(y); m_log.push_back({where, it->turn, y.metres, m_time}); if (m_log.size() > 12) m_log.erase(m_log.begin()); }
     }
+  }
+  if (m_fresh && m_started && !m_est && m_off == 0) {  // a new route and nothing to say yet: silence would leave them in doubt
+    m_fresh = false; bool told = !s.say.empty(); for (auto const& x : m_log) told |= m_time - x.time < (x.turn == Turn::Straight ? 25 : x.metres ? 0 : 5);
+    if (!told && s.next == 0 && s.toNext > (m_g.mode == Mode::Car ? 60 : 25)) { s.say.push_back({-1, 0, -1, "straight"}); m_log.push_back({m_last, Turn::Straight, 0, m_time}); }
   }
   auto h = std::find_if(m_g.hints.begin(), m_g.hints.end(), [&](LaneHint const& x) { return x.at > m_at + 3; });
   if (h != m_g.hints.end() && h->at - m_at < (fast(s.road.cls) ? 1000 : 250) && (s.next < 0 || h->at < m_g.turns[size_t(s.next)].at)) { s.hint = int(h - m_g.hints.begin()); s.toHint = h->at - m_at; }
@@ -421,7 +465,7 @@ std::string Navigator::json(State const& s) {
   std::snprintf(b, sizeof b, "{\"lat\":%.6f,\"lon\":%.6f,\"brg\":%.0f,\"at\":%.1f,\"off\":%d,\"est\":%d,\"done\":%d,\"stops\":%d,\"next\":%d,\"to\":%.0f,\"inlane\":%d,\"hint\":%d,\"tohint\":%.0f,\"left\":%.0f,\"sec\":%.0f,\"limit\":%d,\"cls\":%d,\"tunnel\":%d,\"name\":",
                 la, lo, s.bearing, s.at, s.offRoute, s.estimated, s.arrived, s.stopsLeft, s.next, s.toNext, s.inLane, s.hint, s.toHint, s.left, s.seconds, s.road.limit, s.road.cls, (s.road.flags & Tunnel) != 0);
   std::string o = b; quote(o, s.road.name); o += ",\"ref\":"; quote(o, s.road.ref); o += ",\"say\":["; bool f = true;
-  for (auto const& y : s.say) { if (!f) o += ','; f = false; o += "[" + std::to_string(y.turn) + "," + std::to_string(y.metres) + "," + std::to_string(y.then) + "]"; }
+  for (auto const& y : s.say) { if (!f) o += ','; f = false; o += "[" + std::to_string(y.turn) + "," + std::to_string(y.metres) + "," + std::to_string(y.then) + ",\"" + y.way + "\"]"; }
   return o + "]}";
 }
 }  // namespace viaro
