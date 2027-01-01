@@ -61,12 +61,12 @@ Phrase phraseFor(Scene const& s, Mode mode) {
   bool const path = t->kind >= WayKind::Track; if (!near.empty() || (path && word(s.on) != word(t->kind))) p.kind = int(word(t->kind));
   // Between two roads of one kind: the picture everybody sees at once.
   SeenWay const *l = nullptr, *r = nullptr; for (auto const& w : s.ways) if (&w != t && w.kind != WayKind::Footpath) { if (w.angle < a && a - w.angle < 75) l = &w; if (w.angle > a && w.angle - a < 75 && !r) r = &w; }
-  if (l && r && word(l->kind) == word(r->kind) && word(l->kind) != word(t->kind) && word(l->kind) <= WayKind::Street && l->angle * r->angle <= 0) { p.aim = Aim::Between; p.kind = int(word(t->kind)); p.other = int(word(l->kind)); p.cross = false; return p; }
+  if (size <= 50 && l && r && word(l->kind) == word(r->kind) && word(l->kind) != word(t->kind) && word(l->kind) <= WayKind::Street && l->angle * r->angle <= 0) { p.aim = Aim::Between; p.kind = int(word(t->kind)); p.other = int(word(l->kind)); p.cross = false; return p; }
   if (near.size() == 1 && size < 60 && std::abs(near[0]->angle) < 60) { p.aim = a < near[0]->angle ? Aim::ForkLeft : Aim::ForkRight; p.kind = -1; p.cross = false; return p; }
   if (same.empty()) return p;
   if (size < 50) return p;
   // One after the other on the same side: count them.
-  bool row = t->at < 1e8 && mode != Mode::Car; int n = 1; for (auto const* w : same) { if (w->at > 1e8 || std::abs(w->at - t->at) < 7) row = false; else n += w->at < t->at; }
+  bool row = t->at < 1e8 && mode != Mode::Car && size >= 65 && size < 130; int n = 1; for (auto const* w : same) { if (w->at > 1e8 || std::abs(w->angle) < 60 || std::abs(w->at - t->at) < 7) row = false; else n += w->at < t->at; }
   if (row) { p.aim = a < 0 ? Aim::CountLeft : Aim::CountRight; p.count = n; return p; }
   bool most = true, least = true; for (auto const* w : same) { if (std::abs(w->angle) > size - 25) most = false; if (std::abs(w->angle) < size + 25) least = false; }
   if (most && size > 95) p.aim = a < 0 ? Aim::SharpLeft : Aim::SharpRight; else if (least && size < 75) p.aim = a < 0 ? Aim::SlightLeft : Aim::SlightRight;

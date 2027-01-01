@@ -404,7 +404,8 @@ State Navigator::tick(double time) {
 }
 std::atomic<bool> Navigator::miles{false};
 std::string Navigator::wordsAt(Maneuver const& m, double d, int level) const {
-  if (m_g.mode != Mode::Car || level < 2 || d > 140) return m.way;
+  if (m_g.mode != Mode::Car) return m.way;
+  if (level < 2 || d > 140) return m.way.starts_with("fork") ? m.way : "";  // from far away the distance says enough
   int before = 0, blur = 0, after = 0, lights = 0, early = 0; double close = 1e9;
   for (auto const& s : m.sides) { bool const between = s.back > 7 && s.back < d - 4; if (s.kind == 2) { (s.back < 35 ? lights : early) += s.back > -5 && s.back < d - 2; continue; } if (between) { ++(s.kind ? blur : before); if (!s.kind) close = std::min(close, s.back); } else if ((s.back < -7 || (s.back >= d - 4 && s.back < d + 30)) && !s.kind) ++after; }  // also one that was just passed
   for (auto const& s : m.sides) if (s.kind == 2 && s.back > close - 12 && s.back < 35) lights = 0;  // these may belong to the street before
