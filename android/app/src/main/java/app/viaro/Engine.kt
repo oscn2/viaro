@@ -34,6 +34,8 @@ object Engine {
     @Throws(IOException::class) external fun roadAt(handle: Long, lat: Double, lon: Double, heading: Double): ByteArray?
     /** Goes from region to region as needed; pass all of them. [points]: lat, lon, ... from start to destination. [avoid]: 1 motorway, 2 toll, 4 ferry, 8 unpaved; plus 16 for bicycle, 32 for foot. A trip keeps its region alive. [before]: the trip that was left, 0 for none; then the new one does not say the same again. */
     @Throws(IOException::class) external fun route(regions: LongArray, points: DoubleArray, areas: DoubleArray, heading: Double, avoid: Int, before: Long): Long
+    /** Up to two other ways to the same place, to choose between; [points], [heading] and [avoid] as for [route]. Each has to be closed. */
+    @Throws(IOException::class) external fun otherWays(best: Long, points: DoubleArray, heading: Double, avoid: Int): LongArray?
     external fun closeTrip(trip: Long)
     /** Instructions at round yards and miles from now on. */
     external fun miles(yes: Boolean)

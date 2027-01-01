@@ -98,7 +98,7 @@ std::string Trip::fees() const {
   std::string o = "["; for (auto const& [n, zone] : v) { if (o.size() > 1) o += ','; o += "{\"name\":"; quote(o, n); o += ",\"zone\":" + std::to_string(zone) + "}"; } return o + "]";
 }
 
-Trip::Trip(std::shared_ptr<Atlas const> all_, std::vector<double> const& p, double heading, RouteOptions const& wish, std::shared_ptr<TrafficNow const> traffic, std::vector<double> const& areas, Trip const* before) : m_all(std::move(all_)) {
+Trip::Trip(std::shared_ptr<Atlas const> all_, std::vector<double> const& p, double heading, RouteOptions const& wish, std::shared_ptr<TrafficNow const> traffic, std::vector<double> const& areas, Trip const* before, std::vector<Trip const*> const& unlike) : m_all(std::move(all_)) {
   RouteOptions o = wish; std::vector<Said> log; bool const car = o.mode == Mode::Car; double pace = 0; int soon = 0;
   if (car && before && before->m_guide->mode == o.mode) { std::lock_guard l(before->m_m); log = before->m_nav->log(); pace = before->m_nav->speed(); }
   if (!car) {  // they turn on the spot, but who goes on although told to turn round wants to go on: each time a way ahead may be longer
@@ -111,8 +111,9 @@ Trip::Trip(std::shared_ptr<Atlas const> all_, std::vector<double> const& p, doub
   if (o.mode == Mode::Car) {
     std::vector<Pt> way; for (size_t i = 0; i < p.size(); i += 2) way.push_back(at(p[i], p[i + 1]));
     for (uint32_t l = 0; l < roads.size(); ++l) { std::vector<Half> shut; closedRoads(*roads[l], m_all->regions[l]->zones, way, o.noToll, shut); for (Half h : shut) { cost[{l, h}] = 180000; net.alike(l, h, [&](uint32_t k, Half g) { cost[{k, g}] = 180000; }); } }
-    for (auto const& [k, c] : cost) extra[k.first].push_back({k.second, c});
   }
+  for (Trip const* t : unlike) for (auto const& q : t->m_parts) { uint32_t const c = uint32_t(q.seconds * 40) + 1; cost[{q.layer, q.half}] += c; net.alike(q.layer, q.half, [&](uint32_t k, Half g) { cost[{k, g}] += c; }); }
+  for (auto const& [k, c] : cost) extra[k.first].push_back({k.second, c});
   // With traffic: look what lies on the route, make those roads cost more, look again. Ends when nothing new turns up.
   for (int round = 0;; ++round) {
     RouteResult all; std::vector<double> stops; std::vector<uint8_t> quiet; m_up = m_down = 0; double h = heading;
@@ -139,7 +140,8 @@ Trip::Trip(std::shared_ptr<Atlas const> all_, std::vector<double> const& p, doub
         if (!more) { stops.push_back(all.metres); here = place(to); h = -1; if (car) h = roads[q.parts.back().layer]->arriving(q.parts.back().half) * 360. / 256; }
         on = more; i = more ? i + 1 : to + 1;
       } }
-    m_guide = std::make_unique<Guide>(roads, all, stops, quiet, o.mode);
+    if (!unlike.empty() && stops.size() == 1) { for (Trip const* t : unlike) straighten(all, *t); stops[0] = all.metres; }
+    m_guide = std::make_unique<Guide>(roads, all, stops, quiet, o.mode); m_parts = all.parts;
     if (!car && heading >= 0) { double br; m_guide->pointAt(std::min(3., m_guide->metres()), &br); m_round = std::abs(std::remainder(br - heading, 360)) > 120; if (m_round) { Maneuver m{Turn::UTurn, 4, 4}; m.angle = 180; auto& t = m_guide->turns; while (t.size() > 1 && t[0].at < 8 && t[0].turn != Turn::Arrive) t.erase(t.begin()); m.name = std::string(m_guide->stretches[0].name); t.insert(t.begin(), m); } }
     if (car && pace > 4 && soon < 3) {  // a new route while driving: nobody can follow a turn that comes at once, if there is another way
       auto const& t = m_guide->turns; if (!t.empty() && t[0].turn != Turn::Arrive && t[0].turn != Turn::Merge && t[0].turn != Turn::KeepLeft && t[0].turn != Turn::KeepRight && t[0].at < std::max(20., pace * 3)) {
@@ -166,12 +168,47 @@ Trip::Trip(std::shared_ptr<Atlas const> all_, std::vector<double> const& p, doub
   }
   m_nav = std::make_unique<Navigator>(*m_guide); if (before && before->m_guide->mode == o.mode) m_nav->adopt(std::move(log));
 }
+double Trip::shared(Trip const& o) const {
+  std::vector<std::pair<uint32_t, Half>> s; for (auto const& q : o.m_parts) { s.push_back({q.layer, q.half}); m_all->net->alike(q.layer, q.half, [&](uint32_t k, Half g) { s.push_back({k, g}); }); } std::sort(s.begin(), s.end());
+  double m = 0; for (auto const& q : m_parts) if (std::binary_search(s.begin(), s.end(), std::pair{q.layer, q.half})) m += m_all->roads[q.layer]->length(q.half) * (q.to - q.from); return m;
+}
+// Little ways round the other route's roads are of no use to anybody: there it follows them again.
+void Trip::straighten(RouteResult& r, Trip const& o) const {
+  auto len = [&](RoutePart const& q) { return m_all->roads[q.layer]->length(q.half) * (q.to - q.from); };
+  std::map<std::pair<uint32_t, Half>, size_t> at; for (size_t i = 0; i < o.m_parts.size(); ++i) at.emplace(std::pair{o.m_parts[i].layer, o.m_parts[i].half}, i);
+  std::vector<RoutePart> out; size_t last = SIZE_MAX, from = 0; double const small = std::max(400., r.metres * .1);
+  for (auto const& q : r.parts) {
+    auto const i = at.find({q.layer, q.half});
+    if (i != at.end()) {
+      size_t const n = i->second;
+      if (last != SIZE_MAX && n > last && out.size() > from) {
+        double m = 0, s = 0, mine = 0; for (size_t k = last + 1; k < n; ++k) { m += len(o.m_parts[k]); s += o.m_parts[k].seconds; } for (size_t k = from; k < out.size(); ++k) mine += out[k].seconds;
+        if (m < small && s < mine + 20) { out.resize(from); out.insert(out.end(), o.m_parts.begin() + long(last) + 1, o.m_parts.begin() + long(n)); }
+      }
+      last = n; out.push_back(q); from = out.size();
+    } else out.push_back(q);
+  }
+  r.parts = std::move(out); r.metres = r.seconds = 0; for (auto const& q : r.parts) { r.metres += len(q); r.seconds += q.seconds; }
+}
+std::vector<std::shared_ptr<Trip>> otherWays(Trip const& best, std::vector<double> const& p, double heading, RouteOptions const& o, std::shared_ptr<TrafficNow const> traffic) {
+  std::vector<std::shared_ptr<Trip>> good, seen; std::vector<Trip const*> known{&best}; double const s = best.guide().seconds(), m = best.guide().metres(); if (p.size() != 4 || m < 1000) return good;
+  for (int i = 0; i < 4 && good.size() < 2; ++i) {
+    std::shared_ptr<Trip> t; try { t = std::make_shared<Trip>(best.atlas(), p, heading, o, traffic, std::vector<double>{}, nullptr, known); } catch (Error const&) { break; }
+    seen.push_back(t); known.push_back(t.get()); double const its = t->guide().metres();
+    if (std::getenv("VIARO_OTHERS")) std::printf("    try %d: %.0f min %.1f km own %.0f %%\n", i, t->guide().seconds() / 60, its / 1000, 100 - 100 * t->shared(best) / its); if (t->guide().seconds() > s * 1.35 + 120 || its > m * 1.8) continue;
+    bool same = false; auto like = [&](Trip const& x) { return its - t->shared(x) < std::max(500., its * .2); }; same = like(best); for (auto const& x : good) same |= like(*x); if (!same) good.push_back(t);
+  }
+  std::sort(good.begin(), good.end(), [](auto& a, auto& b) { return a->guide().seconds() < b->guide().seconds(); }); return good;
+}
 std::string Trip::json() const {
   std::string o = m_guide->json(); o.pop_back(); o += ",\"cams\":["; bool f = true;
   for (auto const& c : m_cams) { if (!f) o += ','; f = false; o += "[" + std::to_string(int(c.at)) + "," + std::to_string(c.limit) + "," + std::to_string(c.index) + "]"; }
   o += "],\"stops\":["; for (size_t i = 0; i < m_guide->stops.size(); ++i) { if (i) o += ','; o += std::to_string(int(m_guide->stops[i])); }
   o += "],\"fees\":" + fees() + ",\"up\":" + std::to_string(int(m_up)) + ",\"down\":" + std::to_string(int(m_down)) + ",\"motorways\":"; std::string all; for (auto const& s : m_guide->stretches) if (s.cls <= MotorwayLink && !s.ref.empty() && (";" + all + ";").find(";" + std::string(s.ref) + ";") == std::string::npos) { if (!all.empty()) all += ';'; all += s.ref; }
-  quote(o, all); return o + "}";
+  quote(o, all); o += ",\"roads\":["; std::vector<std::pair<double, std::string_view>> by; auto const& s = m_guide->stretches;  // the longest roads, to tell one route from another
+  for (size_t i = 0; i < s.size(); ++i) { auto const n = s[i].ref.empty() ? s[i].name : s[i].ref; if (n.empty()) continue; double const m = (i + 1 < s.size() ? s[i + 1].from : m_guide->metres()) - s[i].from; auto k = std::find_if(by.begin(), by.end(), [&](auto& x) { return x.second == n; }); if (k == by.end()) by.push_back({m, n}); else k->first += m; }
+  std::sort(by.begin(), by.end(), [](auto& a, auto& b) { return a.first > b.first; }); for (size_t i = 0; i < std::min<size_t>(by.size(), 8); ++i) { if (i) o += ','; o += '['; quote(o, std::string(by[i].second)); o += "," + std::to_string(int(by[i].first)) + "]"; }
+  return o + "]}";
 }
 std::string Trip::troubles(TrafficNow const& t, double from) const {
   std::string o = "{\"avoided\":"; quote(o, m_avoided); o += ",\"list\":["; bool f = true;

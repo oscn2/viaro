@@ -64,6 +64,18 @@ private val panel = Color(0xFF1C2430)
     }
 }
 
+/** All there is room for in the small window above other apps. */
+@Composable fun SmallWindow(t: Trip, n: NavState?, busy: Boolean) = Row(Modifier.fillMaxSize().background(panel).padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    val m = if (n == null || busy || n.off) null else t.turns.getOrNull(n.next)
+    if (m == null || n == null) { Text(stringResource(if (busy || n?.off == true) R.string.rerouting else R.string.starting), color = Color.White, fontSize = 18.sp); return@Row }
+    TurnArrow(m, 68.dp, Color.White)
+    Column(Modifier.padding(start = 8.dp).weight(1f)) {
+        Text(if (n.inLane || n.toNext < 15) stringResource(R.string.now_lane) else showMetres(n.toNext), color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        Text(if (m.type == "arrive") placeName(t.targetAt(m.at)) else listOf(m.ref, m.name).filter { it.isNotEmpty() }.joinToString("  ").ifEmpty { Words.turn(LocalContext.current, m) }, color = Color(0xFFD5DCE6), fontSize = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(System.currentTimeMillis() + (n.seconds * 1000).toLong())) + " · " + showMetres(n.left), color = Color(0xFFD5DCE6), fontSize = 14.sp, maxLines = 1)
+    }
+}
+
 /** The speed camera ahead and the limit there. */
 @Composable fun CameraBar(x: Cam, at: Double, modifier: Modifier = Modifier) = Row(modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0xFFF9A825)).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
     Sign("camera", 26.dp, tint = Color.Black); Text(stringResource(R.string.camera), Modifier.padding(start = 10.dp).weight(1f), color = Color.Black, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)

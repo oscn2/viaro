@@ -99,6 +99,13 @@ JNIEXPORT jlong JNICALL Java_app_viaro_Engine_route(JNIEnv* e, jobject, jlongArr
     auto const old = before ? trip(before) : nullptr; auto t = std::make_shared<Trip>(p, v, heading, RouteOptions{(avoid & 1) != 0, (avoid & 2) != 0, (avoid & 4) != 0, (avoid & 8) != 0, mode}, gTraffic.now(double(std::time(nullptr))), w, old.get()); std::unique_lock l(gLock); gTrips[gNext] = std::move(t); return gNext++;
   });
 }
+JNIEXPORT jlongArray JNICALL Java_app_viaro_Engine_otherWays(JNIEnv* e, jobject, jlong best, jdoubleArray pts, jdouble heading, jint avoid) {
+  return guarded<jlongArray>(e, nullptr, [&]() -> jlongArray {
+    auto const b = trip(best); if (!b || !pts) return nullptr; std::vector<double> v(size_t(e->GetArrayLength(pts))); e->GetDoubleArrayRegion(pts, 0, jsize(v.size()), v.data());
+    auto l = otherWays(*b, v, heading, RouteOptions{(avoid & 1) != 0, (avoid & 2) != 0, (avoid & 4) != 0, (avoid & 8) != 0, Mode(std::clamp(avoid >> 4, 0, 2))}, gTraffic.now(double(std::time(nullptr))));
+    jlongArray a = e->NewLongArray(jsize(l.size())); if (!a) return nullptr; std::vector<jlong> n; std::unique_lock lock(gLock); for (auto& t : l) { gTrips[gNext] = std::move(t); n.push_back(gNext++); } lock.unlock(); e->SetLongArrayRegion(a, 0, jsize(n.size()), n.data()); return a;
+  });
+}
 JNIEXPORT void JNICALL Java_app_viaro_Engine_closeTrip(JNIEnv*, jobject, jlong t) { std::shared_ptr<Trip> last; std::unique_lock l(gLock); if (auto i = gTrips.find(t); i != gTrips.end()) { last = i->second; gTrips.erase(i); } l.unlock(); }
 JNIEXPORT jbyteArray JNICALL Java_app_viaro_Engine_tripJson(JNIEnv* e, jobject, jlong t) { return guarded<jbyteArray>(e, nullptr, [&]() -> jbyteArray { auto p = trip(t); return p ? bytes(e, p->json()) : nullptr; }); }
 JNIEXPORT jdoubleArray JNICALL Java_app_viaro_Engine_tripLine(JNIEnv* e, jobject, jlong t) { return guarded<jdoubleArray>(e, nullptr, [&]() -> jdoubleArray { auto p = trip(t); if (!p) return nullptr; auto v = p->line(); jdoubleArray a = e->NewDoubleArray(jsize(v.size())); if (a) e->SetDoubleArrayRegion(a, 0, jsize(v.size()), v.data()); return a; }); }

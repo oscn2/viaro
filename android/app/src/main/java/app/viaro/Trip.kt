@@ -28,6 +28,8 @@ class Trip(val handle: Long, val targets: List<Place>, /** 0 car, 1 bicycle, 2 f
     /** Metres of climbing and going down; only for bicycle and foot. */
     val up: Int; val down: Int
     val metres: Double; val seconds: Double; val turns: List<Maneuver>; val hints: List<Hint>; val cams: List<Cam>; /** Like "A 1". */ val motorways: List<String>; val fees: List<Fee>
+    /** The longest roads on it with their metres. */ val roads: List<Pair<String, Int>>
+    /** Seconds lost in traffic, when several ways are compared. */ var late = 0
     /** Where each target is reached, in metres from the start. */ val stops: List<Double>
     /** lat, lon, metres, ... */
     val line: DoubleArray = Engine.tripLine(handle) ?: throw java.io.IOException("route is gone")
@@ -40,6 +42,7 @@ class Trip(val handle: Long, val targets: List<Place>, /** 0 car, 1 bicycle, 2 f
         turns = o.getJSONArray("turns").each { Maneuver(it.getString("t"), it.getDouble("at"), it.getDouble("lane"), it.getInt("exit"), it.getInt("angle"), it.getString("name"), it.getString("ref"), it.getString("nr"), it.getString("junction"), lanes(it), sign(it, "sign"), sign(it, "other"), it.optString("way")) }
         cams = o.getJSONArray("cams").let { a -> List(a.length()) { i -> a.getJSONArray(i).let { Cam(it.getDouble(0), it.getInt(1), it.getInt(2)) } } }
         stops = o.getJSONArray("stops").let { a -> List(a.length()) { a.getDouble(it) } }
+        roads = o.optJSONArray("roads")?.let { a -> List(a.length()) { i -> a.getJSONArray(i).let { it.getString(0) to it.getInt(1) } } }.orEmpty()
         motorways = o.optString("motorways").split(';').map { it.trim() }.filter { it.isNotEmpty() }
         fees = o.optJSONArray("fees")?.each { Fee(it.getString("name"), it.getInt("zone")) }.orEmpty()
         hints = o.getJSONArray("hints").each { Hint(it.getDouble("at"), it.getString("nr"), it.getString("junction"), lanes(it), sign(it, "sign"), sign(it, "other")) }
@@ -60,5 +63,9 @@ class Trip(val handle: Long, val targets: List<Place>, /** 0 car, 1 bicycle, 2 f
         var i = indexAt(a) + 1; while (i < points && line[i * 3 + 2] < b) { if (line[i * 3 + 2] > a) r += doubleArrayOf(line[i * 3], line[i * 3 + 1]); i++ }
         pointAt(b, t); r += doubleArrayOf(t[0], t[1]); return r
     }
+    /** The road that tells this way from the others. */
+    fun mark(others: List<Trip>): String { val r = others.filter { it !== this }; fun parts(n: String) = n.split(';').map { it.trim() }
+        fun len(t: Trip, n: String) = t.roads.filter { n in parts(it.first) }.sumOf { it.second }
+        return roads.flatMap { parts(it.first) }.distinct().maxByOrNull { n -> len(this, n) - (r.maxOfOrNull { len(it, n) } ?: 0) }.orEmpty() }
     fun close() = Engine.closeTrip(handle)
 }

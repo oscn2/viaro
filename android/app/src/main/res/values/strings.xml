@@ -438,4 +438,16 @@
     <string name="small_updates_text">Keeps the raw data, so that an update every two weeks only loads the changes: for Switzerland about 13 MB instead of 550 MB. Without it every map is loaded anew, every two months.</string>
     <string name="small_updates_now">Raw data now: %s</string>
     <string name="paths_text_kept">The map %1$s has no paths for bicycle and walking yet. They are made from the data on the phone, only the latest changes are downloaded. The map gets about %2$s bigger.</string>
+    <string name="small_window">Small window</string>
+    <string name="small_window_text">When you open another app while navigating, the next turn stays visible in a small window.</string>
+    <string name="backup">Backup</string>
+    <string name="backup_text">Saves your places, trips, flags with memos, corrections and settings in one file. Maps are not in it, only their names.</string>
+    <string name="backup_private">The file shows where you live and where you were. It is not encrypted: keep it in a safe place.</string>
+    <string name="backup_save">Save everything</string>
+    <string name="backup_load">Restore</string>
+    <string name="backup_load_text">What is on this phone stays; places, trips and flags from the file are added. Settings are taken from the file.</string>
+    <string name="backup_found">Backup of %1$s: places %2$d, trips %3$d, flags %4$d.</string>
+    <string name="backup_bad">This is not a Viaro backup, or it is damaged.</string>
+    <string name="backup_maps">Also download these maps: %s</string>
+    <string name="backup_done">Saved: places %1$d, trips %2$d, flags %3$d.</string>
 </resources>

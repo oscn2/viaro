@@ -88,6 +88,12 @@ class MainActivity : ComponentActivity() {
     }
     override fun onStop() { super.onStop(); app.session.visible = false; app.locator.need("screen", false); app.health.startWorked() }  // leaving normally is not a failed start
 
+    /** The app is only a small window above others. */
+    private var small by mutableStateOf(false)
+    private fun pip() = android.app.PictureInPictureParams.Builder().setAspectRatio(android.util.Rational(16, 9))
+    override fun onUserLeaveHint() { super.onUserLeaveHint(); if (Build.VERSION.SDK_INT < 31 && app.session.driving && app.settings.smallWindow) try { enterPictureInPictureMode(pip().build()) } catch (e: RuntimeException) { android.util.Log.w("viaro", "small window: ${e.message}") } }  // switched off in Android, or not there
+    override fun onPictureInPictureModeChanged(yes: Boolean, c: android.content.res.Configuration) { super.onPictureInPictureModeChanged(yes, c); small = yes }
+
     private var wanted: List<RegionSource> = emptyList()
     private fun download(l: List<RegionSource>) {
         if (Build.VERSION.SDK_INT >= 33) { wanted = l; askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS) } else ImportService.start(this, l)
@@ -123,8 +129,8 @@ class MainActivity : ComponentActivity() {
         val trip = (mode as? Mode.Driving)?.trip ?: (mode as? Mode.Preview)?.trip
         var stop by remember { mutableStateOf<Place?>(null) }  // being set: the map shows it from near
         LaunchedEffect(stop) { stop?.let { p -> delay(300); val a = p.area / 111_320.0 * 1.15; if (p.area == 0) driver.goTo(p.lat, p.lon, 15.5) else (a / Math.cos(Math.toRadians(p.lat))).let { b -> driver.showAll(listOf(doubleArrayOf(p.lat - a, p.lon - b), doubleArrayOf(p.lat + a, p.lon + b)), 20) } } }
-        LaunchedEffect(trip) { driver.setTrip(trip) }
-        LaunchedEffect(trip, stop == null) { if (mode is Mode.Preview && trip != null && stop == null) { delay(if (trip.targets.size > 1) 300 else 60); val way = withContext(Dispatchers.Default) { trip.piece(0.0, trip.metres) }; driver.showAll(way)
+        LaunchedEffect(trip) { driver.setTrip(trip) }; val ways = (mode as? Mode.Preview)?.ways.orEmpty(); LaunchedEffect(ways, trip) { driver.setOthers(ways.filter { it !== trip }) }
+        LaunchedEffect(ways, stop == null) { if (mode is Mode.Preview && trip != null && stop == null) { delay(if (trip.targets.size > 1) 300 else 60); val way = withContext(Dispatchers.Default) { ways.flatMap { it.piece(0.0, it.metres) } }; driver.showAll(way)
             // The panel grows a moment later, with the climb for instance, and would cover the destination.
             var seen = driver.padding; repeat(15) { delay(150); if (!driver.padding.contentEquals(seen) && !session.follow.value) { seen = driver.padding; driver.showAll(way) } } } }
         val camera by session.camera.collectAsStateWithLifecycle(); var wish by remember { mutableStateOf<Wish?>(null) }
@@ -185,15 +191,18 @@ class MainActivity : ComponentActivity() {
         }
         // Nobody touched anything for 15 s while driving: close menus and follow again.
         LaunchedEffect(driving) { while (true) { delay(1000); if ((driving || (app.locator.fix.value?.speed ?: 0.0) > 4 && mode is Mode.Browse) && android.os.SystemClock.elapsedRealtime() - driver.lastTouch > (if (session.way == 2 || mode is Mode.Ride) 600_000 else if (flagMore || app.edits.task.value != null) 90_000 else 15_000)) { app.edits.task.value = null; if (flagId != 0L && (driving || flagShort)) flagId = 0; if (page == "along" || page == "stops" || driving) page = ""; if (page.isEmpty()) session.follow.value = true } } }
+        // Leaving the app during a trip: the next turn stays visible in a small window.
+        LaunchedEffect(driving, app.settings.smallWindow) { if (Build.VERSION.SDK_INT >= 31) try { setPictureInPictureParams(pip().setAutoEnterEnabled(driving && app.settings.smallWindow).build()) } catch (e: RuntimeException) { android.util.Log.w("viaro", "small window: ${e.message}") } }
+        LaunchedEffect(small, driving) { if (small && !driving) { delay(1200); moveTaskToBack(false) } }
         LaunchedEffect(message) { if (message != null) { delay(6000); session.message.value = null } }
         BackHandler(photosAt.isNotEmpty() || task != null || own != null || flag != null || trace != null || page.isNotEmpty() || (mode !is Mode.Browse && !driving)) { if (page.isNotEmpty()) page = "" else if (photosAt.isNotEmpty()) photosAt = emptyList() else if (task != null) app.edits.task.value = task!!.back() else if (own != null) mineSet = 0 else if (flag != null) flagId = 0 else if (trace != null) trace = null else session.back() }
 
         var topH by remember { mutableIntStateOf(0) }; var bottomH by remember { mutableIntStateOf(0) }; val wide = LocalConfiguration.current.screenWidthDp > LocalConfiguration.current.screenHeightDp
         val den = LocalDensity.current; val side = with(den) { if (wide) 390.dp.toPx().toDouble() else 0.0 }
-        SideEffect { driver.padding = if (wide) doubleArrayOf(if (topH + bottomH > 0) side else 0.0, 0.0, 0.0, 0.0) else doubleArrayOf(0.0, topH.toDouble(), 0.0, bottomH.toDouble()) }
+        SideEffect { driver.padding = if (small) DoubleArray(4) else if (wide) doubleArrayOf(if (topH + bottomH > 0) side else 0.0, 0.0, 0.0, 0.0) else doubleArrayOf(0.0, topH.toDouble(), 0.0, bottomH.toDouble()) }
         Box(Modifier.fillMaxSize().pointerInput(Unit) { awaitPointerEventScope { while (true) { val e = awaitPointerEvent(PointerEventPass.Initial); driver.touched(); if (e.type == PointerEventType.Press) session.stopCountdown(); if (locked()) unlock(); } } }) {
             MapScreen(if (app.health.safeMode) 0L else if (!looked) null else shown.fold(1L) { a, m -> a * 31 + m.stamp }, app.settings.mapDark(isSystemInDarkTheme()), driver, Modifier.fillMaxSize(), onTap = { p ->
-                session.stopCountdown()
+                session.stopCountdown(); if (session.mode.value is Mode.Preview) { driver.otherAt(p)?.let { session.choose(it) }; return@MapScreen }
                 app.edits.task.value?.let { app.edits.task.value = it.touched(p.latitude, p.longitude); return@MapScreen }; if (mineSet != 0L) { mineSet = 0; return@MapScreen }
                 val m = session.mode.value; if (flagId != 0L && !flagShort) { app.flags.change(flagId) { it.copy(lat = p.latitude, lon = p.longitude) }; return@MapScreen }
                 if (m is Mode.Browse || m is Mode.Show) driver.flagAt(flags.filter { !it.done }, p)?.let { session.browse(); flagShort = false; flagId = it.id; return@MapScreen }
@@ -208,6 +217,7 @@ class MainActivity : ComponentActivity() {
             }, onHold = { p -> if (app.edits.task.value == null && session.mode.value is Mode.Preview) scope.launch { val n = withContext(Dispatchers.Default) { try { app.regions.at(p.latitude, p.longitude)?.let { r -> Place.answers(Engine.nearest(r.handle, "city,town,village,suburb".toByteArray(), p.latitude, p.longitude, 1)).firstOrNull { it.metres < 4000 }?.name } } catch (_: Exception) { null } }
                     session.addStop(Place(n ?: getString(R.string.dropped_pin), p.latitude, p.longitude, area = 1000)) }
                 else if (app.edits.task.value == null && !session.driving && session.mode.value !is Mode.Ride) session.show(Place(getString(R.string.dropped_pin), p.latitude, p.longitude, "%.5f, %.5f".format(java.util.Locale.ROOT, p.latitude, p.longitude))) }, onDrawn = { drawn = true })
+            if (small) { (mode as? Mode.Driving)?.let { SmallWindow(it.trip, nav, busy) } ?: Surface(Modifier.fillMaxSize()) {}; return@Box }
             Puck(driver)
 
             val area = Modifier.safeDrawingPadding().padding(10.dp).then(if (wide) Modifier.width(370.dp) else Modifier.fillMaxWidth())
@@ -257,6 +267,7 @@ class MainActivity : ComponentActivity() {
             if (page == "addstop") key(begin) { SearchScreen(app, { driver.map?.cameraPosition?.target?.let { it.latitude to it.longitude } ?: (46.9 to 8.2) }, { page = "" }, { back = "addstop"; page = "stopplaces" }, R.string.stop_search, { driver.touched() }, begin) { p -> page = ""; app.settings.visited(p); session.addStop(p.asStop()) } }
             if (page == "stopplaces") PlacesScreen(app, { page = "addstop" }) { p -> page = ""; app.settings.visited(p); session.addStop(p.asStop()) }
             if (page == "settings") SettingsScreen(app, status, { page = "" }) { back = "settings"; page = it }
+            if (page == "backup") BackupScreen(app, { page = "settings" }) { restart() }
             if (page == "flags") FlagsScreen(app, { page = if (driving) "" else back }) { f -> session.browse(); flagShort = false; flagId = f.id; page = "" }
             if (page == "mine") MineScreen(app, { page = "settings" }) { m -> session.browse(); flagId = 0; mineSet = m.set; page = "" }
             if (page == "trips") TripsScreen(app, { page = "settings" }) { x -> scope.launch { val l = withContext(Dispatchers.IO) { app.trips.moments(x) }; session.browse(); trace = x to l; page = "" } }

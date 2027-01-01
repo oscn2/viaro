@@ -92,11 +92,12 @@ class MapDriver(private val c: Context, private val session: Session, private va
         style = s; dark = night
         s.addImage("puck", arrow(c, 34f)); s.addImage("pin", pin(c, 0xFFD32F2F.toInt())); s.addImage("mark", pin(c, 0xFFF57C00.toInt())); s.addImage("home", pin(c, 0xFF1565C0.toInt())); s.addImage("head", head(c))
         s.addImage("begin", letter(c, 0xFF2E7D32.toInt(), "A")); s.addImage("end", letter(c, 0xFFC62828.toInt(), "B")); s.addImage("flag", flag(c))
-        for (id in listOf("areas", "ghost", "way", "edit", "spots", "trace", "route", "trouble", "passed", "turn", "turnhead", "pins", "marks", "puck")) s.addSource(GeoJsonSource(id))
+        for (id in listOf("areas", "ghost", "way", "edit", "spots", "trace", "other", "route", "trouble", "passed", "turn", "turnhead", "pins", "marks", "puck")) s.addSource(GeoJsonSource(id))
         s.addSource(GeoJsonSource("people")); s.addSource(GeoJsonSource("photos", GeoJsonOptions().withCluster(true).withClusterRadius(44).withClusterMaxZoom(16)));
         val below = "waterway_name"; val w = { extra: Float -> Expression.interpolate(Expression.exponential(1.4f), Expression.zoom(), Expression.stop(6, 3f + extra), Expression.stop(13, 6f + extra), Expression.stop(17, 14f + extra * 1.5f), Expression.stop(19, 26f + extra * 2)) }
         fun line(id: String, src: String, extra: Float) = s.addLayerBelow(LineLayer(id, src).withProperties(lineWidth(w(extra)), lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND)), below)
         line("trace_case", "trace", 2f); line("trace", "trace", 0f)
+        line("other_case", "other", 2.5f); line("other", "other", 0f)
         line("route_case", "route", 3f); line("route", "route", 0f); line("passed", "passed", 1f)
         s.addLayerBelow(LineLayer("trouble", "trouble").withProperties(lineColor(Expression.get("c")), lineWidth(w(-1f)), lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND)), below)
         s.addLayerBelow(LineLayer("turn_case", "turn").withProperties(lineColor("#23324A"), lineWidth(w(1f)), lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND)).apply { minZoom = 14f }, below)
@@ -117,11 +118,11 @@ class MapDriver(private val c: Context, private val session: Session, private va
         spots("spot_pin", "begin", "end", "pin").setProperties(iconAnchor(Property.ICON_ANCHOR_BOTTOM), textAnchor(Property.TEXT_ANCHOR_TOP), textOffset(arrayOf(0f, .2f)))
         s.addLayer(SymbolLayer("ghost", "ghost").withProperties(iconImage("puck"), iconRotate(Expression.get("b")), iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP), iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_MAP), iconAllowOverlap(true), iconIgnorePlacement(true)))
         s.addLayer(SymbolLayer("puck", "puck").withProperties(iconImage("puck"), iconRotate(Expression.get("b")), iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP), iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_MAP), iconAllowOverlap(true), iconIgnorePlacement(true)))
-        tint(s); drawRelief(); buildings(true); setCalm(calm); drawTrace(); drawMark(); drawTrip(); drawPins(); drawMarks(); drawOwn(); puckDrawn = 0; passedDrawn = -1e9; turnDrawn = -1; dirty = true
+        tint(s); drawRelief(); buildings(true); setCalm(calm); drawTrace(); drawMark(); drawTrip(); drawOthers(); drawPins(); drawMarks(); drawOwn(); puckDrawn = 0; passedDrawn = -1e9; turnDrawn = -1; dirty = true
     }
     /** The colours of our own layers, by day and by night. */
     private fun tint(s: Style) { val night = dark; fun set(id: String, vararg p: PropertyValue<*>) { s.getLayer(id)?.setProperties(*p) }; fun line(id: String, d: String, n: String) = set(id, lineColor(if (night) n else d))
-        line("trace_case", "#5B2A91", "#3A1E5C"); line("trace", "#9355DB", "#B98AF0"); line("route_case", "#1B4E9B", "#0B2E66"); line("route", "#3B82F6", "#5C9DFF"); line("passed", "#A9B2C0", "#5A6270")
+        line("trace_case", "#5B2A91", "#3A1E5C"); line("trace", "#9355DB", "#B98AF0"); line("other_case", "#FFFFFF", "#20262F"); line("other", "#6F7F99", "#8E9DB8"); line("route_case", "#1B4E9B", "#0B2E66"); line("route", "#3B82F6", "#5C9DFF"); line("passed", "#A9B2C0", "#5A6270")
         line("way", "#44597A", "#9FB3CC"); line("areas_edge", "#1E6FE0", "#7FB2FF"); line("edit_case", "#4A148C", "#4A148C"); line("edit", "#D05CFF", "#D05CFF"); set("areas", fillOpacity(if (night) .22f else .14f))
         val halo = textHaloColor(if (night) "#14171C" else "#FFFFFF"); fun text(id: String, d: String, n: String) = set(id, textColor(if (night) n else d), halo)
         text("photos", "#00594F", "#7FD6CB"); text("people", "#4A2391", "#CDB2F5"); text("marks", "#8A4200", "#FFB068"); for (id in listOf("spot_flag", "spot_other", "spot_sign", "spot_pin")) text(id, "#1C2430", "#FFFFFF")
@@ -137,6 +138,16 @@ class MapDriver(private val c: Context, private val session: Session, private va
 
     fun setTrip(t: Trip?) { if (t === trip) return; trip = t; state = null; at = -1.0; passedDrawn = -1e9; turnDrawn = -1; drawTrip() }
     private fun drawTrip() { val t = trip; src("passed")?.setGeoJson(nothing); src("turn")?.setGeoJson(nothing); src("turnhead")?.setGeoJson(nothing); if (t == null) src("route")?.setGeoJson(nothing) else src("route")?.setGeoJson(line(t.piece(0.0, t.metres))) }
+    /** The ways that were not chosen, in grey. */
+    fun setOthers(l: List<Trip>) { if (l == others) return; others = l; drawOthers() }
+    private var others: List<Trip> = emptyList()
+    private fun drawOthers() { src("other")?.setGeoJson(if (others.isEmpty()) nothing else FeatureCollection.fromFeatures(others.map { Feature.fromGeometry(line(it.piece(0.0, it.metres))) })) }
+    /** The grey way under a touch. */
+    fun otherAt(p: LatLng): Trip? { val m = map?.projection ?: return null; val t = m.toScreenLocation(p); val reach = 24 * den; val a = m.fromScreenLocation(android.graphics.PointF(t.x - reach * 3, t.y - reach * 3)); val b = m.fromScreenLocation(android.graphics.PointF(t.x + reach * 3, t.y + reach * 3)); val s = minOf(a.latitude, b.latitude); val n = maxOf(a.latitude, b.latitude); val w = minOf(a.longitude, b.longitude); val e = maxOf(a.longitude, b.longitude)
+        return others.map { x -> var best = 1e9f; val l = x.line; var old: android.graphics.PointF? = null
+            for (i in 0 until x.points) { val la = l[i * 3]; val lo = l[i * 3 + 1]; val j = minOf(i + 1, x.points - 1) * 3; if (maxOf(la, l[j]) < s || minOf(la, l[j]) > n || maxOf(lo, l[j + 1]) < w || minOf(lo, l[j + 1]) > e) { old = null; continue }
+                val c = old ?: m.toScreenLocation(LatLng(la, lo)); val d = m.toScreenLocation(LatLng(l[j], l[j + 1])); old = d; val dx = d.x - c.x; val dy = d.y - c.y; val k = if (dx * dx + dy * dy > 0) (((t.x - c.x) * dx + (t.y - c.y) * dy) / (dx * dx + dy * dy)).coerceIn(0f, 1f) else 0f; best = minOf(best, hypot(c.x + dx * k - t.x, c.y + dy * k - t.y)) }
+            x to best }.filter { it.second < reach }.minByOrNull { it.second }?.first }
     private var trace: List<DoubleArray> = emptyList()
     /** The line of a trip driven before. */
     fun setTrace(l: List<DoubleArray>) { trace = l; drawTrace() }

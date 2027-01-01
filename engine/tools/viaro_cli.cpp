@@ -64,6 +64,19 @@ int main(int c, char** v) try {
     if (std::string(v[3]) == "-") { while (std::scanf("%lf,%lf %lf,%lf", &a, &b, &x, &y) == 4) one(); } else if (c > 4 && std::sscanf(v[3], "%lf,%lf", &a, &b) == 2 && std::sscanf(v[4], "%lf,%lf", &x, &y) == 2) one();
     return 0;
   }
+  if (cmd == "others" && c >= 5) {  // others car|bike|foot n|lat,lon[,lat,lon] file... : other ways, for random trips or a given one; every step of them must be allowed
+    std::vector<std::shared_ptr<Region const>> g; for (int i = 4; i < c; ++i) g.push_back(std::make_shared<Region>(v[i])); Mode const mode = *v[2] == 'f' ? Mode::Foot : *v[2] == 'b' ? Mode::Bike : Mode::Car; auto at = std::make_shared<Atlas const>(g, mode != Mode::Car); RouteOptions o; o.mode = mode;
+    std::vector<double> q(4); bool const one = std::sscanf(v[3], "%lf,%lf,%lf,%lf", &q[0], &q[1], &q[2], &q[3]) == 4; int const n = one ? 1 : std::atoi(v[3]); std::mt19937 rnd(7); int have[3] = {}, bad = 0; double worst = 0, sum = 0;
+    for (int i = 0; i < n; ++i) {
+      if (!one) for (int k = 0; k < 2; ++k) { auto const& r = *at->roads[rnd() % at->roads.size()]; auto const& e = r.nodes[rnd() % r.nodes.size()]; unproject({e.x, e.y}, q[size_t(k * 2)], q[size_t(k * 2 + 1)]); }
+      std::shared_ptr<Trip> b; try { b = std::make_shared<Trip>(at, q, -1, o); } catch (Error const&) { continue; }
+      auto t0 = std::chrono::steady_clock::now(); auto l = otherWays(*b, q, -1, o, nullptr); double const ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(); worst = std::max(worst, ms); sum += ms; ++have[l.size()];
+      auto say = [&](Trip const& t) { auto j = t.json(); std::printf("  %5.0f min %6.1f km  own %3.0f %%  %s\n", t.guide().seconds() / 60, t.guide().metres() / 1000, 100 - 100 * t.shared(*b) / t.guide().metres(), j.substr(j.find("\"roads\"") + 8, 110).c_str()); };
+      if (one || i < 6) { std::printf("%.5f,%.5f %.5f,%.5f  %.0f ms\n", q[0], q[1], q[2], q[3], ms); say(*b); for (auto const& t : l) say(*t); }
+      for (auto const& t : l) { auto const& p = t->parts(); for (size_t k = 1; k < p.size(); ++k) if (p[k].layer == p[k - 1].layer && (at->roads[p[k].layer]->tail(p[k].half) != at->roads[p[k].layer]->head(p[k - 1].half) || at->net->router(p[k].layer).turnCost(p[k - 1].half, p[k].half) >= Router::kNever)) ++bad; if (std::abs(t->guide().stops.back() - t->guide().metres()) > 2) ++bad; }
+    }
+    std::printf("none %d, one %d, two %d; %.0f ms on average, %.0f at most; %d steps that are not allowed\n", have[0], have[1], have[2], sum / n, worst, bad); return bad ? 1 : 0;
+  }
   if (cmd == "zones" && c == 3) { Pack p(v[2]); for (auto const& z : readZones(p.section("zones"))) { double la, lo; unproject({z.box.x0 / 2 + z.box.x1 / 2, z.box.y0 / 2 + z.box.y1 / 2}, la, lo); std::printf("%s %-50s %.4f,%.4f %.1f km wide, %zu rings%s\n", z.kind == MapZone::Clean ? "clean " : "permit", z.name.c_str(), la, lo, (double(z.box.x1) - z.box.x0) * metresPerUnit(z.box.y0) / 1000, z.rings.size(), z.hours.empty() ? "" : " at hours"); } return 0; }
   if (cmd == "plat" && c == 3) { Pack p(v[2]); auto d = p.section("plat"); for (size_t i = 1; i < d.size() / sizeof(Platform); ++i) { Platform x; std::memcpy(&x, d.data() + i * sizeof x, sizeof x); double la, lo; unproject({x.x, x.y}, la, lo); std::printf("%.6f %.6f %u %d %s\n", la, lo, x.uic, x.flags, std::string(x.number()).c_str()); } return 0; }
   if (cmd == "plat" && c == 7) {  // plat file lat,lon number station-number rail(1|0) : where to go

@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -134,9 +135,11 @@ app.regions.search(text, near.first, near.second) }
 
 @Composable fun PreviewPanel(app: ViaroApp, m: Mode.Preview, modifier: Modifier = Modifier, onStop: (Place?) -> Unit, onAdd: () -> Unit) = ElevatedCard(modifier) { Column(Modifier.padding(16.dp), Arrangement.spacedBy(10.dp)) {
     val s = app.session; val t = m.trip; val draft by s.draft.collectAsStateWithLifecycle()
-    Row { Column(Modifier.weight(1f)) { Text(showTime(t.seconds) + "  ·  " + showMetres(t.metres), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-        Text(t.targets.last().name + " · " + stringResource(R.string.arrival, DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(System.currentTimeMillis() + (t.seconds * 1000).toLong()))), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    val several = m.ways.size > 1 && draft == null  // then the cards say how long and how far
+    Row { Column(Modifier.weight(1f)) { Text(if (several) t.targets.last().name else showTime(t.seconds) + "  ·  " + showMetres(t.metres), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text((if (several) "" else t.targets.last().name + " · ") + stringResource(R.string.arrival, DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(System.currentTimeMillis() + ((t.seconds + t.late) * 1000).toLong()))), maxLines = 1, overflow = TextOverflow.Ellipsis) }
         IconButton({ s.browse() }) { Icon(Icons.close, stringResource(R.string.close)) } }
+    if (several) WayCards(m) { s.choose(it) }
     // The start button stays in view, however much there is above it.
     Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), Arrangement.spacedBy(10.dp)) {
     var stop by remember { mutableStateOf<Place?>(null) }; DisposableEffect(Unit) { onDispose { onStop(null) } }
@@ -147,13 +150,21 @@ app.regions.search(text, near.first, near.second) }
     for ((kind, sign, text) in listOf(Triple(2, "leaf", R.string.zone_clean), Triple(3, "closed", R.string.zone_permit))) t.fees.filter { it.kind == kind }.takeIf { it.isNotEmpty() }?.let { l -> SignText(sign, stringResource(text, l.take(2).joinToString(" · ") { it.name }), lines = 3) }
     if (t.way != 0 && (t.up > 5 || t.down > 5)) Climb(t.up, t.down)
     val end = t.targets.last(); Ways(app, end.lat, end.lon) { if (!it) s.stopCountdown() else if (app.settings.way != 3) s.plan(t.targets) else if (app.settings.transitKnown) s.ride(end) else s.show(end) }
-    if (m.countdown == null && t.way == 0) Avoid(app.settings) { s.plan(t.targets) }
+    if (m.countdown == null && t.way == 0) Avoid(app.settings, true) { s.plan(t.targets) }
     } }
     Button({ s.start() }, Modifier.fillMaxWidth().height(58.dp), enabled = draft == null) { Text(stringResource(R.string.start) + (m.countdown?.let { "  ($it)" } ?: ""), fontSize = 20.sp) }
     m.countdown?.let { LinearProgressIndicator({ it / Session.COUNTDOWN.toFloat() }, Modifier.fillMaxWidth()) }
 } }
 
-@OptIn(ExperimentalLayoutApi::class) @Composable fun Avoid(s: Settings, changed: () -> Unit) = FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+/** The ways to choose between, side by side; the grey ones on the map can be touched too. */
+@Composable private fun WayCards(m: Mode.Preview, onPick: (Trip) -> Unit) = Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), Arrangement.spacedBy(8.dp)) { for (t in m.ways) { val on = t === m.trip
+    OutlinedCard({ onPick(t) }, Modifier.weight(1f).fillMaxHeight(), colors = CardDefaults.outlinedCardColors(containerColor = if (on) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface), border = androidx.compose.foundation.BorderStroke(if (on) 2.dp else 1.dp, if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)) {
+        Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) { Text(showTime(t.seconds + t.late), fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1); Text(showMetres(t.metres), style = MaterialTheme.typography.bodySmall, maxLines = 1)
+            t.mark(m.ways).let { if (it.isNotEmpty()) Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }; if (t.way != 0 && t.up > 5) SignText("up", "${t.up} m", style = MaterialTheme.typography.bodySmall) } } } }
+
+/** [flat]: in one row that can be pushed aside, where room is short. */
+@OptIn(ExperimentalLayoutApi::class) @Composable fun Avoid(s: Settings, flat: Boolean = false, changed: () -> Unit) = if (flat) Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) { AvoidChips(s, changed) } else FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { AvoidChips(s, changed) }
+@Composable private fun AvoidChips(s: Settings, changed: () -> Unit) {
     FilterChip(s.noMotorway, { s.noMotorway = !s.noMotorway; changed() }, { Text(stringResource(R.string.no_motorway)) }); FilterChip(s.noToll, { s.noToll = !s.noToll; changed() }, { Text(stringResource(R.string.no_toll)) })
     FilterChip(s.noFerry, { s.noFerry = !s.noFerry; changed() }, { Text(stringResource(R.string.no_ferry)) }); FilterChip(s.noUnpaved, { s.noUnpaved = !s.noUnpaved; changed() }, { Text(stringResource(R.string.no_unpaved)) })
 }

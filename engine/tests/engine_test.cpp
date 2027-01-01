@@ -141,6 +141,15 @@ int main(int c, char** v) {
       if (all < 20 || near < all * 7 / 10) std::fprintf(stderr, "estimates: %d of %d\n", near, all); CHECK(all >= 20 && near >= all * 7 / 10); }
     std::mt19937 z(9); static char const* const bits[] = {" calle ", "cra", " # ", " y ", " esq ", " entre ", " e/ ", "av. ", " norte", " m ", "100 ", " de ", "4gr9+m3", "47.1", "\xc2\xb0", "'", " apto ", "landstrasse", " vaduz", "&", "2c al sur ","12", "7", "9490", "/", "-", " ", " ", "a", "bis", " k-6", "k", "no:", "strasse", "land", "1/2", "\xd0\xba", "\xc3", "\xe0\xb8", ",", ";", "00-950", "#", "99999", "123456789", "\"", " s street", "."};
     for (int i = 0; i < 4000; ++i) { std::string q; for (unsigned k = 0; k < 1 + z() % 9; ++k) q += bits[z() % std::size(bits)]; std::string const heap(q); rg->find(heap, 47.1, 9.5, 5); } }
+  {  // other ways: really different, not much slower, every step allowed
+    auto at = std::make_shared<Atlas const>(std::vector{std::make_shared<Region const>(out)}); auto const& r = *at->roads[0]; std::mt19937 q(3); int found = 0;
+    for (int i = 0; i < 40; ++i) { std::vector<double> p(4); for (size_t k = 0; k < 4; k += 2) { auto const& z = r.nodes[q() % r.nodes.size()]; unproject({z.x, z.y}, p[k], p[k + 1]); }
+      std::unique_ptr<Trip> best; try { best = std::make_unique<Trip>(at, p, -1, RouteOptions{}); } catch (Error const&) { continue; }
+      auto const l = otherWays(*best, p, -1, {}, nullptr); CHECK(l.size() <= 2); found += int(l.size());
+      for (auto const& t : l) { auto const& x = t->parts(); double m = 0; for (size_t k = 0; k < x.size(); ++k) { m += r.length(x[k].half) * (x[k].to - x[k].from); if (k) CHECK(r.tail(x[k].half) == r.head(x[k - 1].half) && at->net->router(0).turnCost(x[k - 1].half, x[k].half) < Router::kNever); }
+        CHECK(std::abs(m - t->guide().metres()) < 5 + m * .01); CHECK(t->guide().stops.size() == 1 && std::abs(t->guide().stops[0] - m) < 5 + m * .01); CHECK(t->guide().seconds() <= best->guide().seconds() * 1.35 + 121); CHECK(t->shared(*best) < t->guide().metres() * .81); CHECK(t->json().find("\"roads\":[") != std::string::npos); } }
+    CHECK(found > 5);
+  }
   {  // through areas: in order, without an arrival there, and one way without gaps
     auto rg = std::make_shared<Region>(out); auto const& n = rg->roads.nodes; std::mt19937 q(3); int good = 0;
     for (int i = 0; i < 60; ++i) {

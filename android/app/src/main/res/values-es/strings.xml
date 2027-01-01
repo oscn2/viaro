@@ -40,4 +40,16 @@
     <string name="small_updates_text">Conserva los datos originales para que cada dos semanas solo se descarguen los cambios: para Suiza unos 13 MB en lugar de 550 MB. Sin ellos, cada mapa se descarga entero cada dos meses.</string>
     <string name="small_updates_now">Datos originales ahora: %s</string>
     <string name="paths_text_kept">El mapa %1$s aún no tiene caminos para bicicleta y a pie. Se crean con los datos del teléfono, solo se descargan los últimos cambios. El mapa ocupa unos %2$s más.</string>
+    <string name="small_window">Ventana pequeña</string>
+    <string name="small_window_text">Si abres otra app mientras navegas, el próximo giro sigue visible en una ventana pequeña.</string>
+    <string name="backup">Copia de seguridad</string>
+    <string name="backup_text">Guarda tus lugares, viajes, marcas con notas de voz, correcciones y ajustes en un archivo. Los mapas no están incluidos, solo sus nombres.</string>
+    <string name="backup_private">El archivo muestra dónde vives y dónde has estado. No está cifrado: guárdalo en un lugar seguro.</string>
+    <string name="backup_save">Guardar todo</string>
+    <string name="backup_load">Restaurar</string>
+    <string name="backup_load_text">Lo que hay en este teléfono se conserva; se añaden los lugares, viajes y marcas del archivo. Los ajustes se toman del archivo.</string>
+    <string name="backup_found">Copia del %1$s: lugares %2$d, viajes %3$d, marcas %4$d.</string>
+    <string name="backup_bad">No es una copia de Viaro o está dañada.</string>
+    <string name="backup_maps">Descargar también estos mapas: %s</string>
+    <string name="backup_done">Guardado: lugares %1$d, viajes %2$d, marcas %3$d.</string>
 </resources>

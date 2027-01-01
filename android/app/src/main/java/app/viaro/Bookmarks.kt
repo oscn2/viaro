@@ -25,14 +25,18 @@ class Bookmarks(private val c: Context) {
     val all: StateFlow<List<Bookmark>> = _all
 
     private fun load(): List<Bookmark> = try {
-        val a = JSONArray(String(file.readFully())); List(a.length()) { val o = a.getJSONObject(it); Bookmark(Place.of(o), o.optString("list"), o.optBoolean("home")) }
+        read(String(file.readFully()))
     } catch (_: java.io.FileNotFoundException) { fromOldApp() }
     catch (e: Exception) { Log.e("viaro", "bookmarks", e); try { file.baseFile.copyTo(File(c.filesDir, "bookmarks.damaged"), true) } catch (_: Exception) {}; emptyList() }
 
     @Synchronized private fun store(l: List<Bookmark>) {
-        val a = JSONArray(); l.forEach { a.put(JSONObject().put("name", it.place.name).put("lat", it.place.lat).put("lon", it.place.lon).put("city", it.place.city).put("cls", it.place.cls).put("list", it.list).put("home", it.home)) }
-        val o = file.startWrite(); try { o.write(a.toString().toByteArray()); file.finishWrite(o); _all.value = l; _topics.value = topicsNow() } catch (e: Exception) { file.failWrite(o); Log.e("viaro", "bookmarks", e) }
+        val o = file.startWrite(); try { o.write(write(l).toByteArray()); file.finishWrite(o); _all.value = l; _topics.value = topicsNow() } catch (e: Exception) { file.failWrite(o); Log.e("viaro", "bookmarks", e) }
     }
+    private fun read(t: String): List<Bookmark> { val a = JSONArray(t); return List(a.length()) { val o = a.getJSONObject(it); Bookmark(Place.of(o), o.optString("list"), o.optBoolean("home")) } }
+    private fun write(l: List<Bookmark>): String { val a = JSONArray(); l.forEach { a.put(JSONObject().put("name", it.place.name).put("lat", it.place.lat).put("lon", it.place.lon).put("city", it.place.city).put("cls", it.place.cls).put("list", it.list).put("home", it.home)) }; return a.toString() }
+    /** For the backup: as it is stored, and back again without touching what is already here. */
+    fun json() = write(_all.value)
+    fun merge(t: String) { val now = _all.value; val home = now.any { it.home }; val new = read(t).filter { n -> now.none { it.place.near(n.place) < 5 && it.place.name == n.place.name } }.map { if (home) it.copy(home = false) else it }; if (new.isNotEmpty()) store(now + new) }
     /** First start after the update from the previous Viaro: take its places over. */
     private fun fromOldApp(): List<Bookmark> {
         val l = ArrayList<Bookmark>()
@@ -110,11 +114,12 @@ class Bookmarks(private val c: Context) {
             }
         }
     }
-    fun export(uri: Uri) {
+    fun export(uri: Uri) = (c.contentResolver.openOutputStream(uri, "wt") ?: throw java.io.IOException("cannot write the file")).use { it.write(kml().toByteArray()) }
+    fun kml(): String {
         fun e(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
         val b = StringBuilder("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<kml xmlns=\"http://www.opengis.net/kml/2.2\"><Document><name>Viaro</name>\n")
         _all.value.groupBy { topic(it) }.forEach { (l, v) -> b.append("<Folder><name>${e(l)}</name>\n"); v.forEach { b.append("<Placemark><name>${e(it.place.name)}</name><Point><coordinates>${it.place.lon},${it.place.lat}</coordinates></Point></Placemark>\n") }; b.append("</Folder>\n") }
-        (c.contentResolver.openOutputStream(uri, "wt") ?: throw java.io.IOException("cannot write the file")).use { it.write(b.append("</Document></kml>\n").toString().toByteArray()) }
+        return b.append("</Document></kml>\n").toString()
     }
     companion object {
         /** Every word of the question begins a word of the name. */

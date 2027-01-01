@@ -22,7 +22,7 @@ sealed interface Mode {
     data class Show(val place: Place) : Mode
     data class Calculating(val targets: List<Place>) : Mode
     /** [countdown]: seconds until it starts by itself, null when the user stopped that. */
-    data class Preview(val trip: Trip, val countdown: Int?) : Mode
+    data class Preview(val trip: Trip, val countdown: Int?, /** all ways to choose between, always in the same order */ val ways: List<Trip> = listOf(trip)) : Mode
     data class Driving(val trip: Trip) : Mode
     /** Trains and buses to [place]. [list] is null while asking; [chosen] is the connection the user takes. */
     data class Ride(val place: Place, val time: Long?, val list: List<Connection>?, val error: Boolean = false, val more: Boolean = false, val chosen: Connection? = null,
@@ -150,7 +150,7 @@ class Session(private val app: ViaroApp) {
         renew(n.copy(next = l.filter { o -> !o.cancelled && o.missed < 0 && o.rides.first().from.real >= (if (here) maxOf(time, there) else time) && o.rides.first().let { r -> r.line != c.legs[x.leg].line || r.from.planned != h.planned } }.map { if (here) it else c.join(x.leg, it) }.take(3))) }
     /** Takes another connection instead; someone on foot is led to its first stop at once. */
     fun take(c: Connection) { val m = kept ?: return; val i = c.legs.indexOfFirst { !it.walk && it.from.real > System.currentTimeMillis() - 60_000 }; renew(m.copy(chosen = c, snag = null, next = null, to = if (driving) i else -1)); if (driving && i >= 0) scope.launch { reroute(listOf(stopOf(c, i)), true) } }
-    private fun drop() { work?.cancel(); (_mode.value as? Mode.Preview)?.trip?.close() }
+    private fun drop() { work?.cancel(); (_mode.value as? Mode.Preview)?.ways?.forEach { it.close() } }
 
     @Volatile private var why = R.string.no_route
     private suspend fun calculate(from: Fix, targets: List<Place>, left: Trip? = null): Trip? = withContext(finder) {
@@ -158,9 +158,17 @@ class Session(private val app: ViaroApp) {
         val dark = (p.indices step 2).any { !app.regions.known(p[it], p[it + 1]) }; why = if (dark) R.string.no_map_there else R.string.no_route
         if (dark) return@withContext null  // the engine would take the nearest road it knows, which may be far off
         val way = app.settings.move; if (way != 0) { if ((p.indices step 2).any { i -> app.regions.all.value.none { it.paths && Engine.detailed(it.handle, p[i], p[i + 1]) } }) { why = R.string.paths_missing; return@withContext null }; if (app.settings.relief) try { app.relief.feed(p) } catch (e: Exception) { Log.w("viaro", "heights: ${e.message}") } }
-        try { val h = Engine.route(app.regions.roads(), p, DoubleArray(targets.size) { targets[it].area.toDouble() }, if (from.speed > (if (way == 0) 2.0 else 1.0)) from.bearing else -1.0, app.settings.avoid, left?.handle ?: 0); try { Trip(h, targets, way) } catch (e: Exception) { Engine.closeTrip(h); throw e } }
+        try { val h = Engine.route(app.regions.roads(), p, DoubleArray(targets.size) { targets[it].area.toDouble() }, heading(from), app.settings.avoid, left?.handle ?: 0); try { Trip(h, targets, way) } catch (e: Exception) { Engine.closeTrip(h); throw e } }
         catch (e: Exception) { Log.w("viaro", "route: ${e.message}"); null }
     }
+    private fun heading(f: Fix) = if (f.speed > (if (app.settings.move == 0) 2.0 else 1.0)) f.bearing else -1.0
+    /** Other ways to the same place. They come a moment after the best one, which does not wait for them. */
+    private fun others(t: Trip, f: Fix) { if (t.targets.size != 1) return; val avoid = app.settings.avoid; val turned = heading(f)
+        scope.launch { val l = withContext(finder) { if (t !in (_mode.value as? Mode.Preview)?.ways.orEmpty()) return@withContext emptyList()
+                try { Engine.otherWays(t.handle, doubleArrayOf(f.lat, f.lon, t.targets[0].lat, t.targets[0].lon), turned, avoid)?.toList().orEmpty().mapNotNull { h -> try { Trip(h, t.targets, t.way) } catch (e: Exception) { Engine.closeTrip(h); null } } } catch (e: java.io.IOException) { Log.w("viaro", "other ways: ${e.message}"); emptyList() } }
+            if (l.isEmpty()) return@launch; if (t.way == 0) for (x in l + t) x.late = messages(x, 0.0).second.sumOf { it.lost }
+            val m = _mode.value as? Mode.Preview; if (m == null || t !in m.ways) l.forEach { it.close() } else _mode.value = m.copy(ways = listOf(t) + l) } }
+    fun choose(t: Trip) { stopCountdown(); val m = _mode.value as? Mode.Preview ?: return; if (t === m.trip || t !in m.ways) return; _troubles.value = emptyList(); avoided.value = ""; _mode.value = m.copy(trip = t); if (t.way == 0) app.traffic.way(t); scope.launch { look(false) } }
     /** A trip for which maps are missing, maybe only on the way. */
     data class Missing(val from: Fix, val targets: List<Place>)
     val missing = MutableStateFlow<Missing?>(null)
@@ -185,9 +193,8 @@ class Session(private val app: ViaroApp) {
             }
             if (!isActive) { t?.close(); return@launch }
             val trip = t; if (trip == null) { _mode.value = kept ?: Mode.Show(targets.last()); if (why == R.string.paths_missing) message.value = why else missing.value = Missing(f, targets); return@launch }
-            message.value = null; if (kept == null) app.settings.visited(targets.last()); _mode.value = Mode.Preview(trip, if (atOnce) null else COUNTDOWN); look(false)
-            for (s in (if (atOnce) 0 else COUNTDOWN) downTo 1) { _mode.value = Mode.Preview(trip, s); delay(1000) }
-            if (atOnce) _mode.value = Mode.Preview(trip, null)
+            message.value = null; if (kept == null) app.settings.visited(targets.last()); _mode.value = Mode.Preview(trip, if (atOnce) null else COUNTDOWN); if (!atOnce) others(trip, f); look(false)
+            for (s in (if (atOnce) 0 else COUNTDOWN) downTo 1) { (_mode.value as? Mode.Preview)?.let { _mode.value = it.copy(countdown = s) }; delay(1000) }
             start()
         }
     }
@@ -195,7 +202,7 @@ class Session(private val app: ViaroApp) {
 
     fun start() {
         val m = _mode.value as? Mode.Preview ?: return
-        val old = work; begin(m.trip); old?.cancel()
+        m.ways.forEach { if (it !== m.trip) it.close() }; val old = work; begin(m.trip); old?.cancel()
     }
     private fun begin(t: Trip) {
         _nav.value = null; rerouting.value = false; follow.value = true; _mode.value = Mode.Driving(t); remember(t.targets); app.trips.begin(t.targets.last().name); scope.launch { look(true) }; lastFix = SystemClock.elapsedRealtimeNanos() / 1e9
@@ -285,10 +292,10 @@ class Session(private val app: ViaroApp) {
         if (l.isEmpty()) return; if (driving) { draft.value = l; reroute(l, true); if (!rerouting.value) draft.value = null; return }
         stopCountdown(); if (_mode.value !is Mode.Preview) return; val busy = draft.value != null; draft.value = l; if (busy) return
         scope.launch {
-            while (true) { val old = _mode.value as? Mode.Preview ?: break; val want = draft.value ?: break; val f = app.locator.fix.value; if (f == null) { message.value = R.string.no_position; break }
-                val t = calculate(f, want); if ((_mode.value as? Mode.Preview)?.trip !== old.trip) { t?.close(); break }; if (draft.value != want) { t?.close(); continue }
+            while (true) { var old = _mode.value as? Mode.Preview ?: break; val want = draft.value ?: break; val f = app.locator.fix.value; if (f == null) { message.value = R.string.no_position; break }
+                val t = calculate(f, want); if ((_mode.value as? Mode.Preview)?.trip !in old.ways) { t?.close(); break }; old = _mode.value as? Mode.Preview ?: break; if (draft.value != want) { t?.close(); continue }
                 if (t == null) { if (why == R.string.no_map_there) missing.value = Missing(f, want) else message.value = why; break }
-                _mode.value = Mode.Preview(t, null); old.trip.close(); if (t.way == 0) app.traffic.way(t); scope.launch { look(false) }; break }
+                _mode.value = Mode.Preview(t, null); old.ways.forEach { it.close() }; others(t, f); if (t.way == 0) app.traffic.way(t); scope.launch { look(false) }; break }
             draft.value = null
         }
     }

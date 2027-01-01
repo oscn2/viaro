@@ -435,4 +435,16 @@
     <string name="small_updates_text">Behält die Rohdaten, damit alle zwei Wochen nur die Änderungen geladen werden: für die Schweiz etwa 13 MB statt 550 MB. Ohne sie wird jede Karte alle zwei Monate ganz neu geladen.</string>
     <string name="small_updates_now">Rohdaten jetzt: %s</string>
     <string name="paths_text_kept">Die Karte %1$s hat noch keine Wege für Velo und zu Fuss. Sie werden aus den Daten auf dem Handy erstellt, nur die neusten Änderungen werden geladen. Die Karte wird etwa %2$s grösser.</string>
+    <string name="small_window">Kleines Fenster</string>
+    <string name="small_window_text">Öffnest du beim Navigieren eine andere App, bleibt die nächste Abbiegung in einem kleinen Fenster sichtbar.</string>
+    <string name="backup">Sicherung</string>
+    <string name="backup_text">Speichert deine Orte, Fahrten, Markierungen mit Sprachnotizen, Korrekturen und Einstellungen in einer Datei. Karten sind nicht dabei, nur ihre Namen.</string>
+    <string name="backup_private">Die Datei zeigt, wo du wohnst und wo du warst. Sie ist nicht verschlüsselt: bewahre sie sicher auf.</string>
+    <string name="backup_save">Alles speichern</string>
+    <string name="backup_load">Wiederherstellen</string>
+    <string name="backup_load_text">Was auf diesem Handy ist, bleibt; Orte, Fahrten und Markierungen aus der Datei kommen dazu. Die Einstellungen werden aus der Datei übernommen.</string>
+    <string name="backup_found">Sicherung vom %1$s: Orte %2$d, Fahrten %3$d, Markierungen %4$d.</string>
+    <string name="backup_bad">Das ist keine Sicherung von Viaro, oder sie ist beschädigt.</string>
+    <string name="backup_maps">Auch diese Karten herunterladen: %s</string>
+    <string name="backup_done">Gespeichert: Orte %1$d, Fahrten %2$d, Markierungen %3$d.</string>
 </resources>

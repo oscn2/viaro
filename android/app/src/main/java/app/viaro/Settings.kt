@@ -18,6 +18,8 @@ class Settings(private val c: Context) {
     }
     var voiceOn by flag("voice", true)
     var speakNames by flag("names", false)
+    /** The next turn stays above other apps while driving. */
+    var smallWindow by flag("smallWindow", true)
     var speedTone by flag("speedTone", true)
     /** Off until the user wants it; the same in every country. */
     var speedCams by flag("speedCams", false)
