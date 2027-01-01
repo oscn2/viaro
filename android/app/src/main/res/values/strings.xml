@@ -428,10 +428,10 @@
     <string name="photos_open">Show photos</string>
     <string name="look_map">Colours of the map</string>
     <string name="look_all">Colours of the app</string>
-    <string name="look_app">Like the app</string>
-    <string name="look_phone">Like the phone</string>
     <string name="look_light">Light</string>
     <string name="look_dark">Dark</string>
     <string name="thanks">The map data is made by volunteers of OpenStreetMap. Geofabrik offers it as a free download and asks to support OpenStreetMap.</string>
     <string name="donate">Donate to OpenStreetMap</string>
+    <string name="look_auto">Automatic</string>
+    <string name="look_text">Automatic follows your phone. While navigating it also turns dark at night, in tunnels and wherever it is dark.</string>
 </resources>

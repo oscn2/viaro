@@ -20,12 +20,15 @@ import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.expressions.Expression
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.FillLayer
 import org.maplibre.android.style.layers.HillshadeLayer
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory.*
+import org.maplibre.android.style.layers.PropertyValue
 import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.sources.GeoJsonOptions
 import org.maplibre.android.style.sources.GeoJsonSource
@@ -90,33 +93,44 @@ class MapDriver(private val c: Context, private val session: Session, private va
         s.addImage("puck", arrow(c, 34f)); s.addImage("pin", pin(c, 0xFFD32F2F.toInt())); s.addImage("mark", pin(c, 0xFFF57C00.toInt())); s.addImage("home", pin(c, 0xFF1565C0.toInt())); s.addImage("head", head(c))
         s.addImage("begin", letter(c, 0xFF2E7D32.toInt(), "A")); s.addImage("end", letter(c, 0xFFC62828.toInt(), "B")); s.addImage("flag", flag(c))
         for (id in listOf("areas", "ghost", "way", "edit", "spots", "trace", "route", "trouble", "passed", "turn", "turnhead", "pins", "marks", "puck")) s.addSource(GeoJsonSource(id))
-        s.addSource(GeoJsonSource("people")); s.addSource(GeoJsonSource("photos", GeoJsonOptions().withCluster(true).withClusterRadius(44).withClusterMaxZoom(16))); s.addImage("person", PoiIcons.badge(c, 26f, 0xFF7B4BC4.toInt(), "person", night)); s.addImage("photo", PoiIcons.badge(c, 26f, 0xFF00897B.toInt(), "camera", night))
+        s.addSource(GeoJsonSource("people")); s.addSource(GeoJsonSource("photos", GeoJsonOptions().withCluster(true).withClusterRadius(44).withClusterMaxZoom(16)));
         val below = "waterway_name"; val w = { extra: Float -> Expression.interpolate(Expression.exponential(1.4f), Expression.zoom(), Expression.stop(6, 3f + extra), Expression.stop(13, 6f + extra), Expression.stop(17, 14f + extra * 1.5f), Expression.stop(19, 26f + extra * 2)) }
-        fun line(id: String, src: String, colour: String, extra: Float) = s.addLayerBelow(LineLayer(id, src).withProperties(lineColor(colour), lineWidth(w(extra)), lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND)), below)
-        line("trace_case", "trace", if (night) "#3A1E5C" else "#5B2A91", 2f); line("trace", "trace", if (night) "#B98AF0" else "#9355DB", 0f)
-        line("route_case", "route", if (night) "#0B2E66" else "#1B4E9B", 3f); line("route", "route", if (night) "#5C9DFF" else "#3B82F6", 0f); line("passed", "passed", if (night) "#5A6270" else "#A9B2C0", 1f)
+        fun line(id: String, src: String, extra: Float) = s.addLayerBelow(LineLayer(id, src).withProperties(lineWidth(w(extra)), lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND)), below)
+        line("trace_case", "trace", 2f); line("trace", "trace", 0f)
+        line("route_case", "route", 3f); line("route", "route", 0f); line("passed", "passed", 1f)
         s.addLayerBelow(LineLayer("trouble", "trouble").withProperties(lineColor(Expression.get("c")), lineWidth(w(-1f)), lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND)), below)
         s.addLayerBelow(LineLayer("turn_case", "turn").withProperties(lineColor("#23324A"), lineWidth(w(1f)), lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND)).apply { minZoom = 14f }, below)
         s.addLayerBelow(LineLayer("turn", "turn").withProperties(lineColor("#FFFFFF"), lineWidth(w(-2f)), lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND)).apply { minZoom = 14f }, below)
-        s.addLayerBelow(LineLayer("way", "way").withProperties(lineColor(if (night) "#9FB3CC" else "#44597A"), lineWidth(3f), lineDasharray(arrayOf(1.2f, 1.6f))), below)
-        s.addLayerBelow(FillLayer("areas", "areas").withProperties(fillColor("#1E6FE0"), fillOpacity(if (night) .22f else .14f)), below); s.addLayerBelow(LineLayer("areas_edge", "areas").withProperties(lineColor(if (night) "#7FB2FF" else "#1E6FE0"), lineWidth(2.5f), lineDasharray(arrayOf(2f, 1.5f))), below)
-        line("edit_case", "edit", "#4A148C", 3f); line("edit", "edit", "#D05CFF", 0f)
+        s.addLayerBelow(LineLayer("way", "way").withProperties(lineWidth(3f), lineDasharray(arrayOf(1.2f, 1.6f))), below)
+        s.addLayerBelow(FillLayer("areas", "areas").withProperties(fillColor("#1E6FE0")), below); s.addLayerBelow(LineLayer("areas_edge", "areas").withProperties(lineWidth(2.5f), lineDasharray(arrayOf(2f, 1.5f))), below)
+        line("edit_case", "edit", 3f); line("edit", "edit", 0f)
         s.addLayer(SymbolLayer("turnhead", "turnhead").withProperties(iconImage("head"), iconRotate(Expression.get("b")), iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP), iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_MAP), iconAllowOverlap(true), iconIgnorePlacement(true)).apply { minZoom = 14f })
-        val halo = if (night) "#14171C" else "#FFFFFF"
-        s.addLayer(SymbolLayer("photos", "photos").withProperties(iconImage("photo"), iconAllowOverlap(true), iconIgnorePlacement(true), textField(Expression.toString(Expression.get("point_count_abbreviated"))), textFont(arrayOf("Noto Sans Medium")), textSize(13f), textAnchor(Property.TEXT_ANCHOR_LEFT), textOffset(arrayOf(1.1f, 0f)), textOptional(true), textColor(if (night) "#7FD6CB" else "#00594F"), textHaloColor(halo), textHaloWidth(1.8f)))
-        s.addLayer(SymbolLayer("people", "people").withProperties(iconImage("person"), iconAllowOverlap(true), iconSize(Expression.interpolate(Expression.linear(), Expression.zoom(), Expression.stop(7, .6f), Expression.stop(12, 1f))), textField(Expression.step(Expression.zoom(), Expression.literal(""), Expression.stop(11, Expression.get("n")))), textFont(arrayOf("Noto Sans Medium")), textSize(13f), textAnchor(Property.TEXT_ANCHOR_TOP), textOffset(arrayOf(0f, 1.1f)), textOptional(true), textMaxWidth(9f), textColor(if (night) "#CDB2F5" else "#4A2391"), textHaloColor(halo), textHaloWidth(1.5f)))
+        s.addLayer(SymbolLayer("photos", "photos").withProperties(iconImage("photo"), iconAllowOverlap(true), iconIgnorePlacement(true), textField(Expression.toString(Expression.get("point_count_abbreviated"))), textFont(arrayOf("Noto Sans Medium")), textSize(13f), textAnchor(Property.TEXT_ANCHOR_LEFT), textOffset(arrayOf(1.1f, 0f)), textOptional(true), textHaloWidth(1.8f)))
+        s.addLayer(SymbolLayer("people", "people").withProperties(iconImage("person"), iconAllowOverlap(true), iconSize(Expression.interpolate(Expression.linear(), Expression.zoom(), Expression.stop(7, .6f), Expression.stop(12, 1f))), textField(Expression.step(Expression.zoom(), Expression.literal(""), Expression.stop(11, Expression.get("n")))), textFont(arrayOf("Noto Sans Medium")), textSize(13f), textAnchor(Property.TEXT_ANCHOR_TOP), textOffset(arrayOf(0f, 1.1f)), textOptional(true), textMaxWidth(9f), textHaloWidth(1.5f)))
         s.addLayer(CircleLayer("marks_far", "marks").withProperties(circleColor("#F57C00"), circleRadius(5f), circleStrokeColor("#FFFFFF"), circleStrokeWidth(2f)).apply { maxZoom = 11f })
-        s.addLayer(SymbolLayer("marks", "marks").withProperties(iconImage(Expression.get("i")), iconAnchor(Property.ICON_ANCHOR_BOTTOM), iconAllowOverlap(true), textField(Expression.get("n")), textFont(arrayOf("Noto Sans Medium")), textSize(13f), textAnchor(Property.TEXT_ANCHOR_TOP), textOptional(true), textColor(if (night) "#FFB068" else "#8A4200"), textHaloColor(if (night) "#14171C" else "#FFFFFF"), textHaloWidth(1.5f)).apply { minZoom = 11f })
+        s.addLayer(SymbolLayer("marks", "marks").withProperties(iconImage(Expression.get("i")), iconAnchor(Property.ICON_ANCHOR_BOTTOM), iconAllowOverlap(true), textField(Expression.get("n")), textFont(arrayOf("Noto Sans Medium")), textSize(13f), textAnchor(Property.TEXT_ANCHOR_TOP), textOptional(true), textHaloWidth(1.5f)).apply { minZoom = 11f })
         s.addLayer(SymbolLayer("pins", "pins").withProperties(iconImage("pin"), iconAnchor(Property.ICON_ANCHOR_BOTTOM), iconAllowOverlap(true), iconIgnorePlacement(true), iconSize(1.25f)))
-        fun spots(id: String, vararg kinds: String) = SymbolLayer(id, "spots").apply { setFilter(Expression.any(*kinds.map { Expression.eq(Expression.get("k"), it) }.toTypedArray())); s.addLayer(this) }.also { it.setProperties(iconImage(Expression.get("i")), iconAllowOverlap(true), iconIgnorePlacement(true), textField(Expression.get("n")), textFont(arrayOf("Noto Sans Medium")), textSize(14f), textAllowOverlap(true), textIgnorePlacement(true), textColor(if (night) "#FFFFFF" else "#1C2430"), textHaloColor(if (night) "#14171C" else "#FFFFFF"), textHaloWidth(2f)) }
+        fun spots(id: String, vararg kinds: String) = SymbolLayer(id, "spots").apply { setFilter(Expression.any(*kinds.map { Expression.eq(Expression.get("k"), it) }.toTypedArray())); s.addLayer(this) }.also { it.setProperties(iconImage(Expression.get("i")), iconAllowOverlap(true), iconIgnorePlacement(true), textField(Expression.get("n")), textFont(arrayOf("Noto Sans Medium")), textSize(14f), textAllowOverlap(true), textIgnorePlacement(true), textHaloWidth(2f)) }
         spots("spot_flag", "flag").setProperties(iconAnchor(Property.ICON_ANCHOR_BOTTOM_LEFT), iconOffset(arrayOf(-4f, 0f)), textAnchor(Property.TEXT_ANCHOR_BOTTOM), textOffset(arrayOf(1.1f, -5.1f)))
         spots("spot_other", "other").setProperties(iconAnchor(Property.ICON_ANCHOR_BOTTOM_LEFT), iconOffset(arrayOf(-4f, 0f)), iconSize(.7f))
         spots("spot_sign", "sign").setProperties(iconAnchor(Property.ICON_ANCHOR_CENTER))
         spots("spot_pin", "begin", "end", "pin").setProperties(iconAnchor(Property.ICON_ANCHOR_BOTTOM), textAnchor(Property.TEXT_ANCHOR_TOP), textOffset(arrayOf(0f, .2f)))
         s.addLayer(SymbolLayer("ghost", "ghost").withProperties(iconImage("puck"), iconRotate(Expression.get("b")), iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP), iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_MAP), iconAllowOverlap(true), iconIgnorePlacement(true)))
         s.addLayer(SymbolLayer("puck", "puck").withProperties(iconImage("puck"), iconRotate(Expression.get("b")), iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP), iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_MAP), iconAllowOverlap(true), iconIgnorePlacement(true)))
-        drawRelief(); buildings(true); setCalm(calm); drawTrace(); drawMark(); drawTrip(); drawPins(); drawMarks(); drawOwn(); puckDrawn = 0; passedDrawn = -1e9; turnDrawn = -1; dirty = true
+        tint(s); drawRelief(); buildings(true); setCalm(calm); drawTrace(); drawMark(); drawTrip(); drawPins(); drawMarks(); drawOwn(); puckDrawn = 0; passedDrawn = -1e9; turnDrawn = -1; dirty = true
     }
+    /** The colours of our own layers, by day and by night. */
+    private fun tint(s: Style) { val night = dark; fun set(id: String, vararg p: PropertyValue<*>) { s.getLayer(id)?.setProperties(*p) }; fun line(id: String, d: String, n: String) = set(id, lineColor(if (night) n else d))
+        line("trace_case", "#5B2A91", "#3A1E5C"); line("trace", "#9355DB", "#B98AF0"); line("route_case", "#1B4E9B", "#0B2E66"); line("route", "#3B82F6", "#5C9DFF"); line("passed", "#A9B2C0", "#5A6270")
+        line("way", "#44597A", "#9FB3CC"); line("areas_edge", "#1E6FE0", "#7FB2FF"); line("edit_case", "#4A148C", "#4A148C"); line("edit", "#D05CFF", "#D05CFF"); set("areas", fillOpacity(if (night) .22f else .14f))
+        val halo = textHaloColor(if (night) "#14171C" else "#FFFFFF"); fun text(id: String, d: String, n: String) = set(id, textColor(if (night) n else d), halo)
+        text("photos", "#00594F", "#7FD6CB"); text("people", "#4A2391", "#CDB2F5"); text("marks", "#8A4200", "#FFB068"); for (id in listOf("spot_flag", "spot_other", "spot_sign", "spot_pin")) text(id, "#1C2430", "#FFFFFF")
+        s.addImage("person", PoiIcons.badge(c, 26f, 0xFF7B4BC4.toInt(), "person", night)); s.addImage("photo", PoiIcons.badge(c, 26f, 0xFF00897B.toInt(), "camera", night)) }
+    /** From day to night or back while the map stays: nothing flashes at the mouth of a tunnel. */
+    suspend fun recolour(night: Boolean) { if (style == null || night == dark) return
+        val paint = withContext(Dispatchers.Default) { MapStyle.paint(c, night) }; val icons = withContext(Dispatchers.Default) { HashMap(PoiIcons.all(c, night)) }
+        val s = style?.takeIf { it.isFullyLoaded } ?: return; dark = night; for ((id, p) in paint) s.getLayer(id)?.setProperties(*p); s.addImages(icons); tint(s); fun colour(n: String) = MapStyle.colour(n, dark)
+        s.getLayer("relief")?.setProperties(hillshadeShadowColor(arrayOf(colour("shade"))), hillshadeHighlightColor(arrayOf(colour("light"))), hillshadeAccentColor(colour("slope"))); s.getLayer("contour")?.setProperties(lineColor(colour("contour"))); s.getLayer("contour_text")?.setProperties(textColor(colour("contour")), textHaloColor(colour("halo"))) }
     private fun src(id: String): GeoJsonSource? = try { style?.takeIf { it.isFullyLoaded }?.getSourceAs(id) } catch (_: IllegalStateException) { null }
     private fun line(l: List<DoubleArray>) = LineString.fromLngLats(l.map { Point.fromLngLat(it[1], it[0]) })
     private val nothing = FeatureCollection.fromFeatures(emptyList())

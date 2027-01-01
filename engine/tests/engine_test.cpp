@@ -42,6 +42,9 @@ static int useAll(Pack const& p, std::mt19937& rnd, int trips) {
     for (size_t k = 1; k < g.turns.size(); ++k) CHECK(g.turns[k].at >= g.turns[k - 1].at);
     Navigator n(g); State st{}; double t = 0; for (double at = 0; at < g.metres() + 12; at += 12, ++t) { double la, lo, br; unproject(g.pointAt(std::min(at, g.metres()), &br), la, lo); st = n.update({la, lo, 12, br, 5, t}); CHECK(!st.offRoute); }
     CHECK(st.arrived); CHECK(Navigator::json(st).size() > 20);
+    { Guide w = g; double const m = g.metres(); if (m > 900) { auto z = w.stretches.front(); z.flags = 0; auto put = [&](double from, bool t) { z.from = from; z.flags = t ? Tunnel : 0; w.stretches.push_back(z); };
+      w.stretches.clear(); put(0, false); put(100, true); put(200, false); put(400, true); put(500, false); put(560, true); put(700, false);  // 100 m alone; 300 m with a gap of 60 m
+      CHECK(!w.covered(150)); CHECK(!w.covered(300)); CHECK(w.covered(450)); CHECK(w.covered(530)); CHECK(w.covered(690)); CHECK(!w.covered(710)); } }
     // Driving the other way when the route is asked for: the way must begin ahead, with an instruction to turn round.
     { double br; g.pointAt(1, &br); double const mine = std::fmod(br + 180, 360); auto z = fast.route(pa, pb, mine, {}); double const had = z.metres; size_t const parts = z.parts.size(); turnFirst(r, fast, z, mine); CHECK(!z.parts.empty()); double sum = 0;
       for (size_t k = 0; k < z.parts.size(); ++k) { auto const& x = z.parts[k]; CHECK(x.from >= 0 && x.to <= 1 && x.from <= x.to); sum += r.length(x.half) * (x.to - x.from); if (k) { auto const& y = z.parts[k - 1]; CHECK(r.head(y.half) == r.tail(x.half)); if (x.half == (y.half ^ 1)) CHECK(std::abs(y.to + x.from - 1) < 1e-6); } }

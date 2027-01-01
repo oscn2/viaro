@@ -37,6 +37,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -171,6 +172,9 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(maps) { if (!drawn) shown = maps else { val new = maps.filter { it !in shown }; val less = shown.any { o -> maps.none { it.source.id == o.source.id } }
             while (shown != maps) { if (less || lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) && driver.sees { la, lo -> new.any { Engine.detailed(it.handle, la, lo) } }) shown = maps else delay(700) } } }
         val driving = mode is Mode.Driving
+        var gloom by remember { mutableStateOf(false) }
+        LaunchedEffect(driving) { if (driving) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { val d = Dusk { gloom = it }; gloom = false; d.start(this@MainActivity); try { awaitCancellation() } finally { d.stop(this@MainActivity) } } }
+        LaunchedEffect(nav, driving, gloom) { app.settings.dim = driving && nav?.let { gloom || it.covered || Sun.down(it.lat, it.lon, System.currentTimeMillis()) } == true }
         // Clock and battery above: dark signs on a light map, whatever the phone itself looks like.
         val night = isSystemInDarkTheme(); val above = if (page.isEmpty()) app.settings.mapDark(night) else app.settings.appDark(night)
         LaunchedEffect(above) { androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).let { it.isAppearanceLightStatusBars = !above; it.isAppearanceLightNavigationBars = !above } }

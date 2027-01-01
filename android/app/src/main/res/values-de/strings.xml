@@ -425,10 +425,10 @@
     <string name="photos_open">Fotos zeigen</string>
     <string name="look_map">Farben der Karte</string>
     <string name="look_all">Farben der App</string>
-    <string name="look_app">Wie die App</string>
-    <string name="look_phone">Wie das Handy</string>
     <string name="look_light">Hell</string>
     <string name="look_dark">Dunkel</string>
     <string name="thanks">Die Kartendaten stammen von Freiwilligen bei OpenStreetMap. Geofabrik bietet sie gratis zum Herunterladen an und bittet, OpenStreetMap zu unterstützen.</string>
     <string name="donate">Für OpenStreetMap spenden</string>
+    <string name="look_auto">Automatisch</string>
+    <string name="look_text">Automatisch richtet sich nach dem Handy. Beim Navigieren wird es auch nachts, in Tunneln und in dunkler Umgebung dunkel.</string>
 </resources>

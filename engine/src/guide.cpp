@@ -326,6 +326,15 @@ Guide::Guide(std::span<Roads const* const> layers, RouteResult const& q, std::ve
   if (stops.empty() || stops.back() < at - 1) { turns.push_back({Turn::Arrive, at, at}); stops.push_back(at); }
   std::stable_sort(turns.begin(), turns.end(), [](auto& a, auto& b) { return a.at < b.at; });
 }
+bool Guide::covered(double at) const {
+  double from = -1e9, to = -1e9; auto inside = [&] { return to - from >= 250 && at >= from && at < to; };
+  for (size_t i = 0; i < stretches.size(); ++i) {
+    if (!(stretches[i].flags & Tunnel)) continue;
+    if (stretches[i].from - to > 120) { if (inside()) return true; from = stretches[i].from; }  // short gaps do not make it light again
+    to = i + 1 < stretches.size() ? stretches[i + 1].from : metres();
+  }
+  return inside();
+}
 Stretch const& Guide::stretch(double at) const { auto i = std::upper_bound(stretches.begin(), stretches.end(), at, [](double v, Stretch const& s) { return v < s.from; }); return i == stretches.begin() ? stretches.front() : *(i - 1); }
 Pt Guide::pointAt(double at, double* br) const {
   size_t i = size_t(std::lower_bound(dist.begin(), dist.end(), at) - dist.begin()); i = std::clamp<size_t>(i, 1, dist.size() - 1); while (i + 1 < dist.size() && pts[i] == pts[i - 1]) ++i;
@@ -416,7 +425,7 @@ std::string Navigator::wordsAt(Maneuver const& m, double d, int level) const {
   return std::to_string(before + 1) + (m.angle < 0 ? "_left_street" : "_right_street");
 }
 State Navigator::make(double) {
-  State s; s.at = m_at; s.p = m_g.pointAt(m_at, &s.bearing); s.estimated = m_est; s.road = m_g.stretch(m_at); s.left = m_g.metres() - m_at; s.seconds = m_g.seconds() - m_g.timeAt(m_at); s.arrived = s.left < (m_g.mode == Mode::Foot ? 12 : 25);
+  State s; s.at = m_at; s.p = m_g.pointAt(m_at, &s.bearing); s.estimated = m_est; s.road = m_g.stretch(m_at); s.covered = m_g.covered(m_at); s.left = m_g.metres() - m_at; s.seconds = m_g.seconds() - m_g.timeAt(m_at); s.arrived = s.left < (m_g.mode == Mode::Foot ? 12 : 25);
   if (m_g.mode != Mode::Car && s.left < 45 && m_started && !m_est && std::hypot(double(m_last.x) - m_g.pts.back().x, double(m_last.y) - m_g.pts.back().y) * metresPerUnit(m_last.y) < 18) s.arrived = true;  // beside it, maybe on the other side of the street
   for (double x : m_g.stops) s.stopsLeft += x > m_at + 25;
   while (m_next < int(m_g.turns.size()) && m_g.turns[size_t(m_next)].at <= m_at + 3) {  // never announce a passed turn again
@@ -463,8 +472,8 @@ State Navigator::make(double) {
 }
 std::string Navigator::json(State const& s) {
   double la, lo; unproject(s.p, la, lo); char b[400];
-  std::snprintf(b, sizeof b, "{\"lat\":%.6f,\"lon\":%.6f,\"brg\":%.0f,\"at\":%.1f,\"off\":%d,\"est\":%d,\"done\":%d,\"stops\":%d,\"next\":%d,\"to\":%.0f,\"inlane\":%d,\"hint\":%d,\"tohint\":%.0f,\"left\":%.0f,\"sec\":%.0f,\"limit\":%d,\"cls\":%d,\"tunnel\":%d,\"name\":",
-                la, lo, s.bearing, s.at, s.offRoute, s.estimated, s.arrived, s.stopsLeft, s.next, s.toNext, s.inLane, s.hint, s.toHint, s.left, s.seconds, s.road.limit, s.road.cls, (s.road.flags & Tunnel) != 0);
+  std::snprintf(b, sizeof b, "{\"lat\":%.6f,\"lon\":%.6f,\"brg\":%.0f,\"at\":%.1f,\"off\":%d,\"est\":%d,\"done\":%d,\"stops\":%d,\"next\":%d,\"to\":%.0f,\"inlane\":%d,\"hint\":%d,\"tohint\":%.0f,\"left\":%.0f,\"sec\":%.0f,\"limit\":%d,\"cls\":%d,\"tunnel\":%d,\"covered\":%d,\"name\":",
+                la, lo, s.bearing, s.at, s.offRoute, s.estimated, s.arrived, s.stopsLeft, s.next, s.toNext, s.inLane, s.hint, s.toHint, s.left, s.seconds, s.road.limit, s.road.cls, (s.road.flags & Tunnel) != 0, s.covered);
   std::string o = b; quote(o, s.road.name); o += ",\"ref\":"; quote(o, s.road.ref); o += ",\"say\":["; bool f = true;
   for (auto const& y : s.say) { if (!f) o += ','; f = false; o += "[" + std::to_string(y.turn) + "," + std::to_string(y.metres) + "," + std::to_string(y.then) + ",\"" + y.way + "\"]"; }
   return o + "]}";

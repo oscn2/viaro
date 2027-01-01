@@ -5,6 +5,9 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
+import org.maplibre.android.style.expressions.Expression
+import org.maplibre.android.style.layers.PaintPropertyValue
+import org.maplibre.android.style.layers.PropertyValue
 
 /** Fills the palette into assets/style.json (made by tools/make_style.py). */
 object MapStyle {
@@ -34,6 +37,14 @@ object MapStyle {
         return c.assets.open("style.json").bufferedReader().use { it.readText() }
             .replace(token) { if (it.groupValues[1] == "stamp") stamp.toString() else if (it.groupValues[1] == "wname") (if (java.util.Locale.getDefault().language == "de") "name_de" else "name") else colours.getValue(it.groupValues[1]) }
     }
+
+    /** The colours of every layer, to change them without loading the map again. */
+    fun paint(c: Context, dark: Boolean): List<Pair<String, Array<PropertyValue<*>>>> { val colours = if (dark) night else day; val l = ArrayList<Pair<String, Array<PropertyValue<*>>>>()
+        val layers = org.json.JSONObject(c.assets.open("style.json").bufferedReader().use { it.readText() }).getJSONArray("layers")
+        for (i in 0 until layers.length()) { val x = layers.getJSONObject(i); val p = x.optJSONObject("paint") ?: continue; val set = ArrayList<PropertyValue<*>>()
+            for (k in p.keys()) { val v = p.get(k).toString(); if ('@' !in v) continue; val t = v.replace(token) { colours.getValue(it.groupValues[1]) }; set += if (v[0] == '[') PaintPropertyValue(k, Expression.raw(t)) else PaintPropertyValue(k, t) }
+            if (set.isNotEmpty()) l += x.getString("id") to set.toTypedArray() }
+        return l }
 
     /** A one-colour shape; the style tints it. */
     fun symbol(c: Context, triangle: Boolean): Bitmap {

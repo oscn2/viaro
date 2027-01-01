@@ -11,7 +11,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -76,13 +78,16 @@ fun MapScreen(stamp: Long?, dark: Boolean, driver: MapDriver, modifier: Modifier
     }
     val top = WindowInsets.safeDrawing.getTop(LocalDensity.current); val right = WindowInsets.safeDrawing.getRight(LocalDensity.current, LocalLayoutDirection.current)
     LaunchedEffect(map, top, right) { map?.uiSettings?.setCompassMargins(0, top + 260, right + 24, 0) }
-    LaunchedEffect(map, stamp, dark) {
+    val wanted by rememberUpdatedState(dark); val later = rememberCoroutineScope()
+    LaunchedEffect(dark) { driver.recolour(dark) }
+    LaunchedEffect(map, stamp) {
+        val dark = wanted
         val m = map ?: return@LaunchedEffect; if (stamp == null) return@LaunchedEffect  // not looked yet which maps there are
         try {
             val icons = withContext(Dispatchers.Default) { PoiIcons.all(context, dark).map { android.util.Pair(it.key, it.value) }.toTypedArray() }
             val style = Style.Builder().fromJson(MapStyle.json(context, dark, stamp))
                 .withImage("dot", MapStyle.symbol(context, false), true).withImage("triangle", MapStyle.symbol(context, true), true).withBitmapImages(*icons)
-            m.setStyle(style) { driver.styled(it, dark); onDrawn() }
+            m.setStyle(style) { driver.styled(it, dark); onDrawn(); if (wanted != dark) later.launch { driver.recolour(wanted) } }
         }
         catch (e: CancellationException) { throw e } catch (e: Exception) { Log.e("viaro", "style", e) }
     }

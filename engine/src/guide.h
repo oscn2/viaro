@@ -30,6 +30,7 @@ public:
   double metres() const { return dist.empty() ? 0 : dist.back(); }
   double seconds() const { return time.empty() ? 0 : time.back(); }
   Stretch const& stretch(double at) const;
+  bool covered(double at) const;  // in a tunnel long enough for the map to turn dark
   Pt pointAt(double at, double* bearing = nullptr) const;
   double timeAt(double at) const;
   std::string json() const;
@@ -39,7 +40,7 @@ struct Fix { double lat, lon, speed, bearing, accuracy, time; };  // speed, bear
 struct Said { Pt p; Turn turn; int metres; double time; };       // what was said, for the next route after a wrong turn
 struct Spoken { int turn, metres, then; std::string way{}; };                       // turn -1: just go straight on; metres 0: now; then: a second turn right after, or -1
 struct State {
-  double at = 0; Pt p{}; double bearing = 0; bool offRoute = false, estimated = false, arrived = false; int stopsLeft = 0;
+  double at = 0; Pt p{}; double bearing = 0; bool offRoute = false, estimated = false, arrived = false, covered = false; int stopsLeft = 0;
   int next = -1; double toNext = 0; bool inLane = false; int hint = -1; double toHint = 0; double left = 0, seconds = 0; Stretch road{}; std::vector<Spoken> say;
 };
 class Navigator {

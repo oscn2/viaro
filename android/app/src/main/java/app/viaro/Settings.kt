@@ -50,11 +50,13 @@ class Settings(private val c: Context) {
     var showPhotos by flag("showPhotos", false)
     /** The button on the map: the photos can be hidden for a moment without switching them off. */
     var photosOpen by flag("photosOpen", true)
-    /** Colours of the app and of the map. App: 0 like the phone, 1 light, 2 dark. Map: 0 like the app, 1 light, 2 dark. */
+    /** Colours of the app and of the map. App: 0 automatic, 1 light, 2 dark. Map the same. Automatic: like the phone (the map: like the app), and dark while navigating at night and in tunnels. */
     private var _look by mutableStateOf(p.getInt("look", 0)); var look: Int get() = _look; set(v) { _look = v; p.edit().putInt("look", v).apply() }
     private var _mapLook by mutableStateOf(p.getInt("mapLook", 0)); var mapLook: Int get() = _mapLook; set(v) { _mapLook = v; p.edit().putInt("mapLook", v).apply() }
-    fun appDark(phone: Boolean) = if (look == 0) phone else look == 2
-    fun mapDark(phone: Boolean) = if (mapLook == 0) appDark(phone) else mapLook == 2
+    /** Navigating where it is dark outside. */
+    var dim by mutableStateOf(false)
+    fun appDark(phone: Boolean) = if (look == 0) phone || dim else look == 2
+    fun mapDark(phone: Boolean) = if (mapLook == 0) appDark(phone) || dim else mapLook == 2
     /** Mountains shown by light and shadow. */
     var relief by flag("relief", true)
     /** Traffic messages of the countries a route runs through. */

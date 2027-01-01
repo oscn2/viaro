@@ -14,11 +14,11 @@ data class Cam(val at: Double, val limit: Int, val id: Int)
 data class Fee(val name: String, val kind: Int)
 data class Say(/** -1: just go straight on */ val turn: Int, val metres: Int, val then: Int, /** like Maneuver.way, chosen for the place where it is said */ val way: String = "")
 data class NavState(val lat: Double, val lon: Double, val bearing: Double, val at: Double, val off: Boolean, val estimated: Boolean, val done: Boolean, val stops: Int, val next: Int, val toNext: Double, val inLane: Boolean,
-                    val hint: Int, val toHint: Double, val left: Double, val seconds: Double, val limit: Int, val cls: Int, val tunnel: Boolean, val name: String, val ref: String, val say: List<Say>) {
+                    val hint: Int, val toHint: Double, val left: Double, val seconds: Double, val limit: Int, val cls: Int, val tunnel: Boolean, /** in a longer tunnel */ val covered: Boolean, val name: String, val ref: String, val say: List<Say>) {
     companion object {
         fun of(b: ByteArray?): NavState? { val o = JSONObject(String(b ?: return null)); val s = o.getJSONArray("say")
             return NavState(o.getDouble("lat"), o.getDouble("lon"), o.getDouble("brg"), o.getDouble("at"), o.getInt("off") == 1, o.getInt("est") == 1, o.getInt("done") == 1, o.getInt("stops"), o.getInt("next"), o.getDouble("to"), o.getInt("inlane") == 1,
-                o.getInt("hint"), o.getDouble("tohint"), o.getDouble("left"), o.getDouble("sec"), o.getInt("limit"), o.getInt("cls"), o.getInt("tunnel") == 1, o.getString("name"), o.getString("ref"),
+                o.getInt("hint"), o.getDouble("tohint"), o.getDouble("left"), o.getDouble("sec"), o.getInt("limit"), o.getInt("cls"), o.getInt("tunnel") == 1, o.optInt("covered") == 1, o.getString("name"), o.getString("ref"),
                 List(s.length()) { i -> s.getJSONArray(i).let { Say(it.getInt(0), it.getInt(1), it.getInt(2), it.optString(3)) } }) }
     }
 }
