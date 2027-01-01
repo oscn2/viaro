@@ -5,7 +5,8 @@ import org.json.JSONObject
 
 data class Sign(val to: List<String>, val ref: String, val motorway: Boolean, val trunk: Boolean = false)
 /** One instruction. [at] and [lane] are metres from the start; lane < at means the exit lane begins earlier. */
-data class Maneuver(val type: String, val at: Double, val lane: Double, val exit: Int, val angle: Int, val name: String, val ref: String, val nr: String, val junction: String, val lanes: IntArray, val sign: Sign?, val other: Sign?)
+data class Maneuver(val type: String, val at: Double, val lane: Double, val exit: Int, val angle: Int, val name: String, val ref: String, val nr: String, val junction: String, val lanes: IntArray, val sign: Sign?, val other: Sign?,
+    /** The sentence that says which way to take, see phraseKey in scene.cpp; empty: the plain one is enough. */ val way: String = "")
 data class Hint(val at: Double, val nr: String, val junction: String, val lanes: IntArray, val sign: Sign?, val other: Sign?)
 /** A fixed speed camera on the route; [limit] 0: unknown. */
 data class Cam(val at: Double, val limit: Int, val id: Int)
@@ -36,7 +37,7 @@ class Trip(val handle: Long, val targets: List<Place>, /** 0 car, 1 bicycle, 2 f
         fun lanes(x: JSONObject) = x.getJSONArray("lanes").let { a -> IntArray(a.length()) { a.getInt(it) } }
         fun sign(x: JSONObject, k: String) = x.optJSONObject(k)?.let { s -> Sign(s.getString("to").split(';').map { it.trim() }.filter { it.isNotEmpty() }, s.getString("ref").replace(';', ' '), s.getInt("mw") == 1, s.getInt("mw") == 2) }
         fun <T> JSONArray.each(f: (JSONObject) -> T) = List(length()) { f(getJSONObject(it)) }
-        turns = o.getJSONArray("turns").each { Maneuver(it.getString("t"), it.getDouble("at"), it.getDouble("lane"), it.getInt("exit"), it.getInt("angle"), it.getString("name"), it.getString("ref"), it.getString("nr"), it.getString("junction"), lanes(it), sign(it, "sign"), sign(it, "other")) }
+        turns = o.getJSONArray("turns").each { Maneuver(it.getString("t"), it.getDouble("at"), it.getDouble("lane"), it.getInt("exit"), it.getInt("angle"), it.getString("name"), it.getString("ref"), it.getString("nr"), it.getString("junction"), lanes(it), sign(it, "sign"), sign(it, "other"), it.optString("way")) }
         cams = o.getJSONArray("cams").let { a -> List(a.length()) { i -> a.getJSONArray(i).let { Cam(it.getDouble(0), it.getInt(1), it.getInt(2)) } } }
         stops = o.getJSONArray("stops").let { a -> List(a.length()) { a.getDouble(it) } }
         motorways = o.optString("motorways").split(';').map { it.trim() }.filter { it.isNotEmpty() }

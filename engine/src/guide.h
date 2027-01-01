@@ -1,6 +1,7 @@
 // From a route to driving instructions, and from GPS positions to the current instruction.
 #pragma once
 #include "router.h"
+#include "scene.h"
 #include <atomic>
 namespace viaro {
 enum class Turn : uint8_t { Straight, SlightLeft, Left, SharpLeft, SlightRight, Right, SharpRight, UTurn, KeepLeft, KeepRight, ExitLeft, ExitRight, Merge, Roundabout, Ferry, CarTrain, Arrive };
@@ -13,7 +14,7 @@ struct Sign { std::string to, ref; bool motorway = false, trunk = false; };  // 
 struct Maneuver {
   Turn turn; double at = 0; double laneStart = 0;                      // metres from the start; laneStart < at for exit lanes
   int exit = 0, angle = 0; std::string name, ref, exitRef, exitName;   // exit: number in a roundabout
-  Sign sign, other; std::vector<Lane> lanes; bool lanesGuessed = false, needed = false; double alone = 1e9;  // alone: metres back to a place where the same words would fit too; needed: another road goes straighter here
+  Sign sign, other; std::vector<Lane> lanes; bool lanesGuessed = false, needed = false; double alone = 1e9; Scene scene{}; std::string way;  // alone: metres back to a place where the same words would fit too; needed: another road goes straighter here
 };
 struct LaneHint { double at; std::vector<Lane> lanes; Sign through, exit; std::string exitRef, exitName; };  // no manoeuvre, but choose the right lane
 struct Stretch { double from; uint8_t cls, limit; uint16_t flags; std::string_view name, ref, hours{}; uint8_t direction = 0; };  // texts lie in the region files

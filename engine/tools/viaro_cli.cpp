@@ -95,6 +95,20 @@ int main(int c, char** v) try {
     over: std::printf("SUM %zu fixes, %d sentences, %d routes, %d times lost\n", fx.size(), said, routes, lost); return 0;
   }
   if (cmd == "ear" && c == 6) return ear::main(*v[2] == 'f' ? Mode::Foot : Mode::Bike, std::atoi(v[3]), unsigned(std::atoi(v[4])), v[5]);  // ear bike|foot n seed file : random rides led by the voice alone
+  if (cmd == "scenes" && c == 6) {  // scenes bike|foot n seed file : crossings on random routes as JSON lines, with all lines around, turned so that one comes from below
+    auto reg = std::make_shared<Region const>(v[5]); auto all = std::make_shared<Atlas const>(std::vector{reg}, true); Roads const& r = reg->paths; if (r.empty()) return 1; RouteOptions o; o.mode = *v[2] == 'f' ? Mode::Foot : Mode::Bike; std::mt19937 rng(unsigned(std::atoi(v[4]))); int left = std::atoi(v[3]);
+    auto any = [&] { for (;;) { uint32_t const e = uint32_t(rng() % r.edges.size()); auto const& a = r.attr(e * 2); if (a.cls <= Residential && a.cls > TrunkLink && !(r.edges[e].flags & Island)) return r.nodes[r.edges[e].from]; } };
+    for (int tries = 0; left > 0 && tries < 400; ++tries) {
+      auto const a = any(), b = any(); double const d = std::hypot(double(a.x) - b.x, double(a.y) - b.y) * metresPerUnit(a.y); if (d < 1000 || d > 6000) continue; double la, lo, lb, lp; unproject({a.x, a.y}, la, lo); unproject({b.x, b.y}, lb, lp); std::unique_ptr<Trip> t; try { t = std::make_unique<Trip>(all, std::vector<double>{la, lo, lb, lp}, -1, o); } catch (Error const&) { continue; }
+      auto const& g = t->guide(); std::vector<size_t> pick; for (size_t i = 0; i < g.turns.size(); ++i) if (g.turns[i].scene.ways.size() > 1) pick.push_back(i); std::shuffle(pick.begin(), pick.end(), rng); if (pick.size() > 3) pick.resize(3);
+      for (size_t i : pick) if (left-- > 0) {
+        auto const& m = g.turns[i]; Pt const c0 = g.pointAt(m.at), x = g.pointAt(std::max(0., m.at - 15)); double const br = std::atan2(double(c0.x) - x.x, double(x.y) - c0.y), mpu = metresPerUnit(c0.y); std::printf("{\"turn\":\"%s\",\"angle\":%d,\"ways\":[", kTurnNames[size_t(m.turn)], m.angle); bool f = true;
+        for (auto const& w : m.scene.ways) { std::printf("%s{\"a\":%d,\"k\":\"%s\",\"taken\":%d,\"unpaved\":%d,\"tunnel\":%d,\"bridge\":%d,\"beside\":%d}", f ? "" : ",", w.angle, kWayNames[size_t(w.kind)], w.taken, w.unpaved, w.tunnel, w.bridge, w.beside); f = false; } std::printf("],\"say\":\"%s\",\"key\":\"%s\",\"lines\":[", english(phraseFor(m.scene, o.mode)).c_str(), phraseKey(phraseFor(m.scene, o.mode)).c_str()); f = true; std::vector<Pt> l; double const cs = std::cos(br), sn = std::sin(br);
+        for (uint32_t e = 0; e < r.edges.size(); ++e) { auto const& n = r.nodes[r.edges[e].from]; if (std::abs(n.x - c0.x) * mpu > 500 || std::abs(n.y - c0.y) * mpu > 500) continue; l.clear(); r.shape(e * 2, l); bool close = false; for (size_t q = 1; q < l.size() && !close; ++q) { for (int z = 0; z <= 8; ++z) close |= std::hypot(l[q - 1].x + (double(l[q].x) - l[q - 1].x) * z / 8 - c0.x, l[q - 1].y + (double(l[q].y) - l[q - 1].y) * z / 8 - c0.y) * mpu < 45; } if (!close) continue;
+          auto const& at = r.attr(e * 2); std::printf("%s[%d,%d", f ? "" : ",", at.cls, at.flags); f = false; for (Pt u : l) { double const px = (double(u.x) - c0.x) * mpu, py = (double(c0.y) - u.y) * mpu; std::printf(",%.1f,%.1f", px * cs - py * sn, px * sn + py * cs); } std::printf("]"); }
+        std::printf("]}\n"); } }
+    return 0;
+  }
   if (cmd == "near" && c == 5) {  // near file lat,lon metres : the ways there for bicycle and foot, for drawing: class flags name | lat lon ...
     Region g(v[2]); Roads const& r = g.paths; double la, lo; if (r.empty() || std::sscanf(v[3], "%lf,%lf", &la, &lo) != 2) return 1; Pt const at = project(la, lo); double const reach = std::atof(v[4]) / metresPerUnit(at.y);
     for (uint32_t e = 0; e < r.edges.size(); ++e) {

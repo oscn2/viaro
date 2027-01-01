@@ -65,6 +65,12 @@ static void hoursTest() {
   auto const& z = zones()[0]; CHECK(z.inside(51.5113, -.1281)); CHECK(!z.inside(51.5308, -.1238)); CHECK(!z.inside(51.4627, -.1145)); CHECK(z.charged(tue + 700, 105)); CHECK(!z.charged(tue + 1200, 105)); CHECK(!z.charged(sat + 600, 109)); CHECK(!z.charged(tue + 700, 1228));
 }
 static void moreTests() {
+  {  // the words for a way
+    auto say = [](std::vector<SeenWay> w, bool across = false, WayKind on = WayKind::Street) { Scene s; s.ways = std::move(w); s.across = across; s.on = on; return phraseKey(phraseFor(s, Mode::Bike)); }; auto way = [](int a, WayKind k, bool taken = false, double at = 1e9) { SeenWay w; w.angle = a; w.kind = k; w.taken = taken; w.at = at; return w; };
+    using K = WayKind; CHECK(say({way(-45, K::MainRoad), way(0, K::CyclePath, true), way(45, K::MainRoad)}) == "between_cycle_path_main_road"); CHECK(say({way(-90, K::Street), way(0, K::Street), way(90, K::Street, true)}) == "");
+    CHECK(say({way(-20, K::Street, true), way(15, K::Street)}) == "fork_left"); CHECK(say({way(-90, K::Street, true, 0), way(-85, K::Street, false, -15), way(0, K::MainRoad)}) == "2_left_street");
+    CHECK(say({way(-90, K::Street), way(90, K::CyclePath, true), way(80, K::Street)}) == "right_cycle_path"); CHECK(say({way(-88, K::MainRoad), way(5, K::Street, true), way(92, K::MainRoad)}, true) == "cross+"); CHECK(say({}) == "");
+  }
   for (auto [t, n] : {std::pair{"DE:urban", 50}, {"FR:rural", 80}, {"BE:motorway", 120}, {"DK:motorway", 130}, {"PL:motorway", 140}, {"DE:motorway", 255}, {"BE-VLG:rural", 70}, {"BE-WAL:rural", 90}, {"DE:zone:30", 30}, {"DE:zone30", 30}, {"AT:zone:20", 20}, {"DE:20", 20}, {"AT:city_limit40", 40}, {"AT:shared_zone20", 20}, {"CZ:urban_trunk", 80}, {"CZ:", 0}, {"DE:sign", 0}, {":", 0}, {"RU:urban", 60}, {"GB:nsl_single", 97}, {"50", 50}, {"30 mph", 48}, {"signals", 0}, {"NL:living_street", 15}}) CHECK(parseSpeed(t) == n);
   CHECK(foldText("Ștefan cel Mare") == "stefan cel mare"); CHECK(foldText("Αθήνα") == foldText("ΑΘΗΝΑ")); CHECK(foldText("Орёл") == foldText("орел"));
   auto tags = [](std::vector<pbf::Tag> t) { pbf::Tags x; x.items = std::move(t); return x; };

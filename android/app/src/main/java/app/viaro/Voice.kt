@@ -42,7 +42,11 @@ class Voice(private val c: Context, private val s: Settings) {
     fun rerouting() = say(listOf(Part.Clip("route_recalculating")))
     fun sample() = say(listOf(Part.Clip(Units.clip(300)), Part.Clip("make_a_right_turn")), true)
 
+    private val clips = HashMap<String, Set<String>>()
     private fun action(m: Maneuver, metres: Int): List<Part> {
+        if (m.way.isNotEmpty()) { val has = clips.getOrPut(s.voice) { (c.assets.list("voice/${s.voice}") ?: emptyArray()).toSet() }; val w = m.way.substringAfter("cross+"); val l = ArrayList<Part>()
+            if (w != m.way && "way_cross.ogg" in has) { l += Part.Clip("way_cross"); l += Part.Clip("then") }
+            l += if ("way_$w.ogg" in has) listOf(Part.Clip("way_$w")) else action(m.copy(way = ""), metres); return l }
         val clip = when (m.type) {
             "left" -> "make_a_left_turn"; "right" -> "make_a_right_turn"; "sharp_left" -> "make_a_sharp_left_turn"; "sharp_right" -> "make_a_sharp_right_turn"
             "slight_left", "keep_left" -> "make_a_slight_left_turn"; "slight_right", "keep_right" -> "make_a_slight_right_turn"

@@ -67,6 +67,11 @@ public:
       Maneuver m{std::abs(d) >= 35 ? byAngle(d) : d < other ? Turn::KeepLeft : Turn::KeepRight, at, at}; m.angle = d; m.needed = true; describe(m, b); add.push_back(m);
     }
     out.insert(out.end(), add.begin(), add.end()); std::stable_sort(out.begin(), out.end(), [](auto& x, auto& y) { return x.at < y.at; });
+    for (auto& m : out) if (simple(m.turn) || m.turn == Turn::KeepLeft || m.turn == Turn::KeepRight) if (size_t const k = part(m.at); k && k < p.size() && r.head(p[k - 1].half) == r.tail(p[k].half)) {
+      Pt const c = g.pointAt(m.at), x = g.pointAt(std::max(0., m.at - 15)); if (x.x == c.x && x.y == c.y) continue; double const mpu = metresPerUnit(c.y); double to = m.at; double const radius = 22; auto gone = [&] { Pt const u = g.pointAt(to); return std::hypot(double(u.x) - c.x, double(u.y) - c.y) * mpu; };
+      while (to < end && to < m.at + 60 && gone() < radius) to += 1; if (gone() < radius - 1) continue;
+      size_t const l = std::min(size_t(std::upper_bound(start.begin(), start.end(), to) - start.begin()), p.size()) - 1; m.scene = sceneAt(r, r.head(p[k - 1].half), std::atan2(double(c.x) - x.x, double(x.y) - c.y) * 57.29578, g.pointAt(to), p[l].half, radius, g.mode, p[k - 1].half); m.way = phraseKey(phraseFor(m.scene, g.mode));
+    }
     for (auto& m : out) if ((simple(m.turn) || m.turn == Turn::KeepLeft || m.turn == Turn::KeepRight) && m.turn != Turn::UTurn) for (size_t k = part(m.at); k-- > 1 && m.at - start[k] < 60;) {
       Half const a = p[k - 1].half, b = p[k].half; if (r.head(a) != r.tail(b)) break; bool decoy = false; for (Half o : r.out(r.head(a))) if (o != b && inviting(a, o) < 1e8 && !(g.mode == Mode::Bike && r.attr(o).cls == PathWay && r.attr(o).flags & Push)) { int const d = seenAngle(r, a, o); decoy |= d * m.angle > 0 && std::abs(d) > 20 && std::abs(d - m.angle) < 60; }
       if (decoy) { m.alone = m.at - start[k]; break; }
@@ -311,7 +316,7 @@ std::string Guide::json() const {
   std::string o = "{\"m\":" + num(metres()) + ",\"s\":" + num(seconds()) + ",\"turns\":["; bool f = true;
   for (auto const& m : turns) {
     if (!f) o += ',';
-    f = false; o += "{\"t\":\""; o += kTurnNames[size_t(m.turn)]; o += "\",\"at\":" + num(m.at) + ",\"lane\":" + num(m.laneStart) + ",\"exit\":" + std::to_string(m.exit) + ",\"angle\":" + std::to_string(m.angle) + ",\"name\":"; quote(o, m.name); o += ",\"ref\":"; quote(o, m.ref);
+    f = false; o += "{\"t\":\""; o += kTurnNames[size_t(m.turn)]; o += "\",\"at\":" + num(m.at) + ",\"lane\":" + num(m.laneStart) + ",\"exit\":" + std::to_string(m.exit) + ",\"angle\":" + std::to_string(m.angle) + ",\"way\":"; quote(o, m.way); o += ",\"name\":"; quote(o, m.name); o += ",\"ref\":"; quote(o, m.ref);
     o += ",\"nr\":"; quote(o, m.exitRef); o += ",\"junction\":"; quote(o, m.exitName); o += ",\"lanes\":"; lanesJson(o, m.lanes); signJson(o, "sign", m.sign); signJson(o, "other", m.other); o += '}';
   }
   o += "],\"hints\":["; f = true;
@@ -391,6 +396,7 @@ State Navigator::make(double) {
     double const now = std::max(28.0, m_speed * (quick ? 5 : 4)); double lim[4] = {quick ? 2000. : m_speed > 17 ? 1000. : 0, quick ? 1000. : m_speed > 17 ? 400. : 300, quick ? 400. : 100, now};
     bool const mi = miles; if (mi) { lim[0] = quick ? 1640 : m_speed > 17 ? 820 : 0; lim[1] = quick ? 820 : m_speed > 17 ? 370 : 280; lim[2] = quick ? 370 : 95; }
     if (m_g.mode != Mode::Car) { bool const bike = m_g.mode == Mode::Bike; lim[0] = 0; lim[1] = bike ? 200 : 0; lim[2] = bike ? 80 : 50; lim[3] = bike ? std::max(18.0, m_speed * 4) : 12; }
+    if (m_g.mode != Mode::Car && !it->way.empty()) lim[3] += m_speed * .7;  // a longer sentence
     if (m_g.mode != Mode::Car && it->alone < lim[3] + 8) lim[3] = std::max(it->alone - 4, m_g.mode == Mode::Bike ? 11. : 9.);  // a street before it where one would turn by mistake: speak behind it
     if (it->turn == Turn::Merge) lim[0] = lim[1] = lim[2] = 0; if (it->turn == Turn::Merge) lim[3] = 0;
     int level = -1; for (int k = 0; k < 4; ++k) if (lim[k] > 0 && d <= lim[k] && said < k) level = k;
