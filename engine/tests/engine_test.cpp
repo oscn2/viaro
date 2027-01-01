@@ -1,6 +1,7 @@
 // Self-contained tests: viaro_test <small.osm.pbf> <tempdir>
 #include "hours.h"
 #include "zones.h"
+#include "changes_test.h"
 #include "../tools/limit.h"
 #include "../tools/ear.h"
 #include "../src/api.h"
@@ -86,6 +87,7 @@ int main(int c, char** v) {
   hoursTest(); moreTests();
   memoryLimit(); if (c < 3) return 2;
   std::string const pbf = v[1], dir = v[2], out = dir + "/t.viaro";
+  changestest::run(pbf, dir, [](bool ok) { CHECK(ok); });
   // geometry
   double la, lo; unproject(project(46.9480, 7.4474), la, lo); CHECK(std::abs(la - 46.9480) < 3e-6 && std::abs(lo - 7.4474) < 3e-6);
   Line sq{{0, 0}, {100, 0}, {100, 100}, {0, 100}, {0, 0}}, r; CHECK(ringArea2(sq) == 20000);

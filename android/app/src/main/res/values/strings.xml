@@ -38,7 +38,7 @@
     <string name="no_ferry">no ferry</string>
     <string name="no_unpaved">no gravel roads</string>
     <string name="update_now">Update map now</string>
-    <string name="auto_update">Update by itself (every 2 weeks)</string>
+    <string name="auto_update">Update by itself</string>
     <string name="voice">Voice</string>
     <string name="voice_on">Spoken instructions</string>
     <string name="speak_names">Also say names and directions (system voice)</string>
@@ -434,4 +434,8 @@
     <string name="donate">Donate to OpenStreetMap</string>
     <string name="look_auto">Automatic</string>
     <string name="look_text">Automatic follows your phone. While navigating it also turns dark at night, in tunnels and wherever it is dark.</string>
+    <string name="small_updates">Small updates</string>
+    <string name="small_updates_text">Keeps the raw data, so that an update every two weeks only loads the changes: for Switzerland about 13 MB instead of 550 MB. Without it every map is loaded anew, every two months.</string>
+    <string name="small_updates_now">Raw data now: %s</string>
+    <string name="paths_text_kept">The map %1$s has no paths for bicycle and walking yet. They are made from the data on the phone, only the latest changes are downloaded. The map gets about %2$s bigger.</string>
 </resources>

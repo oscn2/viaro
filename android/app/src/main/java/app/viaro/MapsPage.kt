@@ -120,8 +120,8 @@ class Catalogue(private val items: List<Item>) {
 
 /** What loading [list] one after the other takes. */
 private class Plan(val list: List<RegionSource>, val bytes: Long, val largest: Long) {
-    /** What stays on the phone: a finished map is about 15 % larger than its raw data, with paths 60 %. */
-    fun used(paths: Boolean) = bytes * (if (paths) 160 else 115) / 100
+    /** What stays on the phone: a finished map is about 15 % larger than its raw data, with paths 60 %; and the raw data when it is kept. */
+    fun used(paths: Boolean, raw: Boolean) = bytes * ((if (paths) 160 else 115) + if (raw) 100 else 0) / 100
     /** The finished maps, and while one is prepared about four times its raw data, with paths five times. */
     fun space(paths: Boolean) = if (list.size == 1) bytes * (if (paths) 52 else 42) / 10 else bytes * (if (paths) 16 else 12) / 10 + largest * (if (paths) 42 else 32) / 10
 }
@@ -152,7 +152,7 @@ private fun planFor(c: Context, a: RegionSource, have: Set<String>): Plan? = try
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (choices.size > 1) Column { choices.forEach { x -> Row(Modifier.fillMaxWidth().clickable { a = x }, verticalAlignment = Alignment.CenterVertically) { RadioButton(a.id == x.id, { a = x }); Text(x.name, fontSize = 17.sp) } } }
             if (!asked) LinearProgressIndicator(Modifier.fillMaxWidth()) else if (p == null) Text(stringResource(R.string.no_answer)) else if (p.list.isEmpty()) Text(if (p.bytes == 0L) stringResource(R.string.parts_there) else stringResource(R.string.too_big, size(p.bytes))) else {
-                PlanText(p.list.size, size(p.bytes), size(p.used(app.settings.paths)))
+                PlanText(p.list.size, size(p.bytes), size(p.used(app.settings.paths, app.raw.wanted)))
                 Row(Modifier.fillMaxWidth().clickable { app.settings.paths = !paths }, verticalAlignment = Alignment.CenterVertically) { Text(stringResource(R.string.paths_with), Modifier.weight(1f)); Switch(paths, { app.settings.paths = it }) }
                 if (!enough) { Text(stringResource(R.string.space_short, size(p.space(app.settings.paths)), size(p.space(app.settings.paths) - free)), color = MaterialTheme.colorScheme.error); if (mine.isNotEmpty()) { Text(stringResource(R.string.space_delete)); mine.forEach { DeleteRow(app, it) } } }
                 if (Catalogue.metered(c)) Text(stringResource(R.string.on_mobile)) } } })
@@ -185,7 +185,7 @@ private fun planFor(c: Context, a: RegionSource, have: Set<String>): Plan? = try
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (failed) Text(stringResource(R.string.no_answer)) else if (p == null) { Text(stringResource(R.string.way_looking)); LinearProgressIndicator(Modifier.fillMaxWidth()) }
             else if (p.list.isEmpty()) Text(stringResource(R.string.too_big, size(p.bytes)))
-            else { Text(stringResource(R.string.way_needs, w.targets.last().name)); p.list.forEach { Text("• " + it.name) }; PlanText(p.list.size, size(p.bytes), size(p.used(app.settings.paths)))
+            else { Text(stringResource(R.string.way_needs, w.targets.last().name)); p.list.forEach { Text("• " + it.name) }; PlanText(p.list.size, size(p.bytes), size(p.used(app.settings.paths, app.raw.wanted)))
                 if (!enough) { Text(stringResource(R.string.space_short, size(p.space(app.settings.paths)), size(p.space(app.settings.paths) - free)), color = MaterialTheme.colorScheme.error); if (mine.isNotEmpty()) { Text(stringResource(R.string.space_delete)); mine.forEach { DeleteRow(app, it) } } }
                 if (Catalogue.metered(c)) Text(stringResource(R.string.on_mobile)); Text(stringResource(R.string.way_after)) } } })
 }

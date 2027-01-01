@@ -56,7 +56,8 @@ object Engine {
     @Throws(IOException::class) external fun tripTick(trip: Long, time: Double): ByteArray?
     @Throws(IOException::class) external fun tripAlong(trip: Long, classes: ByteArray, from: Double, limit: Int): ByteArray?
     /** Blocks until done; false when cancelled. */
-    @Throws(IOException::class) external fun importRegion(input: String, output: String, temp: String, threads: Int, paths: Boolean): Boolean
+    @Throws(IOException::class) external fun importRegion(input: String, output: String, temp: String, threads: Int, paths: Boolean, /** files, one per line, oldest first */ changes: String): Boolean
+    @Throws(IOException::class) external fun rawInfo(path: String): ByteArray?
     external fun importPercent(): Int
     external fun cancelImport()
 }

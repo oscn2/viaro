@@ -1,5 +1,7 @@
 #include "pbf.h"
 #include <zlib.h>
+#include <algorithm>
+#include <array>
 
 namespace viaro::pbf {
 
@@ -31,7 +33,9 @@ File::File(std::string const& path) : m_file(path, true) {
           auto feat = hr.lenBytes();
           if (feat != "OsmSchema-V0.6" && feat != "DenseNodes")
             throw Error("unsupported PBF feature " + std::string(feat));
-        } else hr.skip(w);
+        } else if (f == 33 && w == 0) m_sequence = int64_t(hr.varint());
+        else if (f == 34 && w == 2) m_source = hr.lenBytes();
+        else hr.skip(w);
       }
     }
     pos += dataSize;
@@ -174,7 +178,65 @@ void relation(Block const& b, std::string_view d, Scratch& s, Visitor& vis) {
 }
 }  // namespace
 
+namespace {
+// First id of each kind in a blob.
+struct First : Visitor {
+  std::array<int64_t, 3> id{INT64_MAX, INT64_MAX, INT64_MAX};
+  void node(Node const& n) override { id[0] = std::min(id[0], n.id); }
+  void way(Way const& w) override { id[1] = std::min(id[1], w.id); }
+  void relation(Relation const& r) override { id[2] = std::min(id[2], r.id); }
+};
+// Hands on what is read, with the changes in the right places.
+struct Merge : Visitor {
+  Changes const& c; Visitor& out; std::array<size_t, 3> at, to; Tags tags; std::vector<int64_t> refs; std::vector<Member> members;
+  Merge(Changes const& ch, Visitor& o) : c(ch), out(o) {}
+  void give(int k) {
+    auto const& x = c.items(k)[at[size_t(k)]++]; if (x.gone) return;
+    tags.items.clear(); refs.clear(); members.clear();
+    if (x.data) {
+      Reader r(std::string_view(c.details()).substr(size_t(x.data - 1)));
+      for (uint64_t n = r.varint(); n--;) { auto a = r.lenBytes(); tags.items.push_back({a, r.lenBytes()}); }
+      for (uint64_t n = r.varint(); n--;) { int64_t const id = r.svarint(); if (k == 1) refs.push_back(id); else { int const t = int(r.varint()); members.push_back({id, t, r.lenBytes()}); } }
+    }
+    if (k == 0) out.node({x.id, 1e-9 * double(100 * int64_t(x.lat)), 1e-9 * double(100 * int64_t(x.lon)), tags}); else if (k == 1) out.way({x.id, tags, refs}); else out.relation({x.id, tags, members});
+  }
+  // True when the old version is replaced or gone.
+  bool pass(int k, int64_t id) {
+    auto const& l = c.items(k); auto& i = at[size_t(k)]; size_t const e = to[size_t(k)];
+    while (i < e && l[i].id < id) give(k);
+    if (i < e && l[i].id == id) { give(k); return true; }
+    return false;
+  }
+  void rest(int k) { while (at[size_t(k)] < to[size_t(k)]) give(k); }
+  void node(Node const& n) override { if (!pass(0, n.id)) out.node(n); }
+  void way(Way const& w) override { if (!pass(1, w.id)) out.way(w); }
+  void relation(Relation const& r) override { if (!pass(2, r.id)) out.relation(r); }
+};
+}  // namespace
+
+void File::lay(Changes const& c, unsigned threads) {
+  std::vector<std::array<int64_t, 3>> first(m_blobs.size());
+  parallelFor(m_blobs.size(), threads, [&](size_t i, unsigned) { First f; plain(i, f); first[i] = f.id; });
+  m_spans.assign(m_blobs.size(), {});
+  for (size_t k = 0; k < 3; ++k) {
+    auto const& l = c.items(int(k)); size_t at = 0, last = SIZE_MAX;
+    for (size_t i = 0; i < m_blobs.size(); ++i) {
+      if (first[i][k] == INT64_MAX) continue;
+      if (last != SIZE_MAX) { at = size_t(std::lower_bound(l.begin() + std::ptrdiff_t(at), l.end(), first[i][k], [](auto const& a, int64_t id) { return a.id < id; }) - l.begin()); m_spans[last][k].to = at; }
+      m_spans[i][k].from = at; last = i;
+    }
+    if (last != SIZE_MAX) m_spans[last][k].to = l.size(); else if (!l.empty()) throw Error("PBF file has no data");
+  }
+  m_changes = &c;
+}
+
 void File::decode(size_t blob, Visitor& vis) const {
+  if (!m_changes) { plain(blob, vis); return; }
+  Merge m(*m_changes, vis); for (size_t k = 0; k < 3; ++k) { m.at[k] = m_spans[blob][k].from; m.to[k] = m_spans[blob][k].to; }
+  plain(blob, m); for (int k = 0; k < 3; ++k) m.rest(k);
+}
+
+void File::plain(size_t blob, Visitor& vis) const {
   std::string d = inflate(m_blobs.at(blob));
   Block b; std::vector<std::string_view> groups;
   Reader r(d); uint32_t f, w;

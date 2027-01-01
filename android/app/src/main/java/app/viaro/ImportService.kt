@@ -85,7 +85,7 @@ class Importer private constructor(private val c: ViaroApp) {
             while (!cancelled) {
                 val (job, src) = queue.all().firstOrNull { it.second.id !in failed } ?: break
                 now = src.name; c.getSystemService(NotificationManager::class.java).cancel(3)
-                try { prepare(src, c.regions); job.delete() } catch (e: InterruptedException) { break } catch (e: Paused) { paused = true; break }
+                try { healed(src); job.delete() } catch (e: InterruptedException) { break } catch (e: Paused) { paused = true; break }
                 catch (e: Throwable) { if (cancelled) break; Log.e("viaro", "import ${src.id}", e); failed[src.id] = "${src.name}: ${e.message ?: e.javaClass.simpleName}" }  // the others can still work
             }
             if (run.stop == Stop.CANCEL) { cleared(); return false }
@@ -101,16 +101,20 @@ class Importer private constructor(private val c: ViaroApp) {
         val last = c.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(null, 0, 20).firstOrNull { it.processName.endsWith(":import") } ?: return false
         return last.timestamp >= since && last.reason in listOf(ApplicationExitInfo.REASON_LOW_MEMORY, ApplicationExitInfo.REASON_SIGNALED, ApplicationExitInfo.REASON_CRASH_NATIVE, ApplicationExitInfo.REASON_CRASH) }
 
+    /** Damaged changes are fetched again, and if they are still damaged the whole file is loaded. */
+    private fun healed(src: RegionSource) { for (i in 0..2) try { prepare(src, c.regions); return } catch (e: IOException) { if (i == 2 || CHANGES !in e.message.orEmpty()) throw e; Log.w("viaro", "${src.id}: ${e.message}"); if (i == 1) RawStore(c).delete(src) } }
     private fun prepare(src: RegionSource, regions: Regions) {
         val raw = File(c.filesDir, "raw").apply { mkdirs() }; val temp = File(c.filesDir, "import-temp")
         try {
             temp.deleteRecursively(); temp.mkdirs()
-            val pbf = File(raw, "${src.file}.osm.pbf")
-            if (!pbf.exists()) download(src.url, pbf)
+            val store = RawStore(c); val fresh = File(raw, "${src.file}.osm.pbf"); var days = emptyList<File>()
+            if (!fresh.exists() && store.has(src)) { val l = changes(src, store); if (l == null) store.delete(src) else days = l }
+            val kept = !fresh.exists() && store.has(src); val pbf = if (kept) store.pbf(src) else fresh
+            if (!pbf.exists()) download(src, pbf)
             if (cancelled) throw InterruptedException()
             status(ImportStatus.Phase.PROCESS, 0)
             val paths = File(c.filesDir, "paths").exists(); val need = pbf.length() * (if (paths) 4 else 3)
-            if (temp.usableSpace < need) throw IOException(c.getString(R.string.no_space, need / 1_000_000_000.0))
+            store.room(need, src); if (temp.usableSpace < need) throw IOException(c.getString(R.string.no_space, need / 1_000_000_000.0))
             // Android stops an app without a word when memory runs out. Then try once more with less at a time, not for ever.
             val tries = File(raw, "${src.file}.tries"); val before = try { tries.readText().toInt() } catch (_: Exception) { 0 }; val n = if (before > 0 && !outOfMemory(tries.lastModified())) before - 1 else before
             // The download stays: a new try does not have to fetch it again. Older Androids do not tell why they stopped us, so more tries there.
@@ -120,15 +124,34 @@ class Importer private constructor(private val c: ViaroApp) {
             val ticker = thread(name = "progress") { while (!done.get()) { status(ImportStatus.Phase.PROCESS, Engine.importPercent()); try { Thread.sleep(500) } catch (_: InterruptedException) {} } }
             regions.describe(src, false)
             val ok = try {
-                Engine.importRegion(pbf.path, regions.file(src).path, temp.path, if (n > 0) 2 else (Runtime.getRuntime().availableProcessors() - 2).coerceIn(2, 6), paths)
-            } catch (e: IOException) { pbf.delete(); throw e }  // damaged download: fetch it again next time
+                Engine.importRegion(pbf.path, regions.file(src).path, temp.path, if (n > 0) 2 else (Runtime.getRuntime().availableProcessors() - 2).coerceIn(2, 6), paths, days.joinToString("\n") { it.path })
+            } catch (e: IOException) { store.dropChanges(src); if (CHANGES !in e.message.orEmpty()) pbf.delete(); throw e }  // damaged download: fetch it again next time
             finally { done.set(true); ticker.interrupt(); ticker.join(); tries.delete() }
             if (!ok) throw InterruptedException()
-            regions.describe(src, true); pbf.delete()
+            regions.describe(src, true); temp.deleteRecursively()
+            if (!kept) store.keep(src, pbf) else if (!store.wanted || temp.parentFile!!.usableSpace < RawStore.SPARE / 3) store.delete(src)
         } finally { temp.deleteRecursively(); regions.tidy(src) }
     }
 
-    private fun download(url: String, target: File) {
+    /** Fetches what has changed since the kept raw data. Null: the whole file has to be loaded. */
+    private fun changes(src: RegionSource, store: RawStore): List<File>? {
+        status(ImportStatus.Phase.DOWNLOAD, 0); val base = store.pbf(src)
+        val (had, folder) = try { RawStore.head(String(Engine.rawInfo(base.path)!!)) } catch (e: IOException) { null } ?: return null
+        val last = RawStore.latest(String(small("$folder/state.txt") ?: return null)); val l = store.changes(src, had).toMutableList(); var n = had + l.size + 1; var bytes = l.sumOf { it.length() }; val first = n
+        if (RawStore.tooMany(last - had, bytes, base.length())) return null
+        while (n <= last) { val b = small(RawStore.address(folder, n)) ?: return null; val f = store.change(src, n); val t = File(f.path + ".part"); t.outputStream().use { it.write(b); it.fd.sync() }; if (!t.renameTo(f)) throw IOException("cannot store the download")
+            l.add(f); bytes += b.size; if (RawStore.tooMany(last - had, bytes, base.length())) return null; status(ImportStatus.Phase.DOWNLOAD, ((n - first + 1) * 100 / (last - first + 1)).toInt()); n++ }
+        Log.i("viaro", "${src.id}: ${last - first + 1} new changes, ${l.size} in all, ${bytes / 1000} kB"); return l
+    }
+    /** A small file, or null when the server does not have it. */
+    private fun small(url: String): ByteArray? { var tries = 0
+        while (true) { if (cancelled) throw InterruptedException()
+            try { return Catalogue.http.newCall(Request.Builder().url(url).header("User-Agent", "Viaro/${BuildConfig.VERSION_NAME}").build()).also { call = it; if (cancelled) it.cancel() }.execute().use { r ->
+                if (r.code == 404 || r.code == 410) null else if (!r.isSuccessful) throw IOException("server answered ${r.code}") else r.body!!.bytes() } }
+            catch (e: IOException) { if (cancelled) throw InterruptedException(); if (++tries > 5) throw Paused(true); Log.w("viaro", "changes: ${e.message}, try $tries"); for (i in 0 until (1 shl tries)) { if (cancelled) throw InterruptedException(); Thread.sleep(1000) } } }
+    }
+
+    private fun download(src: RegionSource, target: File) { val url = src.url; val store = RawStore(c)
         status(ImportStatus.Phase.DOWNLOAD, 0)
         val http = OkHttpClient.Builder().readTimeout(30, TimeUnit.SECONDS).build()
         val part = File(target.path + ".part"); val memo = File(target.path + ".url")
@@ -150,7 +173,7 @@ class Importer private constructor(private val c: ViaroApp) {
                     val at = if (r.code == 206) from else 0L
                     val body = r.body ?: throw IOException("empty answer"); val total = at + body.contentLength()
                     val link = r.request.url.toString()
-                    if (part.absoluteFile.parentFile!!.usableSpace < (total - at) + total * 3) throw NoSpace(c.getString(R.string.no_space, total * 4 / 1_000_000_000.0))
+                    store.room((total - at) + total * 3, src); if (part.absoluteFile.parentFile!!.usableSpace < (total - at) + total * 3) throw NoSpace(c.getString(R.string.no_space, total * 4 / 1_000_000_000.0))
                     RandomAccessFile(part, "rw").use { out ->
                         out.setLength(at); out.seek(at)
                         val buf = ByteArray(1 shl 17); var pos = at; var last = 0L; var safe = at; val ins = body.byteStream()
@@ -199,6 +222,8 @@ class Importer private constructor(private val c: ViaroApp) {
             .setContentIntent(PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)).build() }
 
     companion object {
+        /** In what the engine says about them. */
+        private const val CHANGES = "change file"
         @Volatile private var me: Importer? = null
         /** Only for the import process. */
         fun of(c: Context) = me ?: synchronized(this) { me ?: Importer(c.applicationContext as ViaroApp).also { me = it } }

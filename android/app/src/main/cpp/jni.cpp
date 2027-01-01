@@ -114,14 +114,17 @@ JNIEXPORT void JNICALL Java_app_viaro_Engine_trafficClear(JNIEnv* e, jobject) { 
 JNIEXPORT jbyteArray JNICALL Java_app_viaro_Engine_tripTroubles(JNIEnv* e, jobject, jlong t, jdouble at) { return guarded<jbyteArray>(e, nullptr, [&]() -> jbyteArray { auto p = trip(t); auto n = gTraffic.now(double(std::time(nullptr))); return p && n ? bytes(e, p->troubles(*n, at)) : nullptr; }); }
 // Progress is polled by the caller from its own thread, so workers never enter Java.
 static std::atomic<int> gPercent{0}; static std::atomic<bool> gCancel{false};
-JNIEXPORT jboolean JNICALL Java_app_viaro_Engine_importRegion(JNIEnv* e, jobject, jstring in, jstring out, jstring tmp, jint threads, jboolean paths) {
+JNIEXPORT jboolean JNICALL Java_app_viaro_Engine_importRegion(JNIEnv* e, jobject, jstring in, jstring out, jstring tmp, jint threads, jboolean paths, jstring changes) {
   gPercent = 0; gCancel = false;
   return guarded<jboolean>(e, JNI_FALSE, [&]() -> jboolean {
     ImportOptions o{str(e, in), str(e, out), str(e, tmp), unsigned(threads), [](int p, char const*) { gPercent = p; return !gCancel; }, paths != JNI_FALSE};
+    std::string const l = str(e, changes); for (size_t a = 0; a < l.size();) { size_t const b = std::min(l.find('\n', a), l.size()); if (b > a) o.changes.push_back(l.substr(a, b - a)); a = b + 1; }
     try { importRegion(o); } catch (Cancelled const&) { return JNI_FALSE; }
     return JNI_TRUE;
   });
 }
+// "number of the last change in it\naddress of the next ones"
+JNIEXPORT jbyteArray JNICALL Java_app_viaro_Engine_rawInfo(JNIEnv* e, jobject, jstring path) { return guarded<jbyteArray>(e, nullptr, [&] { pbf::File f(str(e, path)); return bytes(e, std::to_string(f.sequence()) + "\n" + f.source()); }); }
 JNIEXPORT jint JNICALL Java_app_viaro_Engine_importPercent(JNIEnv*, jobject) { return gPercent; }
 JNIEXPORT void JNICALL Java_app_viaro_Engine_cancelImport(JNIEnv*, jobject) { gCancel = true; }
 }

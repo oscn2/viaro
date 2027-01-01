@@ -7,6 +7,7 @@
 #include <random>
 #include "../src/pbf.h"
 #include "../src/importer.h"
+#include "../src/pbf.h"
 #include "../src/api.h"
 #include "../src/guide.h"
 #include "../src/pack.h"
@@ -25,8 +26,21 @@ using namespace viaro;
 int main(int c, char** v) try {
   memoryLimit();
   std::string cmd = c > 1 ? v[1] : "";
+  if (cmd == "raw" && c >= 3) {  // what the raw data holds, with changes laid over it: two files with the same content give the same numbers
+    struct Sum : pbf::Visitor { uint64_t h[3] = {}, n[3] = {}; int64_t last[3] = {INT64_MIN, INT64_MIN, INT64_MIN}; bool sorted = true;
+      void mix(int k, std::string_view t) { for (char x : t) h[k] = (h[k] ^ uint8_t(x)) * 1099511628211u; h[k] = (h[k] ^ 255) * 1099511628211u; }
+      void mix(int k, int64_t x) { mix(k, std::string_view(reinterpret_cast<char const*>(&x), 8)); }
+      void head(int k, int64_t id, pbf::Tags const& t) { sorted = sorted && id > last[k]; last[k] = id; ++n[k]; mix(k, id); for (auto const& x : t.items) { mix(k, x.key); mix(k, x.value); } }
+      void node(pbf::Node const& x) override { head(0, x.id, x.tags); mix(0, std::string_view(reinterpret_cast<char const*>(&x.lat), 8)); mix(0, std::string_view(reinterpret_cast<char const*>(&x.lon), 8)); }
+      void way(pbf::Way const& x) override { head(1, x.id, x.tags); for (auto r : x.refs) mix(1, r); }
+      void relation(pbf::Relation const& x) override { head(2, x.id, x.tags); for (auto const& m : x.members) { mix(2, m.id); mix(2, int64_t(m.type)); mix(2, m.role); } } } s;
+    pbf::File f(v[2]); pbf::Changes ch; for (int i = 3; i < c; ++i) ch.read(v[i]); ch.finish(); if (c > 3) f.lay(ch, 4);
+    for (size_t i = 0; i < f.blobCount(); ++i) f.decode(i, s);
+    for (int k = 0; k < 3; ++k) std::printf("%s %lu %016lx  ", k == 0 ? "nodes" : k == 1 ? "ways" : "relations", s.n[k], s.h[k]);
+    std::printf("%s, %ld %s\n", s.sorted ? "sorted" : "NOT SORTED", long(f.sequence()), f.source().c_str()); return s.sorted ? 0 : 1;
+  }
   if (cmd == "import" && c >= 5) {
-    ImportOptions o{v[2], v[3], v[4], c > 5 ? unsigned(std::atoi(v[5])) : 0, {}, c > 6}; auto t0 = std::chrono::steady_clock::now(); std::string stage;
+    ImportOptions o{v[2], v[3], v[4], c > 5 ? unsigned(std::atoi(v[5])) : 0, {}, c > 6 && std::string_view(v[6]) != "0"}; for (int i = 7; i < c; ++i) o.changes.push_back(v[i]); auto t0 = std::chrono::steady_clock::now(); std::string stage;
     auto sec = [&] { return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(); };
     o.progress = [&](int p, char const* s) { if (stage != s) { stage = s; std::printf("%6.1fs %3d%% %s\n", sec(), p, s); std::fflush(stdout); } return true; };
     auto s = importRegion(o); rusage u{}; getrusage(RUSAGE_SELF, &u);

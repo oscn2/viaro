@@ -127,7 +127,7 @@ app.regions.search(text, near.first, near.second) }
     val coming by produceState(true, map, asked) { while (true) { value = s.paths && withContext(Dispatchers.IO) { ImportQueue(app).all().any { it.second.id == map?.source?.id } }; delay(2000) } }
     if (map == null) Text(stringResource(R.string.paths_missing), style = MaterialTheme.typography.bodyMedium)
     else if (coming) Text(stringResource(R.string.paths_loading, map.source.name), style = MaterialTheme.typography.bodyMedium)
-    else { Text(stringResource(R.string.paths_text, map.source.name, android.text.format.Formatter.formatShortFileSize(app, map.size * 9 / 10), android.text.format.Formatter.formatShortFileSize(app, map.size * 4 / 10)), style = MaterialTheme.typography.bodyMedium)
+    else { Text(if (app.raw.has(map.source)) stringResource(R.string.paths_text_kept, map.source.name, android.text.format.Formatter.formatShortFileSize(app, map.size * 4 / 10)) else stringResource(R.string.paths_text, map.source.name, android.text.format.Formatter.formatShortFileSize(app, map.size * 9 / 10), android.text.format.Formatter.formatShortFileSize(app, map.size * 4 / 10)), style = MaterialTheme.typography.bodyMedium)
         FilledTonalButton({ s.paths = true; ImportService.start(app, listOf(map.source)); asked++ }) { Text(stringResource(R.string.paths_load)) } }
     return false
 }

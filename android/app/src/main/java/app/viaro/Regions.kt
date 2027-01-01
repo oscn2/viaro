@@ -74,7 +74,7 @@ class Regions(private val context: Context) {
     }
     /** Removes the description of a map that never got finished. */
     fun tidy(s: RegionSource) { if (!file(s).exists()) File(dir, "${s.file}.info").delete() }
-    fun delete(s: RegionSource) { file(s).delete(); File(dir, "${s.file}.info").delete(); refresh() }
+    fun delete(s: RegionSource) { RawStore(context).delete(s); file(s).delete(); File(dir, "${s.file}.info").delete(); refresh() }
 
     /** The built-in world map has to be a real file to be read in place. */
     private fun world() = try {

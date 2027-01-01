@@ -83,6 +83,9 @@ private val WAYS = listOf(R.string.flag_way_off, R.string.flag_way_short, R.stri
 @Composable fun MapUpdates(app: ViaroApp) { val s = app.settings; val c = LocalContext.current; val scope = rememberCoroutineScope()
     @Composable fun switch(r: Int, v: Boolean, set: (Boolean) -> Unit) = Row(Modifier.fillMaxWidth().clickable { set(!v) }.padding(horizontal = 16.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) { Text(stringResource(r), Modifier.weight(1f)); Switch(v, set) }
     Column { switch(R.string.auto_update, s.autoUpdate) { s.autoUpdate = it }; if (s.autoUpdate) switch(R.string.update_mobile, s.updateMobile) { s.updateMobile = it }
+        var keep by remember { mutableStateOf(app.raw.wanted) }; var held by remember { mutableLongStateOf(0L) }; val now by app.regions.all.collectAsStateWithLifecycle(); LaunchedEffect(now, keep) { held = withContext(Dispatchers.IO) { app.raw.size } }
+        switch(R.string.small_updates, keep) { keep = it; scope.launch(Dispatchers.IO) { app.raw.wanted = it; held = app.raw.size } }
+        Text(stringResource(R.string.small_updates_text) + if (held > 0) "\n" + stringResource(R.string.small_updates_now, android.text.format.Formatter.formatShortFileSize(c, held)) else "", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
         var old by remember { mutableStateOf(0L) }; LaunchedEffect(Unit) { old = withContext(Dispatchers.IO) { OldApp.maps(app).sumOf { it.length() } } }
         if (old > 0) OutlinedButton({ scope.launch { old = withContext(Dispatchers.IO) { OldApp.deleteMaps(app); OldApp.maps(app).sumOf { it.length() } } } }, Modifier.padding(horizontal = 16.dp)) { Text(stringResource(R.string.delete_old_maps, android.text.format.Formatter.formatShortFileSize(c, old))) } }
 }

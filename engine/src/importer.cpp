@@ -324,7 +324,8 @@ ImportStats importRegion(ImportOptions const& o) {
     std::lock_guard l(progressLock); int p = std::max(last, int(pct)); if (p == last) return; last = p;
     if (!o.progress(p, stage)) throw Cancelled();
   };
-  pbf::File in(o.input);
+  pbf::File in(o.input); pbf::Changes changes;
+  if (!o.changes.empty()) { for (auto const& c : o.changes) { changes.read(c); report(0, "changes"); } changes.finish(); in.lay(changes, th); }
   std::string const nodePath = o.tempDir + "/nodes", wayPath = o.tempDir + "/ways", partPath = o.output + ".part";
   tmp.paths = {nodePath, wayPath, partPath};
   Buckets buckets(o.tempDir); tmp.paths.insert(tmp.paths.end(), buckets.paths.begin(), buckets.paths.end());

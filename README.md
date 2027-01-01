@@ -1,7 +1,7 @@
 # Viaro
 
 Navigation for Android: car, bicycle, on foot. Offline, no account, no own server: the phone downloads raw OpenStreetMap
-data (free extracts from [Geofabrik](https://download.geofabrik.de)) and prepares map, search and routing itself.
+data (free extracts from [Geofabrik](https://download.geofabrik.de)) and prepares map, search and routing itself. Updates only load what changed: about 13 MB instead of 550 MB for two weeks of Switzerland.
 
 | Map | Driving, with lanes | Bicycle | Route and climbing |
 |---|---|---|---|
