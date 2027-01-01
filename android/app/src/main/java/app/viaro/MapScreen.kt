@@ -12,6 +12,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -43,7 +44,7 @@ private class CameraMemory(c: Context) {
 
 @Composable
 fun MapScreen(stamp: Long?, driver: MapDriver, modifier: Modifier = Modifier, onTap: (LatLng) -> Unit, onHold: (LatLng) -> Unit, onDrawn: () -> Unit) {
-    val context = LocalContext.current
+    val context = LocalContext.current; val tapped by rememberUpdatedState(onTap); val held by rememberUpdatedState(onHold)  // the map is made once, what a touch means changes
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val dark = isSystemInDarkTheme()
     val memory = remember { CameraMemory(context) }
@@ -53,7 +54,7 @@ fun MapScreen(stamp: Long?, driver: MapDriver, modifier: Modifier = Modifier, on
             onCreate(null as Bundle?); if (android.os.Build.VERSION.SDK_INT >= 26) defaultFocusHighlightEnabled = false  // a grey veil over the map after a key is pressed
             // Says in the log when the map took long to fill.
             addOnDidBecomeIdleListener { val since = MapSource.asked; if (since > 0) { MapSource.asked = 0; Log.i("viaro", "map complete after ${android.os.SystemClock.elapsedRealtime() - since} ms") } }
-            getMapAsync { m -> map = m; driver.attach(m, this); m.addOnMapClickListener { onTap(it); true }; m.addOnMapLongClickListener { onHold(it); true } }
+            getMapAsync { m -> map = m; driver.attach(m, this); m.addOnMapClickListener { tapped(it); true }; m.addOnMapLongClickListener { held(it); true } }
         }
     }
     DisposableEffect(lifecycle, view) {

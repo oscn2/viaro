@@ -35,6 +35,7 @@ object Drawings {
         "walk" to "M12.3,8.5L10.8,14L13.8,16.5L14.8,21M10.8,14L10.2,17L7.5,20.7M12.3,8.5L9,10.5L8,13.5M12.3,8.5L14.5,11.3L17.3,12.3|M11.2,4.3a1.9,1.9 0 1,0 3.8,0a1.9,1.9 0 1,0 -3.8,0z",
         // things of the app
         "peak" to "M2.5,19L9.3,7L13.3,14L15.3,11L21.5,19zM6.9,11.4L9.3,13L11.6,11",
+        "camera" to "M3.5,8.5a1.5,1.5 0 0,1 1.5,-1.5H8L9.5,4.5H14.5L16,7H19a1.5,1.5 0 0,1 1.5,1.5V17.5a1.5,1.5 0 0,1 -1.5,1.5H5a1.5,1.5 0 0,1 -1.5,-1.5zM8.5,13a3.5,3.5 0 1,0 7,0a3.5,3.5 0 1,0 -7,0",
         "clock" to "M3.5,12a8.5,8.5 0 1,0 17,0a8.5,8.5 0 1,0 -17,0M12,7V12L15.5,14",
         "folder" to "M3.5,18.5V5.5H9.5L11.5,8H20.5V18.5z",
         "home" to "M3.5,11.5L12,4L20.5,11.5M6,9.5V20H18V9.5M10,20V14.5H14V20",
@@ -113,7 +114,7 @@ object Drawings {
     /** Which drawing stands for a kind of place. */
     private val kinds = mapOf("atm" to "money", "bank" to "money", "camping" to "tent", "car_repair" to "wrench", "car_wash" to "wash", "fast_food" to "burger", "fire_station" to "fire", "health" to "doctor", "hotel" to "bed", "library" to "book", "museum" to "columns", "nature" to "leaf", "nightlife" to "music", "park" to "tree",
         "pharmacy" to "pill", "place" to "building", "playground" to "swing", "police" to "shield", "rest_area" to "bench", "restaurant" to "food", "services" to "fuel", "shop" to "bag", "sport" to "ball", "station" to "train", "supermarket" to "cart", "swimming" to "swim", "theatre" to "mask", "townhall" to "columns", "viewpoint" to "view", "hairdresser" to "scissors", "drinking_water" to "tap",
-        "city" to "town", "postcode" to "pin", "suburb" to "village", "hamlet" to "village", "lake" to "waves", "bookmark" to "star_full", "street" to "road",
+        "city" to "town", "postcode" to "pin", "suburb" to "village", "hamlet" to "village", "lake" to "waves", "bookmark" to "star_full", "contact" to "person", "street" to "road",
         "jam" to "car", "slow" to "car", "accident" to "crash", "closure" to "closed", "wrong_way" to "closed", "roadworks" to "cone", "lane_closed" to "cone")
     fun of(name: String) = all[name] ?: all[kinds[name]]
 }

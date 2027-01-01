@@ -35,6 +35,9 @@ class Regions(private val context: Context) {
 
     /** The best region for this place, or null: one that really shows something here before one that only reaches near. */
     fun at(lat: Double, lon: Double): Open? = _all.value.filter { it.routable && Engine.covers(it.handle, lat, lon) }.let { l -> l.firstOrNull { Engine.detailed(it.handle, lat, lon) } ?: l.firstOrNull() }
+    /** What all maps know about a text, the best first. */
+    fun search(text: String, lat: Double, lon: Double, limit: Int = 20): List<Place> = _all.value.flatMap { r -> try { Place.answers(Engine.find(r.handle, text.toByteArray(), lat, lon, limit), Land.of(r.source.url)) } catch (_: Exception) { emptyList() } }
+        .let { l -> if (_all.value.size < 2) l else l.sortedWith(compareBy({ -it.score }, { if (it.score >= 100) it.metres else 0.0 })).distinctBy { Triple(it.name, it.cls, "%.4f %.4f".format(java.util.Locale.ROOT, it.lat, it.lon)) } }
     /** All maps a route may use. */
     fun roads(): LongArray = _all.value.filter { it.routable }.map { it.handle }.toLongArray()
     /** A detailed map is loaded here. */

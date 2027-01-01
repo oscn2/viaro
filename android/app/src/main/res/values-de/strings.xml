@@ -407,4 +407,17 @@
     <string name="stop_skip">Auslassen</string>
     <string name="stop_skipped">%s ausgelassen</string>
     <string name="undo">Rückgängig</string>
+    <string name="k_contact">Kontakt</string>
+    <string name="layer_people">Kontakte</string>
+    <string name="layer_people_text">Adressen aus deinen Kontakten. Alles bleibt auf dem Telefon.</string>
+    <string name="layer_people_now">%1$d von %2$d Adressen auf deinen Karten gefunden</string>
+    <string name="layer_photos">Fotos</string>
+    <string name="layer_photos_text">Orte, an denen du fotografiert hast. Alles bleibt auf dem Telefon.</string>
+    <string name="layer_photos_now">%d Fotos mit Ort</string>
+    <string name="layer_photos_look">Fotos werden durchgesehen … %d %%</string>
+    <string name="layer_refused">Auf diesem Telefon noch nicht erlaubt.</string>
+    <string name="layer_allow">Telefon-Einstellungen öffnen</string>
+    <string name="photo_of">Foto vom %s</string>
+    <string name="photo_place">Diesen Ort zeigen</string>
+    <plurals name="photos_here"><item quantity="one">%d Foto</item><item quantity="other">%d Fotos</item></plurals>
 </resources>

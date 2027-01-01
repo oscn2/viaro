@@ -38,6 +38,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
@@ -47,6 +48,9 @@ class MainActivity : ComponentActivity() {
     private val askLocation = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { app.locator.need("screen", true); if (app.locator.allowed) app.session.follow.value = true else app.session.message.value = R.string.no_position }
     private var centred = false
     private val imported = kotlinx.coroutines.flow.MutableStateFlow<List<DoubleArray>>(emptyList())
+    /** A link was opened, the [n]th: whatever covers the map goes away. [text]: an address the maps do not know, for the search. */
+    private data class Asked(val n: Int, val text: String)
+    private val linked = kotlinx.coroutines.flow.MutableStateFlow(Asked(0, ""))
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ImportService.start(this, wanted); wanted = emptyList() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -74,9 +78,12 @@ class MainActivity : ComponentActivity() {
             return
         }
         if (i?.data?.scheme == "app.viaro") { app.edits.signedIn(i.data!!) { ok -> if (ok != null) session().message.value = if (ok) R.string.osm_in else R.string.osm_failed }; return }
-        val u = i?.data?.toString() ?: return; val t = android.net.Uri.decode(u); val name = Regex("\\(([^)]*)\\)").find(t)?.groupValues?.get(1) ?: getString(R.string.dropped_pin)
-        val at = Regex("(-?\\d+(?:\\.\\d+)?),\\s*(-?\\d+(?:\\.\\d+)?)").findAll(t).map { it.groupValues[1].toDouble() to it.groupValues[2].toDouble() }.filter { (a, b) -> (a != 0.0 || b != 0.0) && a in -85.0..85.0 && b in -180.0..180.0 }.lastOrNull() ?: return
-        val p = Place(name, at.first, at.second); if (app.session.driving) app.session.plan(listOf(p)) else app.session.show(p)
+        val x = i?.data?.toString()?.let { Addresses.link(it) } ?: return; fun open(p: Place) { linked.value = Asked(linked.value.n + 1, ""); if (app.session.driving) app.session.plan(listOf(p)) else app.session.show(p) }
+        if (x.lat != null && x.lon != null) { open(Place(x.name.ifEmpty { getString(R.string.dropped_pin) }, x.lat, x.lon)); return }
+        // An address, as the address book sends it: found on the maps of the phone, or the search opens with it.
+        lifecycleScope.launch { app.regions.looked.first { it }; val near = app.locator.fix.value?.let { it.lat to it.lon } ?: (46.9 to 8.2)
+            val p = withContext(Dispatchers.Default) { Addresses.locate(x.text) { app.regions.search(it, near.first, near.second, 8) } }
+            if (p == null) linked.value = Asked(linked.value.n + 1, Addresses.oneLine(x.text)) else open(if (x.name.isEmpty()) p.copy(metres = -1.0) else p.copy(name = x.name, city = Addresses.oneLine(x.text), metres = -1.0)) }
     }
     override fun onStop() { super.onStop(); app.session.visible = false; app.locator.need("screen", false); app.health.startWorked() }  // leaving normally is not a failed start
 
@@ -122,6 +129,14 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(nav, trip) { if (mode is Mode.Driving) driver.setState(nav) }
         val news by imported.collectAsStateWithLifecycle(); LaunchedEffect(news, drawn) { if (drawn && news.isNotEmpty()) { centred = true; driver.showAll(news); imported.value = emptyList() } }
         LaunchedEffect(marks) { driver.setMarks(marks) }
+        val link by linked.collectAsStateWithLifecycle(); var begin by rememberSaveable { mutableStateOf("") }
+        // Contacts and photos: looked up again whenever the app comes to the front.
+        LaunchedEffect(maps, drawn) { if (drawn && !app.health.safeMode && (app.settings.showPeople || app.settings.showPhotos)) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { app.layers.refresh() } }
+        val people by app.layers.people.collectAsStateWithLifecycle(); val photos by app.layers.photos.collectAsStateWithLifecycle(); var photosAt by remember { mutableStateOf<List<Photo>>(emptyList()) }
+        // People at the same address share one sign.
+        val homes = remember(people) { people.groupBy { "%.5f %.5f".format(java.util.Locale.ROOT, it.lat, it.lon) }.values.map { l -> l[0].copy(name = l.map { it.name }.filter { it.isNotEmpty() }.distinct().let { n -> if (n.size > 3) n.take(3).joinToString() + " +${n.size - 3}" else n.joinToString() }) } }
+        LaunchedEffect(homes) { driver.setPeople(withContext(Dispatchers.Default) { MapDriver.points(homes, { it.lat }, { it.lon }) { it.name } }) }
+        LaunchedEffect(photos) { photosAt = emptyList(); driver.setPhotos(withContext(Dispatchers.Default) { MapDriver.points(photos, { it.lat }, { it.lon }) { "${it.id}" } }) }
         val driving0 = mode is Mode.Driving
         val relief by app.relief.version.collectAsStateWithLifecycle(); var hills by remember { mutableIntStateOf(relief) }
         LaunchedEffect(relief) { while (session.driving && hills != relief) delay(2000); hills = relief }  // not in the middle of a trip
@@ -139,6 +154,8 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(marked, busyMark, flags, flagId, calmFlags) { val m = if (busyMark) marked else Mark(pins = listOfNotNull(flag?.let { Pin("flag", it.lat, it.lon) }))
             driver.setMark(m.copy(pins = (if (calmFlags) emptyList() else flags.filter { f -> (busyMark || !f.done) && m.pins.none { it.kind == "flag" && it.lat == f.lat && it.lon == f.lon } }.map { Pin("other", it.lat, it.lon) }) + m.pins)) }
         LaunchedEffect(marked.see, marked.zoom, drawn) { val l = marked.see; if (l.isNotEmpty() && drawn) { session.follow.value = false; delay(250); if (l.size == 1) driver.goTo(l[0].lat, l[0].lon, marked.zoom) else driver.showAll(l.map { doubleArrayOf(it.lat, it.lon) }, 70) } }  // after the panel has its new height
+        LaunchedEffect(link) { if (link.n > 0) { photosAt = emptyList(); flagId = 0; mineSet = 0; app.edits.task.value = null; begin = link.text; page = if (begin.isEmpty()) "" else if (session.driving) "addstop" else "search" } }
+        LaunchedEffect(page) { if (page.isEmpty()) begin = "" }
         LaunchedEffect(mode) { if (mode !is Mode.Browse) trace = null }
         LaunchedEffect(flagId, task == null) { val f = app.flags.all.value.firstOrNull { it.id == flagId }; if (f != null && task == null && !session.driving && !flagShort) { trace = null; delay(120); driver.goTo(f.lat, f.lon, 17.0) } }
         val draft by session.draft.collectAsStateWithLifecycle()
@@ -160,7 +177,7 @@ class MainActivity : ComponentActivity() {
         // Nobody touched anything for 15 s while driving: close menus and follow again.
         LaunchedEffect(driving) { while (true) { delay(1000); if ((driving || (app.locator.fix.value?.speed ?: 0.0) > 4 && mode is Mode.Browse) && android.os.SystemClock.elapsedRealtime() - driver.lastTouch > (if (session.way == 2 || mode is Mode.Ride) 600_000 else if (flagMore || app.edits.task.value != null) 90_000 else 15_000)) { app.edits.task.value = null; if (flagId != 0L && (driving || flagShort)) flagId = 0; if (page == "along" || page == "stops" || driving) page = ""; if (page.isEmpty()) session.follow.value = true } } }
         LaunchedEffect(message) { if (message != null) { delay(6000); session.message.value = null } }
-        BackHandler(task != null || own != null || flag != null || trace != null || page.isNotEmpty() || (mode !is Mode.Browse && !driving)) { if (page.isNotEmpty()) page = "" else if (task != null) app.edits.task.value = task!!.back() else if (own != null) mineSet = 0 else if (flag != null) flagId = 0 else if (trace != null) trace = null else session.back() }
+        BackHandler(photosAt.isNotEmpty() || task != null || own != null || flag != null || trace != null || page.isNotEmpty() || (mode !is Mode.Browse && !driving)) { if (page.isNotEmpty()) page = "" else if (photosAt.isNotEmpty()) photosAt = emptyList() else if (task != null) app.edits.task.value = task!!.back() else if (own != null) mineSet = 0 else if (flag != null) flagId = 0 else if (trace != null) trace = null else session.back() }
 
         var topH by remember { mutableIntStateOf(0) }; var bottomH by remember { mutableIntStateOf(0) }; val wide = LocalConfiguration.current.screenWidthDp > LocalConfiguration.current.screenHeightDp
         val den = LocalDensity.current; val side = with(den) { if (wide) 390.dp.toPx().toDouble() else 0.0 }
@@ -172,7 +189,10 @@ class MainActivity : ComponentActivity() {
                 val m = session.mode.value; if (flagId != 0L && !flagShort) { app.flags.change(flagId) { it.copy(lat = p.latitude, lon = p.longitude) }; return@MapScreen }
                 if (m is Mode.Browse || m is Mode.Show) driver.flagAt(flags.filter { !it.done }, p)?.let { session.browse(); flagShort = false; flagId = it.id; return@MapScreen }
                 if (m is Mode.Browse || m is Mode.Show) scope.launch { val z = driver.map?.cameraPosition?.zoom ?: 15.0; val reach = 24 * 40_075_000 * Math.cos(Math.toRadians(p.latitude)) / 512 / Math.pow(2.0, z)
+                    photosAt = emptyList(); fun off(la: Double, lo: Double) = metresBetween(la, lo, p.latitude, p.longitude)
                     val mark = marks.firstOrNull { metresBetween(it.place.lat, it.place.lon, p.latitude, p.longitude) < reach * 1.6 }?.place
+                        ?: homes.minByOrNull { off(it.lat, it.lon) }?.takeIf { off(it.lat, it.lon) < reach }?.let { Place(it.name, it.lat, it.lon, it.address, "contact", about = it.about) }
+                    if (mark == null && photos.isNotEmpty()) { val ids = driver.photosAt(p).toSet(); if (ids.isNotEmpty()) { val l = withContext(Dispatchers.Default) { photos.filter { it.id in ids }.sortedByDescending { it.time } }; if (l.isNotEmpty()) { session.browse(); photosAt = l; return@launch } } }
                     if (mark == null && app.regions.looked.value && !app.health.safeMode && !app.regions.known(p.latitude, p.longitude)) { wish = Wish(p.latitude, p.longitude); return@launch }
                     val f = mark ?: withContext(Dispatchers.Default) { try { app.regions.at(p.latitude, p.longitude)?.let { r -> Engine.describe(r.handle, p.latitude, p.longitude, reach)?.let { Place.of(org.json.JSONObject(String(it))) } } } catch (_: Exception) { null } }
                     if (f != null) session.show(f.copy(metres = -1.0)) else session.browse() }
@@ -218,13 +238,13 @@ class MainActivity : ComponentActivity() {
                     is Mode.Calculating -> Panel { Text(stringResource(R.string.calculating)); LinearProgressIndicator(Modifier.fillMaxWidth()) }
                     is Mode.Ride -> RidePanel(app, m, Modifier.fillMaxWidth())
                     is Mode.Show -> PlacePanel(app, m.place, Modifier.fillMaxWidth()) { f -> session.browse(); flagShort = false; flagId = f.id }
-                    Mode.Browse -> if (trace != null) trace?.let { (x, l) -> LoggedPanel(app, x, l, Modifier.fillMaxWidth()) { trace = null } } else if (checked && looked && (maps.none { it.routable } || status?.running == true || interrupted || status?.phase == ImportStatus.Phase.FAILED)) DataPanel(status, maps.any { it.routable }, maps.isNotEmpty()) { page = "maps" }
+                    Mode.Browse -> if (photosAt.isNotEmpty()) PhotoPanel(app, photosAt, Modifier.fillMaxWidth()) { photosAt = emptyList() } else if (trace != null) trace?.let { (x, l) -> LoggedPanel(app, x, l, Modifier.fillMaxWidth()) { trace = null } } else if (checked && looked && (maps.none { it.routable } || status?.running == true || interrupted || status?.phase == ImportStatus.Phase.FAILED)) DataPanel(status, maps.any { it.routable }, maps.isNotEmpty()) { page = "maps" }
                 }
             }
             val missing by session.missing.collectAsStateWithLifecycle(); missing?.let { w -> AskWay(app, w, { session.missing.value = null }) { session.missing.value = null; download(it) } }
             wish?.let { w -> AskHere(app, w, { wish = null }) { wish = null; download(it) } }
-            if (page == "search") SearchScreen(app, { driver.map?.cameraPosition?.target?.let { it.latitude to it.longitude } ?: (46.9 to 8.2) }, { page = "" }, { back = ""; page = "places" }) { p -> page = ""; app.settings.visited(p); session.show(p) }
-            if (page == "addstop") SearchScreen(app, { driver.map?.cameraPosition?.target?.let { it.latitude to it.longitude } ?: (46.9 to 8.2) }, { page = "" }, { back = "addstop"; page = "stopplaces" }, R.string.stop_search, { driver.touched() }) { p -> page = ""; app.settings.visited(p); session.addStop(p.asStop()) }
+            if (page == "search") key(begin) { SearchScreen(app, { driver.map?.cameraPosition?.target?.let { it.latitude to it.longitude } ?: (46.9 to 8.2) }, { page = "" }, { back = ""; page = "places" }, begin = begin) { p -> page = ""; app.settings.visited(p); session.show(p) } }
+            if (page == "addstop") key(begin) { SearchScreen(app, { driver.map?.cameraPosition?.target?.let { it.latitude to it.longitude } ?: (46.9 to 8.2) }, { page = "" }, { back = "addstop"; page = "stopplaces" }, R.string.stop_search, { driver.touched() }, begin) { p -> page = ""; app.settings.visited(p); session.addStop(p.asStop()) } }
             if (page == "stopplaces") PlacesScreen(app, { page = "addstop" }) { p -> page = ""; app.settings.visited(p); session.addStop(p.asStop()) }
             if (page == "settings") SettingsScreen(app, status, { page = "" }) { back = "settings"; page = it }
             if (page == "flags") FlagsScreen(app, { page = if (driving) "" else back }) { f -> session.browse(); flagShort = false; flagId = f.id; page = "" }

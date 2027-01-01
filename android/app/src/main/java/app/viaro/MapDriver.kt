@@ -27,6 +27,7 @@ import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory.*
 import org.maplibre.android.style.layers.SymbolLayer
+import org.maplibre.android.style.sources.GeoJsonOptions
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.android.style.sources.RasterDemSource
 import org.maplibre.android.style.sources.TileSet
@@ -89,6 +90,7 @@ class MapDriver(private val c: Context, private val session: Session, private va
         s.addImage("puck", arrow(c, 34f)); s.addImage("pin", pin(c, 0xFFD32F2F.toInt())); s.addImage("mark", pin(c, 0xFFF57C00.toInt())); s.addImage("home", pin(c, 0xFF1565C0.toInt())); s.addImage("head", head(c))
         s.addImage("begin", letter(c, 0xFF2E7D32.toInt(), "A")); s.addImage("end", letter(c, 0xFFC62828.toInt(), "B")); s.addImage("flag", flag(c))
         for (id in listOf("areas", "ghost", "way", "edit", "spots", "trace", "route", "trouble", "passed", "turn", "turnhead", "pins", "marks", "puck")) s.addSource(GeoJsonSource(id))
+        s.addSource(GeoJsonSource("people")); s.addSource(GeoJsonSource("photos", GeoJsonOptions().withCluster(true).withClusterRadius(44).withClusterMaxZoom(16))); s.addImage("person", PoiIcons.badge(c, 26f, 0xFF7B4BC4.toInt(), "person", night)); s.addImage("photo", PoiIcons.badge(c, 26f, 0xFF00897B.toInt(), "camera", night))
         val below = "waterway_name"; val w = { extra: Float -> Expression.interpolate(Expression.exponential(1.4f), Expression.zoom(), Expression.stop(6, 3f + extra), Expression.stop(13, 6f + extra), Expression.stop(17, 14f + extra * 1.5f), Expression.stop(19, 26f + extra * 2)) }
         fun line(id: String, src: String, colour: String, extra: Float) = s.addLayerBelow(LineLayer(id, src).withProperties(lineColor(colour), lineWidth(w(extra)), lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND)), below)
         line("trace_case", "trace", if (night) "#3A1E5C" else "#5B2A91", 2f); line("trace", "trace", if (night) "#B98AF0" else "#9355DB", 0f)
@@ -100,6 +102,9 @@ class MapDriver(private val c: Context, private val session: Session, private va
         s.addLayerBelow(FillLayer("areas", "areas").withProperties(fillColor("#1E6FE0"), fillOpacity(if (night) .22f else .14f)), below); s.addLayerBelow(LineLayer("areas_edge", "areas").withProperties(lineColor(if (night) "#7FB2FF" else "#1E6FE0"), lineWidth(2.5f), lineDasharray(arrayOf(2f, 1.5f))), below)
         line("edit_case", "edit", "#4A148C", 3f); line("edit", "edit", "#D05CFF", 0f)
         s.addLayer(SymbolLayer("turnhead", "turnhead").withProperties(iconImage("head"), iconRotate(Expression.get("b")), iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP), iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_MAP), iconAllowOverlap(true), iconIgnorePlacement(true)).apply { minZoom = 14f })
+        val halo = if (night) "#14171C" else "#FFFFFF"
+        s.addLayer(SymbolLayer("photos", "photos").withProperties(iconImage("photo"), iconAllowOverlap(true), iconIgnorePlacement(true), textField(Expression.toString(Expression.get("point_count_abbreviated"))), textFont(arrayOf("Noto Sans Medium")), textSize(13f), textAnchor(Property.TEXT_ANCHOR_LEFT), textOffset(arrayOf(1.1f, 0f)), textOptional(true), textColor(if (night) "#7FD6CB" else "#00594F"), textHaloColor(halo), textHaloWidth(1.8f)))
+        s.addLayer(SymbolLayer("people", "people").withProperties(iconImage("person"), iconAllowOverlap(true), iconSize(Expression.interpolate(Expression.linear(), Expression.zoom(), Expression.stop(7, .6f), Expression.stop(12, 1f))), textField(Expression.step(Expression.zoom(), Expression.literal(""), Expression.stop(11, Expression.get("n")))), textFont(arrayOf("Noto Sans Medium")), textSize(13f), textAnchor(Property.TEXT_ANCHOR_TOP), textOffset(arrayOf(0f, 1.1f)), textOptional(true), textMaxWidth(9f), textColor(if (night) "#CDB2F5" else "#4A2391"), textHaloColor(halo), textHaloWidth(1.5f)))
         s.addLayer(CircleLayer("marks_far", "marks").withProperties(circleColor("#F57C00"), circleRadius(5f), circleStrokeColor("#FFFFFF"), circleStrokeWidth(2f)).apply { maxZoom = 11f })
         s.addLayer(SymbolLayer("marks", "marks").withProperties(iconImage(Expression.get("i")), iconAnchor(Property.ICON_ANCHOR_BOTTOM), iconAllowOverlap(true), textField(Expression.get("n")), textFont(arrayOf("Noto Sans Medium")), textSize(13f), textAnchor(Property.TEXT_ANCHOR_TOP), textOptional(true), textColor(if (night) "#FFB068" else "#8A4200"), textHaloColor(if (night) "#14171C" else "#FFFFFF"), textHaloWidth(1.5f)).apply { minZoom = 11f })
         s.addLayer(SymbolLayer("pins", "pins").withProperties(iconImage("pin"), iconAnchor(Property.ICON_ANCHOR_BOTTOM), iconAllowOverlap(true), iconIgnorePlacement(true), iconSize(1.25f)))
@@ -110,7 +115,7 @@ class MapDriver(private val c: Context, private val session: Session, private va
         spots("spot_pin", "begin", "end", "pin").setProperties(iconAnchor(Property.ICON_ANCHOR_BOTTOM), textAnchor(Property.TEXT_ANCHOR_TOP), textOffset(arrayOf(0f, .2f)))
         s.addLayer(SymbolLayer("ghost", "ghost").withProperties(iconImage("puck"), iconRotate(Expression.get("b")), iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP), iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_MAP), iconAllowOverlap(true), iconIgnorePlacement(true)))
         s.addLayer(SymbolLayer("puck", "puck").withProperties(iconImage("puck"), iconRotate(Expression.get("b")), iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP), iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_MAP), iconAllowOverlap(true), iconIgnorePlacement(true)))
-        drawRelief(); buildings(true); setCalm(calm); drawTrace(); drawMark(); drawTrip(); drawPins(); drawMarks(); puckDrawn = 0; passedDrawn = -1e9; turnDrawn = -1; dirty = true
+        drawRelief(); buildings(true); setCalm(calm); drawTrace(); drawMark(); drawTrip(); drawPins(); drawMarks(); drawOwn(); puckDrawn = 0; passedDrawn = -1e9; turnDrawn = -1; dirty = true
     }
     private fun src(id: String): GeoJsonSource? = try { style?.takeIf { it.isFullyLoaded }?.getSourceAs(id) } catch (_: IllegalStateException) { null }
     private fun line(l: List<DoubleArray>) = LineString.fromLngLats(l.map { Point.fromLngLat(it[1], it[0]) })
@@ -122,6 +127,11 @@ class MapDriver(private val c: Context, private val session: Session, private va
     /** The line of a trip driven before. */
     fun setTrace(l: List<DoubleArray>) { trace = l; drawTrace() }
     private fun drawTrace() { if (trace.size < 2) src("trace")?.setGeoJson(nothing) else src("trace")?.setGeoJson(line(trace)) }
+    /** Contacts and photos, prepared elsewhere because there can be thousands. */
+    fun setPeople(l: FeatureCollection?) { people = l; src("people")?.setGeoJson(l ?: nothing) }
+    fun setPhotos(l: FeatureCollection?) { photos = l; src("photos")?.setGeoJson(l ?: nothing) }
+    private var people: FeatureCollection? = null; private var photos: FeatureCollection? = null
+    private fun drawOwn() { src("people")?.setGeoJson(people ?: nothing); src("photos")?.setGeoJson(photos ?: nothing) }
     private var mark = Mark()
     fun setMark(m: Mark) { if (m != mark) { mark = m; drawMark() } }
     private fun drawMark() { val m = mark; if (src("edit") == null) return
@@ -143,7 +153,7 @@ class MapDriver(private val c: Context, private val session: Session, private va
     fun setTroubles(l: List<Trouble>) { troubles = l; drawTroubles() }
     private fun drawTroubles() { val t = trip; src("trouble")?.setGeoJson(if (t == null || troubles.isEmpty()) nothing else FeatureCollection.fromFeatures(troubles.map { x -> val mid = maxOf(x.to - x.from, 120.0); Feature.fromGeometry(line(t.piece(x.from, x.from + mid))).apply { addStringProperty("c", if (x.kind in listOf("jam", "closure", "accident")) "#C62828" else "#E08A00") } })) }
     /** While driving the map stays calm: no shops, restaurants and house numbers. */
-    fun setCalm(yes: Boolean) { calm = yes; val s = style?.takeIf { it.isFullyLoaded } ?: return; for (id in listOf("poi_mid", "poi_minor", "housenumber", "contour", "contour_text")) s.getLayer(id)?.setProperties(visibility(if (yes) Property.NONE else Property.VISIBLE)) }
+    fun setCalm(yes: Boolean) { calm = yes; val s = style?.takeIf { it.isFullyLoaded } ?: return; for (id in listOf("people", "photos", "poi_mid", "poi_minor", "housenumber", "contour", "contour_text")) s.getLayer(id)?.setProperties(visibility(if (yes) Property.NONE else Property.VISIBLE)) }
     private var calm = false
     /** Which state of the mountains to show; 0: none. New pieces come in without drawing the whole map anew. */
     fun setRelief(v: Int) { if (v != relief) { relief = v; drawRelief() } }
@@ -270,12 +280,17 @@ class MapDriver(private val c: Context, private val session: Session, private va
     }
     /** The flag under a touch: its cloth is far above its foot. */
     fun flagAt(l: List<Flag>, p: LatLng): Flag? { val m = map?.projection ?: return null; val t = m.toScreenLocation(p); return l.filter { val s = m.toScreenLocation(LatLng(it.lat, it.lon)); t.x - s.x in -14 * den..36 * den && t.y - s.y in -58 * den..12 * den }.minByOrNull { abs(m.toScreenLocation(LatLng(it.lat, it.lon)).x - t.x) } }
+    /** The photos behind the sign that was touched. */
+    fun photosAt(p: LatLng): List<Long> { val m = map ?: return emptyList(); val t = m.projection.toScreenLocation(p); val r = 16 * den
+        val f = m.queryRenderedFeatures(android.graphics.RectF(t.x - r, t.y - r, t.x + r, t.y + r), "photos").minByOrNull { (it.geometry() as? Point)?.let { g -> val s = m.projection.toScreenLocation(LatLng(g.latitude(), g.longitude())); hypot(s.x - t.x, s.y - t.y) } ?: 1e9f } ?: return emptyList()
+        val l = if (f.hasProperty("point_count")) src("photos")?.getClusterLeaves(f, 500, 0)?.features().orEmpty() else listOf(f); return l.mapNotNull { it.getStringProperty("n")?.toLongOrNull() } }
     /** Is there a place in view, or just outside, for which [at] holds? */
     fun sees(at: (Double, Double) -> Boolean): Boolean { val b = try { map?.projection?.visibleRegion?.latLngBounds } catch (_: Exception) { null } ?: return true; val h = b.latitudeSpan; val w = b.longitudeSpan
         for (i in -2..10) for (k in -2..10) if (at((b.latitudeSouth + h * i / 8).coerceIn(-85.0, 85.0), (b.longitudeWest + w * k / 8).coerceIn(-180.0, 180.0))) return true; return false }
     fun goTo(la: Double, lo: Double, z: Double) { session.follow.value = false; map?.let { it.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(it.cameraPosition).target(LatLng(la, lo)).zoom(z).padding(padding[0], padding[1], padding[2], padding[3]).build()), 700) } }
 
     companion object {
+        fun <T> points(l: List<T>, la: (T) -> Double, lo: (T) -> Double, name: (T) -> String): FeatureCollection = FeatureCollection.fromFeatures(l.map { x -> Feature.fromGeometry(Point.fromLngLat(lo(x), la(x))).apply { addStringProperty("n", name(x)) } })
         fun arrow(c: Context, dp: Float): Bitmap { val s = (dp * c.resources.displayMetrics.density).toInt(); val f = s / 100f
             return Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888).also { b -> val k = Canvas(b); k.scale(f, f); val p = Paint(Paint.ANTI_ALIAS_FLAG)
                 p.color = 0x33000000; k.drawCircle(50f, 52f, 47f, p); p.color = 0xFFFFFFFF.toInt(); k.drawCircle(50f, 50f, 44f, p); p.color = 0xFFF57C00.toInt()

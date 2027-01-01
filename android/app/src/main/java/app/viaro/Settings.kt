@@ -43,6 +43,9 @@ class Settings(private val c: Context) {
     var logTrips by flag("logTrips", false)
     /** How much of the way is kept with a flag. 0: none, 1: 20 s and 400 m each way, 2: 60 s and 1200 m. */
     private var _flagWay by mutableStateOf(p.getInt("flagWay", 1)); var flagWay: Int get() = _flagWay; set(v) { _flagWay = v; p.edit().putInt("flagWay", v).apply() }
+    /** Contacts with an address, and places where photos were taken, on the map. Off until the user wants it. */
+    var showPeople by flag("showPeople", false)
+    var showPhotos by flag("showPhotos", false)
     /** Mountains shown by light and shadow. */
     var relief by flag("relief", true)
     /** Traffic messages of the countries a route runs through. */

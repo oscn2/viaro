@@ -1,6 +1,8 @@
 package app.viaro
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -43,7 +45,7 @@ import kotlinx.coroutines.withContext
                 if (app.edits.possible && user.isNotEmpty()) { val mine by app.edits.mine.collectAsStateWithLifecycle(); row("pencil", stringResource(R.string.mine), "${mine.size}") { onPage("mine") } }
                 HorizontalDivider(Modifier.padding(vertical = 6.dp))
                 row("map", stringResource(R.string.set_maps), maps.joinToString { it.source.name }) { onPage("maps") }
-                row("peak", stringResource(R.string.map_look), stringResource(R.string.relief) + ": " + say(s.relief)) { sub = "map" }
+                row("peak", stringResource(R.string.map_look), listOfNotNull(R.string.relief.takeIf { s.relief }, R.string.layer_people.takeIf { s.showPeople }, R.string.layer_photos.takeIf { s.showPhotos }).map { stringResource(it) }.joinToString().ifEmpty { off }) { sub = "map" }
                 val no = listOf(s.noMotorway to R.string.no_motorway, s.noToll to R.string.no_toll, s.noFerry to R.string.no_ferry, s.noUnpaved to R.string.no_unpaved).filter { it.first }.map { stringResource(it.second) }
                 row("road", stringResource(R.string.set_route), no.joinToString()) { sub = "route" }
                 row("volume", stringResource(R.string.set_voice), if (s.voiceOn) s.voices.firstOrNull { it.first == s.voice }?.second.orEmpty() else off) { sub = "voice" }
@@ -56,7 +58,8 @@ import kotlinx.coroutines.withContext
                 "map" -> { var hills by remember { mutableStateOf(s.relief) }; val loading by app.relief.progress.collectAsStateWithLifecycle(); val wrong by app.relief.wrong.collectAsStateWithLifecycle()
                     switch(R.string.relief, hills) { hills = it; app.relief.switch(it) }; small(stringResource(R.string.relief_text))
                     if (hills) { loading?.let { Text(stringResource(R.string.relief_loading, it)); LinearProgressIndicator({ it / 100f }, Modifier.fillMaxWidth()) }
-                        when (val w = wrong) { is Relief.Wrong.Space -> Text(stringResource(R.string.relief_space, android.text.format.Formatter.formatShortFileSize(c, w.needed)), color = MaterialTheme.colorScheme.error); Relief.Wrong.Net -> Text(stringResource(R.string.relief_net)); Relief.Wrong.Wifi -> Text(stringResource(R.string.relief_wifi)); null -> {} } } }
+                        when (val w = wrong) { is Relief.Wrong.Space -> Text(stringResource(R.string.relief_space, android.text.format.Formatter.formatShortFileSize(c, w.needed)), color = MaterialTheme.colorScheme.error); Relief.Wrong.Net -> Text(stringResource(R.string.relief_net)); Relief.Wrong.Wifi -> Text(stringResource(R.string.relief_wifi)); null -> {} } }
+                    OwnLayers(app) }
                 "route" -> { switch(R.string.paths, s.paths) { s.paths = it }; small(stringResource(R.string.paths_setting)); Text(stringResource(R.string.avoid), style = MaterialTheme.typography.titleMedium); Avoid(s) {}; Text(stringResource(R.string.units), style = MaterialTheme.typography.titleMedium); Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { UNITS.forEachIndexed { i, r -> FilterChip(s.units == i, { s.units = i }, { Text(stringResource(r)) }) } }; if (s.recent.isNotEmpty()) OutlinedButton({ s.forget() }) { Text(stringResource(R.string.forget_recent)) } }
                 "voice" -> { switch(R.string.voice_on, s.voiceOn) { s.voiceOn = it }
                     s.voices.forEach { (id, name) -> Row(Modifier.fillMaxWidth().clickable { s.voice = id; app.voice.sample() }, verticalAlignment = Alignment.CenterVertically) { RadioButton(s.voice == id, { s.voice = id; app.voice.sample() }); Text(id.take(2).uppercase() + " · " + name) } }
@@ -78,4 +81,16 @@ private val WAYS = listOf(R.string.flag_way_off, R.string.flag_way_short, R.stri
     Column { switch(R.string.auto_update, s.autoUpdate) { s.autoUpdate = it }; if (s.autoUpdate) switch(R.string.update_mobile, s.updateMobile) { s.updateMobile = it }
         var old by remember { mutableStateOf(0L) }; LaunchedEffect(Unit) { old = withContext(Dispatchers.IO) { OldApp.maps(app).sumOf { it.length() } } }
         if (old > 0) OutlinedButton({ scope.launch { old = withContext(Dispatchers.IO) { OldApp.deleteMaps(app); OldApp.maps(app).sumOf { it.length() } } } }, Modifier.padding(horizontal = 16.dp)) { Text(stringResource(R.string.delete_old_maps, android.text.format.Formatter.formatShortFileSize(c, old))) } }
+}
+
+/** Contacts and photos on the map. The permission is only asked for when one of them is switched on. */
+@Composable private fun OwnLayers(app: ViaroApp) { val s = app.settings; val y = app.layers; val c = LocalContext.current; var refused by remember { mutableStateOf("") }
+    val people by y.found.collectAsStateWithLifecycle(); val photos by y.photos.collectAsStateWithLifecycle(); val looking by y.looking.collectAsStateWithLifecycle()
+    val askPeople = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { if (y.mayPeople) { s.showPeople = true; y.refresh() } else refused = "people" }
+    val askPhotos = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { if (y.mayPhotos) { s.showPhotos = true; y.refresh() } else refused = "photos" }
+    @Composable fun part(icon: String, title: Int, text: Int, on: Boolean, id: String, now: String, set: (Boolean) -> Unit) { HorizontalDivider(); Row(Modifier.fillMaxWidth().clickable { refused = ""; set(!on) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) { SignText(icon, stringResource(title), Modifier.weight(1f), size = 22.dp); Switch(on, { refused = ""; set(it) }) }
+        Text(stringResource(text), style = MaterialTheme.typography.bodySmall); if (now.isNotEmpty()) Text(now)
+        if (refused == id) { Text(stringResource(R.string.layer_refused), color = MaterialTheme.colorScheme.error); OutlinedButton({ try { c.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", c.packageName, null))) } catch (_: Exception) {} }) { Text(stringResource(R.string.layer_allow)) } } }
+    part("person", R.string.layer_people, R.string.layer_people_text, s.showPeople && y.mayPeople, "people", people?.takeIf { s.showPeople }?.let { stringResource(R.string.layer_people_now, it.first, it.second) }.orEmpty()) { if (!it) { s.showPeople = false; y.refresh() } else if (y.mayPeople) { s.showPeople = true; y.refresh() } else askPeople.launch(android.Manifest.permission.READ_CONTACTS) }
+    part("camera", R.string.layer_photos, R.string.layer_photos_text, s.showPhotos && y.mayPhotos, "photos", if (!s.showPhotos) "" else looking?.let { stringResource(R.string.layer_photos_look, it) } ?: stringResource(R.string.layer_photos_now, photos.size)) { if (!it) { s.showPhotos = false; y.refresh() } else if (y.mayPhotos) { s.showPhotos = true; y.refresh() } else askPhotos.launch(y.askPhotos) }
 }

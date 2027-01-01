@@ -19,6 +19,7 @@ class ViaroApp : Application() {
     val trips by lazy { TripLog(this, settings) }
     val flags by lazy { Flags(this, settings) }
     val edits by lazy { Edits(this, settings) }
+    val layers by lazy { Layers(this) }
     val memo by lazy { Memo(this) }
     val session by lazy { Session(this) }
 

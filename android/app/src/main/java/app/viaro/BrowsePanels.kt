@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -17,7 +18,9 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -46,15 +49,15 @@ import java.util.Date
     if (p.metres >= 0) Text(showMetres(p.metres), Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodyMedium)
 }
 
-@Composable fun SearchScreen(app: ViaroApp, centre: () -> Pair<Double, Double>, onClose: () -> Unit, onPlaces: () -> Unit, hint: Int = R.string.search_hint, onType: () -> Unit = {}, onPick: (Place) -> Unit) {
-    var q by rememberSaveable { mutableStateOf("") }; var found by remember { mutableStateOf<List<Place>>(emptyList()) }; var asked by remember { mutableStateOf("") }
+@Composable fun SearchScreen(app: ViaroApp, centre: () -> Pair<Double, Double>, onClose: () -> Unit, onPlaces: () -> Unit, hint: Int = R.string.search_hint, onType: () -> Unit = {}, begin: String = "", onPick: (Place) -> Unit) {
+    var q by rememberSaveable { mutableStateOf(begin) }; var found by remember { mutableStateOf<List<Place>>(emptyList()) }; var asked by remember { mutableStateOf("") }
     val marks by app.bookmarks.all.collectAsStateWithLifecycle(); val topics by app.bookmarks.topics.collectAsStateWithLifecycle(); val focus = remember { FocusRequester() }; val near = remember { app.locator.fix.value?.let { it.lat to it.lon } ?: centre() }
-    LaunchedEffect(Unit) { delay(80); try { focus.requestFocus() } catch (_: IllegalStateException) {} }
+    LaunchedEffect(Unit) { if (begin.isNotEmpty()) return@LaunchedEffect; delay(80); try { focus.requestFocus() } catch (_: IllegalStateException) {} }
     LaunchedEffect(q) {
         if (q.isBlank()) { found = emptyList(); asked = ""; return@LaunchedEffect }
         delay(90); val text = q  // typing on cancels this
         val all = withContext(Dispatchers.Default) { app.bookmarks.search(text).map { it.place.copy(cls = if (it.home) "home" else "bookmark", metres = metresBetween(near.first, near.second, it.place.lat, it.place.lon)) } +
-app.regions.all.value.flatMap { r -> try { Place.answers(Engine.find(r.handle, text.toByteArray(), near.first, near.second, 20), Land.of(r.source.url)) } catch (_: Exception) { emptyList() } }.let { l -> if (app.regions.all.value.size < 2) l else l.sortedWith(compareBy({ -it.score }, { if (it.score >= 100) it.metres else 0.0 })).distinctBy { Triple(it.name, it.cls, "%.4f %.4f".format(java.util.Locale.ROOT, it.lat, it.lon)) } } }
+app.regions.search(text, near.first, near.second) }
         // Places picked before come first, the last one at the top.
         val old = app.settings.recent.filter { r -> all.none { it.near(r) < 40 } && Bookmarks.fits(text, r.name + " " + r.city) }.map { it.copy(metres = metresBetween(near.first, near.second, it.lat, it.lon)) }
         found = (old + all).sortedBy { app.settings.age(it) }
@@ -153,4 +156,18 @@ app.regions.all.value.flatMap { r -> try { Place.answers(Engine.find(r.handle, t
 @OptIn(ExperimentalLayoutApi::class) @Composable fun Avoid(s: Settings, changed: () -> Unit) = FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
     FilterChip(s.noMotorway, { s.noMotorway = !s.noMotorway; changed() }, { Text(stringResource(R.string.no_motorway)) }); FilterChip(s.noToll, { s.noToll = !s.noToll; changed() }, { Text(stringResource(R.string.no_toll)) })
     FilterChip(s.noFerry, { s.noFerry = !s.noFerry; changed() }, { Text(stringResource(R.string.no_ferry)) }); FilterChip(s.noUnpaved, { s.noUnpaved = !s.noUnpaved; changed() }, { Text(stringResource(R.string.no_unpaved)) })
+}
+
+/** Photos taken at one place; a touch opens one in the gallery. */
+@Composable fun PhotoPanel(app: ViaroApp, l: List<Photo>, modifier: Modifier = Modifier, onClose: () -> Unit) {
+    val c = LocalContext.current; val day = remember { DateFormat.getDateInstance(DateFormat.MEDIUM) }; val px = with(androidx.compose.ui.platform.LocalDensity.current) { 120.dp.roundToPx() }
+    ElevatedCard(modifier) { Column(Modifier.padding(16.dp), Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) { SignText("camera", androidx.compose.ui.res.pluralStringResource(R.plurals.photos_here, l.size, l.size), Modifier.weight(1f), MaterialTheme.typography.titleLarge, size = 24.dp); IconButton(onClose) { Icon(Icons.close, stringResource(R.string.close)) } }
+        androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(l, { it.id }) { p ->
+            val pic by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, p.id) { value = withContext(Dispatchers.IO) { app.layers.small(p, px)?.let { it.asImageBitmap() } } }
+            Column(Modifier.width(120.dp).clickable { try { c.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(p.uri, "image/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) } catch (_: Exception) {} }) {
+                Box(Modifier.size(120.dp).background(MaterialTheme.colorScheme.surfaceContainerHighest, androidx.compose.foundation.shape.RoundedCornerShape(10.dp)), Alignment.Center) { val b = pic; if (b == null) Sign("camera") else androidx.compose.foundation.Image(b, day.format(Date(p.time)), Modifier.fillMaxSize().clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp)), contentScale = androidx.compose.ui.layout.ContentScale.Crop) }
+                Text(day.format(Date(p.time)), style = MaterialTheme.typography.bodySmall, maxLines = 1) } } }
+        l.firstOrNull()?.let { p -> val name = stringResource(R.string.photo_of, day.format(Date(p.time))); OutlinedButton({ onClose(); app.session.show(Place(name, p.lat, p.lon)) }) { Text(stringResource(R.string.photo_place)) } }
+    } }
 }

@@ -20,10 +20,10 @@ object PoiIcons {
         0xFFE8544F to "doctor|health|hospital|pharmacy",
         0xFFE3A11C to "shop|supermarket"
     )
-    fun all(c: Context, night: Boolean): Map<String, Bitmap> { val s = (21 * c.resources.displayMetrics.density).toInt(); val f = s / 2f; val out = HashMap<String, Bitmap>()
-        for ((colour, names) in colours) for (cls in names.split('|')) out["p_$cls"] = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888).also { b -> val v = Canvas(b); val p = Paint(Paint.ANTI_ALIAS_FLAG)
-            p.color = if (night) 0xFF22262E.toInt() else Color.WHITE; v.drawCircle(f, f, f, p); p.color = colour.toInt(); v.drawCircle(f, f, f * .9f, p); p.color = Color.WHITE
+    fun all(c: Context, night: Boolean): Map<String, Bitmap> = colours.flatMap { (colour, names) -> names.split('|').map { "p_$it" to badge(c, 21f, colour.toInt(), it, night) } }.toMap()
+    fun badge(c: Context, dp: Float, colour: Int, cls: String, night: Boolean): Bitmap { val s = (dp * c.resources.displayMetrics.density).toInt(); val f = s / 2f
+        return Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888).also { b -> val v = Canvas(b); val p = Paint(Paint.ANTI_ALIAS_FLAG)
+            p.color = if (night) 0xFF22262E.toInt() else Color.WHITE; v.drawCircle(f, f, f, p); p.color = colour; v.drawCircle(f, f, f * .9f, p); p.color = Color.WHITE
             val k = s * .62f / 24; v.translate(f - 12 * k, f - 12 * k); v.scale(k, k); val d = Drawings.of(cls)!!.split('|'); if (d.size > 1) v.drawPath(PathParser.createPathFromPathData(d[1]), p)
-            p.style = Paint.Style.STROKE; p.strokeWidth = 2.2f; p.strokeCap = Paint.Cap.ROUND; p.strokeJoin = Paint.Join.ROUND; v.drawPath(PathParser.createPathFromPathData(d[0]), p) }
-        return out }
+            p.style = Paint.Style.STROKE; p.strokeWidth = 2.2f; p.strokeCap = Paint.Cap.ROUND; p.strokeJoin = Paint.Join.ROUND; v.drawPath(PathParser.createPathFromPathData(d[0]), p) } }
 }

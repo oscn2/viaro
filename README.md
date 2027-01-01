@@ -29,6 +29,7 @@ Fonts: Noto Sans (OFL).
 Traffic: Data source: Federal Roads Office (FEDRO) Traffic Data Platform (TDP), via opentransportdata.swiss. The key and the messages stay on the phone. Without a key: truckinfo.ch (FEDRO), Autobahn GmbH, Bison Futé, DGT, NDW, Verkeerscentrum. London: Powered by TfL Open Data (contains OS data © Crown copyright and database rights).
 
 British postcodes that are not in the map: postcodes.io (contains OS, Royal Mail and National Statistics data © Crown copyright and database rights); only the postcode is sent.
+Contacts and photos on the map are off by default; when switched on, they are read on the phone only and never sent anywhere.
 Heights: © [Mapterhorn](https://mapterhorn.com/attribution) and its sources, among them swisstopo and Copernicus GLO-30.
 Voices are generated, not recorded: German with Chatterbox (MIT) from the Thorsten-Voice reference (CC0), English and Spanish with Kokoro (Apache-2.0)
 and Chatterbox. All signs in the app are own drawings. Licence of this code: Apache-2.0. Written with the help of an AI coding assistant (Claude by Anthropic).
