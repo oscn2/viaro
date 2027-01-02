@@ -41,7 +41,7 @@ Then load your region in the app. Viaro is in active development and most tested
 
 **Map**
 - Works offline, also across borders; if a map is missing for a route, the app offers exactly that one
-- Updates load only what changed: about 13 MB instead of 550 MB for two weeks of Switzerland
+- Updates load only what changed, which relieves the servers
 - Mountains by light and shadow, a simple world map built in
 
 **Your places and trips**
