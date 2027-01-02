@@ -64,4 +64,17 @@
     <string name="ride_guard">Avisarme cuándo bajar</string>
     <string name="ride_out">Baja en la próxima parada: %1$s</string>
     <string name="ride_off_at">Bajar a las %1$s</string>
+    <string name="tour">Ruta</string>
+    <string name="tours">Rutas</string>
+    <string name="tours_text">Caminos planificados en otras apps, como archivo GPX. Viaro te guía por ellos.</string>
+    <string name="tour_open">Abrir archivo GPX</string>
+    <string name="tour_none">No hay ningún camino en este archivo.</string>
+    <string name="tour_start">%s hasta la ruta</string>
+    <string name="tour_follow">Seguir otra vez</string>
+    <string name="round">Ruta circular</string>
+    <string name="round_go">Proponer</string>
+    <string name="round_flat">Más bien llano</string>
+    <string name="round_more">Otras propuestas</string>
+    <string name="round_none">No se encontró una ruta circular desde aquí. Prueba otra longitud.</string>
+    <string name="fix_map">¿Un error en el mapa? Avisa</string>
 </resources>

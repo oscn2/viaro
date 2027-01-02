@@ -56,6 +56,7 @@ import kotlinx.coroutines.withContext
                 HorizontalDivider(Modifier.padding(vertical = 6.dp))
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), Arrangement.spacedBy(6.dp)) { Text(stringResource(R.string.thanks), style = MaterialTheme.typography.bodySmall)
                     OutlinedButton({ try { c.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://supporting.openstreetmap.org/donate/"))) } catch (_: android.content.ActivityNotFoundException) {} }) { Text(stringResource(R.string.donate)) } }
+                TextButton({ try { c.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://www.openstreetmap.org/fixthemap"))) } catch (_: android.content.ActivityNotFoundException) {} }, Modifier.padding(horizontal = 4.dp)) { Text(stringResource(R.string.fix_map)) }
                 Text("Viaro ${BuildConfig.VERSION_NAME}\n© OpenStreetMap contributors (ODbL)\n© Mapterhorn (mapterhorn.com/attribution)", Modifier.padding(16.dp, 6.dp), style = MaterialTheme.typography.bodySmall)
             } else Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), Arrangement.spacedBy(10.dp)) { when (sub) {
                 "map" -> { var hills by remember { mutableStateOf(s.relief) }; val loading by app.relief.progress.collectAsStateWithLifecycle(); val wrong by app.relief.wrong.collectAsStateWithLifecycle()

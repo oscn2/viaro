@@ -22,7 +22,7 @@ sealed interface Mode {
     data class Show(val place: Place) : Mode
     data class Calculating(val targets: List<Place>) : Mode
     /** [countdown]: seconds until it starts by itself, null when the user stopped that. */
-    data class Preview(val trip: Trip, val countdown: Int?, /** all ways to choose between, always in the same order */ val ways: List<Trip> = listOf(trip)) : Mode
+    data class Preview(val trip: Trip, val countdown: Int?, /** all ways to choose between, always in the same order */ val ways: List<Trip> = listOf(trip), /** a round trip somebody asked for */ val round: Session.Round? = null) : Mode
     data class Driving(val trip: Trip) : Mode
     /** Trains and buses to [place]. [list] is null while asking; [chosen] is the connection the user takes. */
     data class Ride(val place: Place, val time: Long?, val list: List<Connection>?, val error: Boolean = false, val more: Boolean = false, val chosen: Connection? = null,
@@ -77,7 +77,7 @@ class Session(private val app: ViaroApp) {
         val (gone, l) = messages(t, at)
         if ((_mode.value as? Mode.Driving)?.trip !== t && (_mode.value as? Mode.Preview)?.trip !== t) return
         _troubles.value = l; avoided.value = gone
-        if (news && driving && serious(l, at)) { reroute(remaining(t), true); return }
+        if (news && driving && tour == null && serious(l, at)) { reroute(remaining(t), true); return }
         if (driving && gone.isNotEmpty() && warned.add("avoided $gone ${t.targets.hashCode()}")) { app.voice.avoided(gone); message.value = if ("closure" in gone) R.string.avoiding_closure else R.string.avoiding_jam }
     }
     private fun warn(at: Double) { val x = _troubles.value.firstOrNull { it.to > at && it.from - at < 5500 && warned.add(it.id) } ?: return; app.voice.trouble(x, (x.from - at).coerceAtLeast(0.0)) }
@@ -89,8 +89,8 @@ class Session(private val app: ViaroApp) {
         camera.value = x; if (x != null && warned.add("camera ${x.id}")) app.voice.camera(x)
     }
 
-    fun show(p: Place) { if (!driving) { drop(); keep(null); _mode.value = Mode.Show(p) } }
-    fun browse() { if (!driving) { drop(); keep(null); _mode.value = Mode.Browse } }
+    fun show(p: Place) { if (!driving) { drop(); keep(null); lead(null); _mode.value = Mode.Show(p) } }
+    fun browse() { if (!driving) { drop(); keep(null); lead(null); _mode.value = Mode.Browse } }
     /** One step back: from a walk to its connection, from there to the list, to the place, to the map. */
     fun back() { if (driving) return; val m = _mode.value; val k = kept
         if (m is Mode.Ride) { if (m.chosen != null && !m.list.isNullOrEmpty()) { work?.cancel(); keep(null); _mode.value = m.copy(chosen = null) } else show(m.place) } else if (k != null && m !is Mode.Show) { drop(); _mode.value = k } else browse() }
@@ -112,7 +112,7 @@ class Session(private val app: ViaroApp) {
             val n = Transit.find(f.lat, f.lon, s.lat, s.lon, time); if (n.isNotEmpty()) return@withContext if (p.cls == "airport") n else n.map { it.onFoot(p.lat, p.lon) } }
         l }
     /** Connections to [p] from here, from [time] on or from now on. */
-    fun ride(p: Place, time: Long? = null) { if (driving) return; drop(); keep(null); app.settings.transitKnown = true; val m = Mode.Ride(p, time, null); _mode.value = m
+    fun ride(p: Place, time: Long? = null) { if (driving) return; drop(); keep(null); lead(null); app.settings.transitKnown = true; val m = Mode.Ride(p, time, null); _mode.value = m
         work = scope.launch { val f = position(); if (f == null) { _mode.value = Mode.Show(p); message.value = R.string.no_position; return@launch }; message.value = null; app.settings.visited(p)
             _mode.value = try { m.copy(list = ask(f, p, time ?: System.currentTimeMillis())) } catch (e: java.io.IOException) { Log.w("viaro", "timetable: ${e.message}"); m.copy(list = emptyList(), error = true) } catch (e: org.json.JSONException) { Log.w("viaro", "timetable: ${e.message}"); m.copy(list = emptyList(), error = true) } } }
     /** Later connections, added to the list. */
@@ -177,26 +177,33 @@ class Session(private val app: ViaroApp) {
     @Volatile private var why = R.string.no_route
     private suspend fun calculate(from: Fix, targets: List<Place>, left: Trip? = null): Trip? = withContext(finder) {
         val p = DoubleArray(2 + targets.size * 2); p[0] = from.lat; p[1] = from.lon; targets.forEachIndexed { i, t -> p[2 + i * 2] = t.lat; p[3 + i * 2] = t.lon }
+        val g = tour.takeIf { targets.last().cls == "tour" }; val course = g?.let { Tours.thin(it.line, 1000.0) }
+        if (course != null) { if ((course.indices step 2).any { !app.regions.known(course[it], course[it + 1]) }) { why = R.string.no_map_there; return@withContext null }
+            if (app.settings.move != 0 && (course.indices step 2).any { i -> app.regions.all.value.none { it.paths && Engine.detailed(it.handle, course[i], course[i + 1]) } }) { why = R.string.paths_missing; return@withContext null } }
         val dark = (p.indices step 2).any { !app.regions.known(p[it], p[it + 1]) }; why = if (dark) R.string.no_map_there else R.string.no_route
         if (dark) return@withContext null  // the engine would take the nearest road it knows, which may be far off
-        val way = app.settings.move; if (way != 0) { if ((p.indices step 2).any { i -> app.regions.all.value.none { it.paths && Engine.detailed(it.handle, p[i], p[i + 1]) } }) { why = R.string.paths_missing; return@withContext null }; if (app.settings.relief) try { app.relief.feed(p) } catch (e: Exception) { Log.w("viaro", "heights: ${e.message}") } }
+        val way = app.settings.move; if (way != 0) { if ((p.indices step 2).any { i -> app.regions.all.value.none { it.paths && Engine.detailed(it.handle, p[i], p[i + 1]) } }) { why = R.string.paths_missing; return@withContext null }; if (app.settings.relief) try { app.relief.feed(if (course == null) p else doubleArrayOf(from.lat, from.lon) + Tours.thin(g.line, 5000.0)) } catch (e: Exception) { Log.w("viaro", "heights: ${e.message}") } }
+        if (g != null) return@withContext try { val avoid = app.settings.avoid; if (g.handle == 0L || g.how != avoid) { val n = Engine.tour(app.regions.roads(), g.line, avoid); if (g.handle != 0L) Engine.closeTour(g.handle); g.handle = n; g.how = avoid }
+                val h = Engine.follow(g.handle, p.copyOf(p.size - 2), heading(from), g.done, left?.handle ?: 0); try { Trip(h, targets, way) } catch (e: Exception) { Engine.closeTrip(h); throw e } }
+            catch (e: Exception) { Log.w("viaro", "tour: ${e.message}"); null }
         try { val h = Engine.route(app.regions.roads(), p, DoubleArray(targets.size) { targets[it].area.toDouble() }, heading(from), app.settings.avoid, left?.handle ?: 0); try { Trip(h, targets, way) } catch (e: Exception) { Engine.closeTrip(h); throw e } }
         catch (e: Exception) { Log.w("viaro", "route: ${e.message}"); null }
     }
     private fun heading(f: Fix) = if (f.speed > (if (app.settings.move == 0) 2.0 else 1.0)) f.bearing else -1.0
     /** Other ways to the same place. They come a moment after the best one, which does not wait for them. */
-    private fun others(t: Trip, f: Fix) { if (t.targets.size != 1) return; val avoid = app.settings.avoid; val turned = heading(f)
+    private fun others(t: Trip, f: Fix) { if (t.targets.size != 1 || t.tour > 0) return; val avoid = app.settings.avoid; val turned = heading(f)
         scope.launch { val l = withContext(finder) { if (t !in (_mode.value as? Mode.Preview)?.ways.orEmpty()) return@withContext emptyList()
                 try { Engine.otherWays(t.handle, doubleArrayOf(f.lat, f.lon, t.targets[0].lat, t.targets[0].lon), turned, avoid)?.toList().orEmpty().mapNotNull { h -> try { Trip(h, t.targets, t.way) } catch (e: Exception) { Engine.closeTrip(h); null } } } catch (e: java.io.IOException) { Log.w("viaro", "other ways: ${e.message}"); emptyList() } }
             if (l.isEmpty()) return@launch; if (t.way == 0) for (x in l + t) x.late = messages(x, 0.0).second.sumOf { it.lost }
             val m = _mode.value as? Mode.Preview; if (m == null || t !in m.ways) l.forEach { it.close() } else _mode.value = m.copy(ways = listOf(t) + l) } }
     fun choose(t: Trip) { stopCountdown(); val m = _mode.value as? Mode.Preview ?: return; if (t === m.trip || t !in m.ways) return; _troubles.value = emptyList(); avoided.value = ""; _mode.value = m.copy(trip = t); if (t.way == 0) app.traffic.way(t); scope.launch { look(false) } }
     /** A trip for which maps are missing, maybe only on the way. */
-    data class Missing(val from: Fix, val targets: List<Place>)
+    class Missing(val from: Fix, val targets: List<Place>, /** the way itself when it is known */ val line: DoubleArray? = null)
     val missing = MutableStateFlow<Missing?>(null)
 
     /** Calculates and shows a route; it starts by itself after a countdown. */
     fun plan(targets: List<Place>, atOnce: Boolean = false) {
+        val calm = targets.last().cls == "tour"; if (!calm && !driving) lead(null)
         if (driving) { reroute(targets, true); return }
         if (app.settings.way != 3) keep(null)
         drop(); _mode.value = Mode.Calculating(targets)
@@ -206,16 +213,16 @@ class Session(private val app: ViaroApp) {
             waited = 0
             while (app.locator.fix.value == null && waited++ < 40) { if (waited == 4) message.value = if (app.locator.allowed && app.locator.switchedOn) R.string.waiting_gps else R.string.no_position; delay(500) }
             val f = app.locator.fix.value
-            if (f == null) { _mode.value = kept ?: Mode.Show(targets.last()); message.value = R.string.no_position; return@launch }
-            val car = app.settings.move == 0; if (car) { app.traffic.way(sketch(f, targets), emptyList(), true); app.traffic.wait(2000) }  // a slow network must not hold up the route
+            if (f == null) { _mode.value = kept ?: if (calm) Mode.Browse else Mode.Show(targets.last()); message.value = R.string.no_position; return@launch }
+            val car = app.settings.move == 0 && !calm; if (car) { app.traffic.way(sketch(f, targets), emptyList(), true); app.traffic.wait(2000) }  // a slow network must not hold up the route
             var t = calculate(f, targets)
             if (t != null && isActive && car) {  // now the countries and motorways are certain
                 app.traffic.way(t); val before = app.traffic.version.value; app.traffic.wait(2500)
                 if (app.traffic.version.value != before && serious(messages(t, 0.0).second, 0.0)) calculate(f, targets)?.let { t!!.close(); t = it; app.traffic.way(it) }
             }
             if (!isActive) { t?.close(); return@launch }
-            val trip = t; if (trip == null) { _mode.value = kept ?: Mode.Show(targets.last()); if (why == R.string.paths_missing) message.value = why else missing.value = Missing(f, targets); return@launch }
-            message.value = null; if (kept == null) app.settings.visited(targets.last()); _mode.value = Mode.Preview(trip, if (atOnce) null else COUNTDOWN); if (!atOnce) others(trip, f); look(false)
+            val trip = t; if (trip == null) { val line = tour?.line; _mode.value = kept ?: if (calm) Mode.Browse else Mode.Show(targets.last()); if (calm) lead(null); if (why == R.string.paths_missing || calm && why != R.string.no_map_there) message.value = why else missing.value = Missing(f, targets, line?.let { Tours.thin(it, 1000.0) }); return@launch }
+            message.value = null; if (kept == null) app.settings.visited(targets.last()); _mode.value = Mode.Preview(trip, if (atOnce || calm) null else COUNTDOWN); if (!atOnce) others(trip, f); look(false); if (calm && !atOnce) return@launch  // planned ahead, often at home
             for (s in (if (atOnce) 0 else COUNTDOWN) downTo 1) { (_mode.value as? Mode.Preview)?.let { _mode.value = it.copy(countdown = s) }; delay(1000) }
             start()
         }
@@ -224,6 +231,7 @@ class Session(private val app: ViaroApp) {
 
     fun start() {
         val m = _mode.value as? Mode.Preview ?: return
+        if (m.round != null) lead(Guided(m.trip.targets.last().name, DoubleArray(m.trip.points * 2) { m.trip.line[it / 2 * 3 + it % 2] }).apply { try { handle = Engine.tourOf(m.trip.handle); how = app.settings.avoid } catch (e: java.io.IOException) { Log.w("viaro", "round: ${e.message}") } })
         m.ways.forEach { if (it !== m.trip) it.close() }; val old = work; begin(m.trip); old?.cancel()
     }
     private fun begin(t: Trip) {
@@ -236,17 +244,18 @@ class Session(private val app: ViaroApp) {
     fun end() {
         val m = _mode.value as? Mode.Driving ?: return
         if (m.trip.way == 0) { target = m.trip.targets.last(); parking = SystemClock.elapsedRealtime(); app.locator.fix.value?.let { park(it) } }
-        app.trips.end(); clock?.cancel(); work?.cancel(); _mode.value = kept ?: Mode.Browse; _nav.value = null; rerouting.value = false; draft.value = null; waiting = null; skipped.value = null; remember(emptyList())
+        app.trips.end(); clock?.cancel(); work?.cancel(); _mode.value = kept ?: Mode.Browse; _nav.value = null; rerouting.value = false; draft.value = null; waiting = null; skipped.value = null; remember(emptyList()); lead(null)
         app.locator.need("trip", false); if (!guarding) NavService.stop(app); val t = m.trip; scope.launch(engine) { t.close() }
     }
     private fun remember(l: List<Place>) { if (l.isNotEmpty() && app.settings.way != 0) app.settings.way = app.settings.way  // still on the way like this
-        prefs.edit().putString("targets", Place.json(l)).putLong("at", System.currentTimeMillis()).apply() }
+        prefs.edit().putString("targets", Place.json(l)).putLong("at", System.currentTimeMillis()).putFloat("done", tour?.done?.toFloat() ?: 0f).apply() }
     /** After Android removed the app during a trip: go on where it was. */
     fun resume(): Boolean {
         if (driving || _mode.value is Mode.Calculating) return true
         val l = try { Place.list(prefs.getString("targets", "[]")!!) } catch (_: Exception) { emptyList() }
         if (_mode.value is Mode.Browse) { restore(); kept?.let { _mode.value = it } }
         if (l.isEmpty() || System.currentTimeMillis() - prefs.getLong("at", 0) > 20 * 60_000L) return kept != null
+        if (l.last().cls == "tour") try { val o = org.json.JSONObject(led.readText()); tour = Guided(o.getString("name"), Tours.line(o), prefs.getFloat("done", 0f).toDouble()) } catch (e: Exception) { Log.w("viaro", "tour: ${e.message}"); return kept != null }
         app.locator.need("trip", true); plan(l, true); return true
     }
 
@@ -278,6 +287,7 @@ class Session(private val app: ViaroApp) {
         scope.launch {
             val s = withContext(engine) { try { NavState.of(call(t)) } catch (e: Exception) { Log.w("viaro", "trip: ${e.message}"); null } } ?: return@launch
             if ((_mode.value as? Mode.Driving)?.trip !== t) return@launch  // replaced meanwhile
+            tour?.let { if (t.tour > 0 && !s.off && s.at > t.join) it.done = maxOf(it.done, t.base + (s.at - t.join) * (t.tour - t.base) / (t.metres - t.join).coerceAtLeast(1.0)) }
             _nav.value = s; _road.value = Road(s.name, s.ref, s.limit); app.trips.at(s, app.locator.fix.value?.speed ?: 0.0); see(t, s)
             if (!rerouting.value) { s.say.forEach { app.voice.turn(t, it); app.trips.said(s, t, it) }; if (s.say.isEmpty() && (s.next < 0 || s.toNext > 700 || s.toNext < 0)) warn(s.at) }
             cameras(t, s)
@@ -310,6 +320,26 @@ class Session(private val app: ViaroApp) {
             app.locator.fix.value?.let { onFix(it) }
         }
     }
+    // ---- tours and round trips ----
+    /** The line that is being followed. [done]: metres of it that are behind; [handle] and [how]: the same laid onto the roads, and for which kind of way. */
+    private class Guided(val name: String, val line: DoubleArray, @Volatile var done: Double = 0.0) { @Volatile var handle = 0L; @Volatile var how = -1 }
+    @Volatile private var tour: Guided? = null; private val led = java.io.File(app.filesDir, "tour.json")
+    private fun lead(g: Guided?) { val old = tour; if (old === g) return; tour = g; if (old != null) scope.launch(finder) { if (old.handle != 0L) Engine.closeTour(old.handle); old.handle = 0 }
+        scope.launch(files) { try { if (g == null) led.delete() else led.writeText(Tours.json(g.name, g.line).toString()) } catch (e: java.io.IOException) { Log.w("viaro", "tour: ${e.message}") } } }
+    private val files = Dispatchers.IO.limitedParallelism(1)
+    /** Shows the way along this line; from where it passes, or from its beginning. */
+    fun follow(name: String, line: DoubleArray) { if (driving || line.size < 4) return; drop(); keep(null); if (app.settings.way == 3 || app.settings.way == 0 && app.regions.all.value.any { it.paths && Engine.detailed(it.handle, line[0], line[1]) }) app.settings.way = 1
+        lead(Guided(name, line)); plan(listOf(Place(name, line[line.size - 2], line[line.size - 1], cls = "tour"))) }
+    data class Round(val metres: Double, val flat: Boolean, val seed: Int)
+    /** Suggests round trips from here. */
+    fun round(r: Round) { if (driving) return; drop(); keep(null); lead(null); if (app.settings.way == 3) app.settings.way = 2; _mode.value = Mode.Calculating(emptyList())
+        work = scope.launch { var waited = 0; while (!app.regions.looked.value && waited++ < 40) delay(250); val f = position(); if (f == null) { _mode.value = Mode.Browse; message.value = R.string.no_position; return@launch }; message.value = null; val way = app.settings.move; val avoid = app.settings.avoid
+            val l = withContext(finder) { if (way != 0 && app.settings.relief) try { val a = r.metres / 3.2 / 111_195; val o = a / kotlin.math.cos(Math.toRadians(f.lat)); app.relief.feed(doubleArrayOf(f.lat - a, f.lon - o, f.lat - a, f.lon + o, f.lat, f.lon + o, f.lat, f.lon - o, f.lat + a, f.lon - o, f.lat + a, f.lon + o)) } catch (e: Exception) { Log.w("viaro", "heights: ${e.message}") }
+                val to = listOf(Place(app.getString(R.string.round), f.lat, f.lon, cls = "tour"))
+                try { Engine.roundTrips(app.regions.roads(), f.lat, f.lon, r.metres, avoid, r.flat, r.seed)?.toList().orEmpty().mapNotNull { h -> try { Trip(h, to, way) } catch (e: Exception) { Engine.closeTrip(h); null } } } catch (e: java.io.IOException) { Log.w("viaro", "round: ${e.message}"); emptyList() } }
+            if (!isActive) { l.forEach { it.close() }; return@launch }
+            if (l.isEmpty()) { _mode.value = Mode.Browse; message.value = R.string.round_none } else { _mode.value = Mode.Preview(l[0], null, l, r); look(false) } } }
+
     // ---- stops on the way ----
     /** The stops as the user just set them, while the route for them is being looked for. */
     val draft = MutableStateFlow<List<Place>?>(null); private var waiting: List<Place>? = null
@@ -332,7 +362,7 @@ class Session(private val app: ViaroApp) {
         }
     }
     /** Adds a stop where it is least out of the way; one found along the route where it lies. */
-    fun addStop(p: Place) { val l = targets() ?: return; val t = (_mode.value as? Mode.Driving)?.trip; val f = app.locator.fix.value
+    fun addStop(p: Place) { if ((_mode.value as? Mode.Preview)?.round != null) return; val l = targets() ?: return; val t = (_mode.value as? Mode.Driving)?.trip; val f = app.locator.fix.value
         val i = if (t != null && p.ahead >= 0) { val at = (_nav.value?.at ?: 0.0) + p.ahead; l.dropLast(1).count { x -> (t.stops.getOrNull(t.targets.indexOf(x)) ?: 0.0) < at } }
             else l.indices.minByOrNull { k -> val a = if (k > 0) l[k - 1].lat to l[k - 1].lon else f?.let { it.lat to it.lon } ?: (p.lat to p.lon); val b = l[k]; metresBetween(a.first, a.second, p.lat, p.lon) + metresBetween(p.lat, p.lon, b.lat, b.lon) - metresBetween(a.first, a.second, b.lat, b.lon) } ?: 0
         change(l.take(i) + p.copy(metres = -1.0, ahead = -1.0) + l.drop(i)) }

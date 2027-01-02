@@ -1,7 +1,8 @@
 # Viaro
 
-Navigation for Android: car, bicycle, on foot. Offline, no account, no own server: the phone downloads raw OpenStreetMap
-data (free extracts from [Geofabrik](https://download.geofabrik.de)) and prepares map, search and routing itself. Updates only load what changed: about 13 MB instead of 550 MB for two weeks of Switzerland.
+Offline navigation for Android: car, bicycle, on foot, trains and buses. Free and open source, without account, ads or analytics.
+
+Viaro loads raw OpenStreetMap data and makes map, search and routing out of it on the phone. Any region of the world can be loaded.
 
 | Map | Driving, with lanes | Bicycle | Route and climbing |
 |---|---|---|---|
@@ -9,59 +10,89 @@ data (free extracts from [Geofabrik](https://download.geofabrik.de)) and prepare
 | **Search** | **Trains and buses** | **Flag a mistake in the map** | **Dark** |
 | ![Search](docs/pictures/search.jpg) | ![Connections](docs/pictures/trains.jpg) | ![Flag](docs/pictures/flag.jpg) | ![Driving in the dark](docs/pictures/dark.jpg) |
 
-## Why another navigation app?
+## Install
 
-What is different in Viaro:
+- [Latest release](https://github.com/oscn2/viaro/releases/latest), for Android 8 or newer on 64-bit ARM phones
+- or [add it to Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/oscn2/viaro) to get updates
 
-- **Nobody between you and the OSM data.** Most offline apps load map files that the makers of the app prepare and host. Viaro
-  makes its maps on the phone, from the public raw data. If this project stops, the app can still load fresh maps.
-- **Words that fit one way only.** "Take the second street on the left", "Turn right onto the cycle path", "Take the cycle path
-  between the two main roads": only where a plain "turn left" could be misunderstood. Made for riding with the phone in the pocket.
-- **Flag now, look later.** One touch on the road keeps the place, and the way before and after it to play again at home. Then
-  send it as a note to OpenStreetMap, or correct a speed limit yourself with your own OSM account.
-- **Traffic messages without an account or key**: roadworks, closures and incidents in Switzerland, Germany (motorways), France,
-  Spain, the Netherlands, Flanders and London.
-- **One app for car, bicycle, walking, trains and buses**, free and open source, without ads and analytics.
+Then load your region in the app. Viaro is in active development and most tested in Switzerland.
 
-What others do better today:
+## Features
 
-- Android Auto, and live speeds on every road: Viaro does not have them.
-- OsmAnd has far more functions and settings; Organic Maps and CoMaps have been tested by many more people and need less time
-  and memory for a new map, because their files are already prepared.
+**Navigation**
+- Spoken guidance with lanes, signs, exit numbers and speed limits
+- Precise words where a plain "turn left" could be misunderstood: "Take the second street on the left", "Turn right onto the cycle path"
+- Several routes to choose from, stops on the way, avoiding motorways and tolls
+- Small window above other apps, light and dark by itself
+- Remembers where you parked; shares your arrival time
+- Warnings about fixed speed cameras (off by default)
 
-## Status
+**Bicycle and on foot**
+- Own routes on paths and cycle ways, with climbing
+- Follow a GPX file
+- Round trips of the length you choose
 
-**Status: in active development.** This is a complete rewrite. Any region of the world can be loaded; most tested in Switzerland. Working: map, search, routing, spoken navigation with
-lanes and signs, places on the way, own places, traffic messages without a key (Switzerland: roadworks and closures, Germany: motorways, France, Spain, the Netherlands, Flanders, London; sudden jams in Switzerland with your own free key), routes for bicycle and on foot with climbing, trains and buses (online: transport.opendata.ch, Transport for London, Transitous), flags for places to look at later (with the way driven, playable; can be sent as a note to OpenStreetMap), mountains by light and shadow, a log of driven trips on the phone (switch, off at first), warnings about fixed speed cameras (switch, off at first). A simple world map is built in. Routes run through all loaded regions, also across borders. If maps are missing for a route, the app offers exactly those.
-Only there, and only when you ask for it, it uses public OpenStreetMap services: nominatim.openstreetmap.org for the search outside your maps, routing.openstreetmap.de (or router.project-osrm.org) to learn which maps lie on the way.
+**Trains and buses** (online)
+- Connections with platforms, departure boards, and a hint when to get off
 
-These services belong to others and run on donations. Viaro asks only when the user touches a button (trains: also while a chosen connection is shown or under way), names itself and this page in every request, and never searches while typing.
-[services.json](services.json) says which services are asked; every app reads it once a day. So a service can be changed or switched off without a new version. Do you run one of them and something should be different? Write to oscn2@proton.me or open an issue.
-Something wrong on the map? [Fix the map](https://www.openstreetmap.org/fixthemap): it is made by people like you.
+**Traffic** (online)
+- Roadworks, closures and incidents in Switzerland, Germany (motorways), France, Spain, the Netherlands, Flanders and London
+- Sudden jams in Switzerland with your own free key
 
-Install: [latest release](https://github.com/oscn2/viaro/releases/latest) (64-bit ARM phones, Android 8 or newer), or
-[add it to Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/oscn2/viaro) once to get all updates.
-It replaces the previous app and takes its saved places over.
+**Map**
+- Works offline, also across borders; if a map is missing for a route, the app offers exactly that one
+- Updates load only what changed: about 13 MB instead of 550 MB for two weeks of Switzerland
+- Mountains by light and shadow, a simple world map built in
 
-The previous Viaro (2026.12.15-5) is based on Organic Maps; its source code is in
-[viaro-legacy](https://github.com/oscn2/viaro-legacy).
+**Your places and trips**
+- Own places in topics, with import and export
+- Log of your trips as GPX (off by default)
+- Backup of everything personal in one file
 
-Plan and design: [docs/CONCEPT.md](docs/CONCEPT.md) and
-[docs/REQUIREMENTS.md](docs/REQUIREMENTS.md).
+**Improving OpenStreetMap**
+- Flag a place with one touch on the road and look at it later, with the way you drove
+- Send it as a note, or correct a speed limit with your own OSM account
 
-- `engine/` C++20 engine without Android code. Build: `cmake -S engine -B engine/build -G Ninja && ninja -C engine/build`,
-  test: `engine/build/viaro_test some-small.osm.pbf /tmp/dir`
-- `android/` the app (Kotlin, Compose, MapLibre Native). Build: `cd android && ./gradlew assembleRelease`
-- `tools/` map style generator, emulator helpers, stress test, simulated drives (`drive.py`), world map (`make_world.py`), all signs on one page (`show_icons.py`), route comparison (`route_check.py`),
-  stand-in for the traffic service (`fake_traffic.py`)
-- `voice/` everything a person has to speak for a complete voice (`make_script.py` writes the list and a recording page)
+## Privacy
 
-Map data © OpenStreetMap contributors (ODbL), extracts by Geofabrik. Thank you to both. Geofabrik takes no donations for its downloads and asks to [support OpenStreetMap](https://supporting.openstreetmap.org/donate/) instead. World map: Natural Earth (public domain). Map drawing: MapLibre Native (BSD-2-Clause).
-Fonts: Noto Sans (OFL).
-Traffic: Data source: Federal Roads Office (FEDRO) Traffic Data Platform (TDP), via opentransportdata.swiss. The key and the messages stay on the phone. Without a key: truckinfo.ch (FEDRO), Autobahn GmbH, Bison Futé, DGT, NDW, Verkeerscentrum. London: Powered by TfL Open Data (contains OS data © Crown copyright and database rights).
+Maps, search and routing work on the phone. Trips, flags and places stay there. Contacts and photos can be shown on the map (off by default) and are only read on the phone.
 
-British postcodes that are not in the map: postcodes.io (contains OS, Royal Mail and National Statistics data © Crown copyright and database rights); only the postcode is sent.
-Contacts and photos on the map are off by default; when switched on, they are read on the phone only and never sent anywhere.
-Heights: © [Mapterhorn](https://mapterhorn.com/attribution) and its sources, among them swisstopo and Copernicus GLO-30.
-Voices are generated, not recorded: German with Chatterbox (MIT) from the Thorsten-Voice reference (CC0), English and Spanish with Kokoro (Apache-2.0)
-and Chatterbox. All signs in the app are own drawings. Licence of this code: Apache-2.0. Written with the help of an AI coding assistant (Claude by Anthropic).
+The app goes online for map downloads, traffic messages, and when you ask for something the phone does not have:
+
+| For | Service |
+|---|---|
+| Map data | [Geofabrik](https://download.geofabrik.de) |
+| Heights | [Mapterhorn](https://mapterhorn.com) |
+| Search outside your maps | nominatim.openstreetmap.org |
+| British postcodes | postcodes.io |
+| Which maps a route needs | routing.openstreetmap.de, router.project-osrm.org |
+| Trains and buses | transport.opendata.ch, Transport for London, [Transitous](https://transitous.org) |
+| Notes and corrections | openstreetmap.org |
+
+The services for search, routes and connections are listed in [services.json](services.json), which the app reads once a day.
+
+## Build
+
+- `engine/`: C++20 engine without Android code. `cmake -S engine -B engine/build -G Ninja && ninja -C engine/build`, test with `engine/build/viaro_test some-small.osm.pbf /tmp/dir`
+- `android/`: the app (Kotlin, Compose, MapLibre Native). `cd android && ./gradlew assembleRelease`
+- `tools/`: map style, emulator helpers, simulated drives, stress test
+- `voice/`: everything a person has to speak for a complete voice
+
+Design: [docs/CONCEPT.md](docs/CONCEPT.md), [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md).
+The earlier Viaro, based on Organic Maps, is in [viaro-legacy](https://github.com/oscn2/viaro-legacy).
+
+## Contact
+
+Open an issue or write to oscn2@proton.me. Something wrong on the map? [Fix the map](https://www.openstreetmap.org/fixthemap).
+
+## Credits and licence
+
+Code: Apache-2.0. Written with the help of an AI coding assistant (Claude by Anthropic).
+
+- Map data © OpenStreetMap contributors (ODbL), extracts by Geofabrik. World map: Natural Earth (public domain). You can [support OpenStreetMap](https://supporting.openstreetmap.org/donate/).
+- Heights: © [Mapterhorn](https://mapterhorn.com/attribution) and its sources, among them swisstopo and Copernicus GLO-30
+- Traffic: Data source: Federal Roads Office (FEDRO) Traffic Data Platform (TDP), via opentransportdata.swiss; truckinfo.ch (FEDRO), Autobahn GmbH, Bison Futé, DGT, NDW, Verkeerscentrum
+- London: Powered by TfL Open Data (contains OS data © Crown copyright and database rights)
+- Postcodes: postcodes.io (contains OS, Royal Mail and National Statistics data © Crown copyright and database rights)
+- Map drawing: MapLibre Native (BSD-2-Clause). Fonts: Noto Sans (OFL)
+- Voices are generated: German with Chatterbox (MIT) from the Thorsten-Voice reference (CC0), English and Spanish with Kokoro (Apache-2.0) and Chatterbox

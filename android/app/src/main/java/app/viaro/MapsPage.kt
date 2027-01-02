@@ -172,7 +172,7 @@ private fun planFor(c: Context, a: RegionSource, have: Set<String>): Plan? = try
     var failed by remember(w) { mutableStateOf(false) }; var tries by remember(w) { mutableIntStateOf(0) }; var free by remember { mutableLongStateOf(Long.MAX_VALUE) }; val have = mine.mapTo(HashSet()) { it.source.id }
     LaunchedEffect(w, tries) { failed = false; try {
         val waiting = withContext(Dispatchers.IO) { ImportQueue(c).all().map { it.second.id } }
-        val need = withContext(Dispatchers.IO) { val p = doubleArrayOf(w.from.lat, w.from.lon) + w.targets.flatMap { listOf(it.lat, it.lon) }; Outlines.along(c, Online.way(p), have) { a, b -> app.regions.known(a, b) } }
+        val need = withContext(Dispatchers.IO) { val p = doubleArrayOf(w.from.lat, w.from.lon) + w.targets.flatMap { listOf(it.lat, it.lon) }; Outlines.along(c, w.line ?: Online.way(p), have) { a, b -> app.regions.known(a, b) } }
         val open = need.filter { it.id !in waiting }
         if (open.isEmpty()) { app.session.message.value = if (need.isEmpty()) R.string.no_route else R.string.already_loading; onClose() } else found = open
     } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { android.util.Log.w("viaro", "way: ${e.message}"); failed = true } }

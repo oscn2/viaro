@@ -98,5 +98,5 @@ class Settings(private val c: Context) {
     /** 0 for the place chosen last, or a high number. */
     fun age(x: Place) = _recent.indexOfFirst { it.near(x) < 40 && (it.name == x.name || x.cls == "bookmark" || x.cls == "home") }.let { if (it < 0) 1000 else it }
     fun forget() { _recent = emptyList(); p.edit().remove("recent").apply() }
-    fun visited(x: Place) { if (x.cls == "parked") return; _recent = (listOf(x.copy(metres = -1.0)) + _recent.filter { it.near(x) > 60 }).take(40); p.edit().putString("recent", Place.json(_recent)).apply() }
+    fun visited(x: Place) { if (x.cls == "parked" || x.cls == "tour") return; _recent = (listOf(x.copy(metres = -1.0)) + _recent.filter { it.near(x) > 60 }).take(40); p.edit().putString("recent", Place.json(_recent)).apply() }
 }

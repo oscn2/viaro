@@ -16,8 +16,8 @@ android {
         applicationId = "app.viaro"  // never change: updates and Obtainium entries depend on it
         minSdk = 26
         targetSdk = 36
-        versionCode = 27010203  // yyMMddNN, always higher than the last release
-        versionName = "2027.01.02-3"  // equals the release tag without "v"
+        versionCode = 27010204  // yyMMddNN, always higher than the last release
+        versionName = "2027.01.02-4"  // equals the release tag without "v"
         ndk { abiFilters += if (project.hasProperty("phone")) listOf("arm64-v8a") else listOf("arm64-v8a", "x86_64") }  // -Pphone: half the size
         externalNativeBuild { cmake { arguments += listOf("-DANDROID_STL=c++_static"); targets += "viaro_jni" } }
     }
@@ -48,4 +48,5 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
+    testImplementation("net.sf.kxml:kxml2:2.3.0")  // the XML reader Android has itself
 }

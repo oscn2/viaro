@@ -459,4 +459,17 @@
     <string name="ride_guard">Sagen, wann ich aussteigen muss</string>
     <string name="ride_out">Nächster Halt aussteigen: %1$s</string>
     <string name="ride_off_at">Aussteigen um %1$s</string>
+    <string name="tour">Tour</string>
+    <string name="tours">Touren</string>
+    <string name="tours_text">Geplante Wege aus anderen Apps, als GPX-Datei. Viaro führt dich daran entlang.</string>
+    <string name="tour_open">GPX-Datei öffnen</string>
+    <string name="tour_none">In dieser Datei ist kein Weg.</string>
+    <string name="tour_start">%s bis zur Tour</string>
+    <string name="tour_follow">Nochmals fahren</string>
+    <string name="round">Rundtour</string>
+    <string name="round_go">Vorschlagen</string>
+    <string name="round_flat">Eher flach</string>
+    <string name="round_more">Andere Vorschläge</string>
+    <string name="round_none">Von hier keine Rundtour gefunden. Versuche eine andere Länge.</string>
+    <string name="fix_map">Fehler auf der Karte? Melden</string>
 </resources>

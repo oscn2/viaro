@@ -462,4 +462,17 @@
     <string name="ride_guard">Tell me when to get off</string>
     <string name="ride_out">Get off at the next stop: %1$s</string>
     <string name="ride_off_at">Get off at %1$s</string>
+    <string name="tour">Tour</string>
+    <string name="tours">Tours</string>
+    <string name="tours_text">Planned ways from other apps, as a GPX file. Viaro leads along them.</string>
+    <string name="tour_open">Open GPX file</string>
+    <string name="tour_none">There is no way in this file.</string>
+    <string name="tour_start">%s to the tour</string>
+    <string name="tour_follow">Follow again</string>
+    <string name="round">Round trip</string>
+    <string name="round_go">Suggest</string>
+    <string name="round_flat">Rather flat</string>
+    <string name="round_more">Other suggestions</string>
+    <string name="round_none">No round trip found from here. Try another length.</string>
+    <string name="fix_map">Something wrong on the map? Report it</string>
 </resources>

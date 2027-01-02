@@ -29,13 +29,14 @@ class Trip(val handle: Long, val targets: List<Place>, /** 0 car, 1 bicycle, 2 f
     val up: Int; val down: Int
     val metres: Double; val seconds: Double; val turns: List<Maneuver>; val hints: List<Hint>; val cams: List<Cam>; /** Like "A 1". */ val motorways: List<String>; val fees: List<Fee>
     /** The longest roads on it with their metres. */ val roads: List<Pair<String, Int>>
+    /** Following a tour: metres of the trip before it begins, metres of the tour at that place, and its length; 0 when it is none. */ val join: Double; val base: Double; val tour: Double
     /** Seconds lost in traffic, when several ways are compared. */ var late = 0
     /** Where each target is reached, in metres from the start. */ val stops: List<Double>
     /** lat, lon, metres, ... */
     val line: DoubleArray = Engine.tripLine(handle) ?: throw java.io.IOException("route is gone")
     val points get() = line.size / 3
     init {
-        val o = JSONObject(String(Engine.tripJson(handle)!!)); metres = o.getDouble("m"); seconds = o.getDouble("s"); up = o.optInt("up"); down = o.optInt("down")
+        val o = JSONObject(String(Engine.tripJson(handle)!!)); metres = o.getDouble("m"); seconds = o.getDouble("s"); up = o.optInt("up"); down = o.optInt("down"); join = o.optDouble("join", 0.0); base = o.optDouble("base", 0.0); tour = o.optDouble("tour", 0.0)
         fun lanes(x: JSONObject) = x.getJSONArray("lanes").let { a -> IntArray(a.length()) { a.getInt(it) } }
         fun sign(x: JSONObject, k: String) = x.optJSONObject(k)?.let { s -> Sign(s.getString("to").split(';').map { it.trim() }.filter { it.isNotEmpty() }, s.getString("ref").replace(';', ' '), s.getInt("mw") == 1, s.getInt("mw") == 2) }
         fun <T> JSONArray.each(f: (JSONObject) -> T) = List(length()) { f(getJSONObject(it)) }

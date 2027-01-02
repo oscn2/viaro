@@ -17,6 +17,7 @@ class ViaroApp : Application() {
     val traffic by lazy { Traffic(this, settings, regions) }
     lateinit var relief: Relief; private set
     val trips by lazy { TripLog(this, settings) }
+    val tours by lazy { Tours(this) }
     val flags by lazy { Flags(this, settings) }
     val edits by lazy { Edits(this, settings) }
     val layers by lazy { Layers(this) }

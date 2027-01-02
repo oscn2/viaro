@@ -74,7 +74,9 @@ class MainActivity : ComponentActivity() {
     private fun openLink(i: android.content.Intent?) {
         @Suppress("DEPRECATION") val f = if (i?.action == android.content.Intent.ACTION_SEND) i.getParcelableExtra(android.content.Intent.EXTRA_STREAM) else i?.data?.takeIf { it.scheme == "content" }
         if (f != null) {  // a file with places
-            lifecycleScope.launch { val t = withContext(Dispatchers.IO) { try { getString(R.string.imported, app.bookmarks.import(f, getString(R.string.my_places))) } catch (e: Exception) { getString(R.string.failed, e.message ?: "") } }
+            lifecycleScope.launch { var n = 0; val t = withContext(Dispatchers.IO) { try { n = app.bookmarks.import(f, getString(R.string.my_places)); getString(R.string.imported, n) } catch (e: Exception) { getString(R.string.failed, e.message ?: "") } }
+                val tour = withContext(Dispatchers.IO) { try { app.tours.import(f)?.let { it to app.tours.line(it) } } catch (e: Exception) { android.util.Log.w("viaro", "tour: ${e.message}"); null } }  // a GPX file may hold a way, places, or both
+                if (tour != null && !app.session.driving) { app.regions.looked.first { it }; linked.value = Asked(linked.value.n + 1, ""); app.session.follow(tour.first.name, tour.second); if (n > 0) android.widget.Toast.makeText(this@MainActivity, t, android.widget.Toast.LENGTH_LONG).show(); return@launch }
                 android.widget.Toast.makeText(this@MainActivity, t, android.widget.Toast.LENGTH_LONG).show(); app.bookmarks.all.value.takeLast(200).map { doubleArrayOf(it.place.lat, it.place.lon) }.let { imported.value = it } }
             return
         }
@@ -264,14 +266,15 @@ class MainActivity : ComponentActivity() {
             }
             val missing by session.missing.collectAsStateWithLifecycle(); missing?.let { w -> AskWay(app, w, { session.missing.value = null }) { session.missing.value = null; download(it) } }
             wish?.let { w -> AskHere(app, w, { wish = null }) { wish = null; download(it) } }
-            if (page == "search") key(begin) { SearchScreen(app, { driver.map?.cameraPosition?.target?.let { it.latitude to it.longitude } ?: (46.9 to 8.2) }, { page = "" }, { back = ""; page = "places" }, begin = begin) { p -> page = ""; if (p.cls == "parked") app.settings.way = 2; app.settings.visited(p); session.show(p) } }
-            if (page == "addstop") key(begin) { SearchScreen(app, { driver.map?.cameraPosition?.target?.let { it.latitude to it.longitude } ?: (46.9 to 8.2) }, { page = "" }, { back = "addstop"; page = "stopplaces" }, R.string.stop_search, { driver.touched() }, begin) { p -> page = ""; app.settings.visited(p); session.addStop(p.asStop()) } }
+            if (page == "search") key(begin) { SearchScreen(app, { driver.map?.cameraPosition?.target?.let { it.latitude to it.longitude } ?: (46.9 to 8.2) }, { page = "" }, { back = ""; page = "places" }, onRound = { page = "round" }, begin = begin) { p -> page = ""; if (p.cls == "parked") app.settings.way = 2; app.settings.visited(p); session.show(p) } }
+            if (page == "addstop") key(begin) { SearchScreen(app, { driver.map?.cameraPosition?.target?.let { it.latitude to it.longitude } ?: (46.9 to 8.2) }, { page = "" }, { back = "addstop"; page = "stopplaces" }, R.string.stop_search, null, { driver.touched() }, begin) { p -> page = ""; app.settings.visited(p); session.addStop(p.asStop()) } }
             if (page == "stopplaces") PlacesScreen(app, { page = "addstop" }) { p -> page = ""; app.settings.visited(p); session.addStop(p.asStop()) }
             if (page == "settings") SettingsScreen(app, status, { page = "" }) { back = "settings"; page = it }
             if (page == "backup") BackupScreen(app, { page = "settings" }) { restart() }
             if (page == "flags") FlagsScreen(app, { page = if (driving) "" else back }) { f -> session.browse(); flagShort = false; flagId = f.id; page = "" }
             if (page == "mine") MineScreen(app, { page = "settings" }) { m -> session.browse(); flagId = 0; mineSet = m.set; page = "" }
-            if (page == "trips") TripsScreen(app, { page = "settings" }) { x -> scope.launch { val l = withContext(Dispatchers.IO) { app.trips.moments(x) }; session.browse(); trace = x to l; page = "" } }
+            if (page == "round") RoundAsk(app) { page = "" }
+            if (page == "trips") TripsScreen(app, { page = "settings" }, { t -> scope.launch { val l = withContext(Dispatchers.IO) { try { app.tours.line(t) } catch (e: Exception) { null } }; page = ""; if (l != null) session.follow(t.name, l) } }) { x -> scope.launch { val l = withContext(Dispatchers.IO) { app.trips.moments(x) }; session.browse(); trace = x to l; page = "" } }
             if (page == "places") PlacesScreen(app, { page = back }) { p -> page = ""; app.settings.visited(p); session.show(p) }
             if (page == "maps") MapsScreen(app, status, { page = "settings" }) { download(it) }
         }

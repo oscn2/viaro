@@ -47,7 +47,7 @@ class Backup(private val app: ViaroApp) {
             put("bookmarks.json", app.bookmarks.json().toByteArray()); put("places.kml", app.bookmarks.kml().toByteArray())
             put("settings.json", pack(prefs("settings")).apply { remove("parked"); remove("parkedAt") }.toString().toByteArray()); put("topics.json", pack(prefs("topics")).toString().toByteArray()); put("corrections.json", (prefs("osm").getString("mine", null) ?: "[]").toByteArray())
             put("maps.json", JSONArray(maps.map { JSONArray(listOf(it.id, it.name, it.url)) }).toString().toByteArray())
-            for (d in listOf("trips", "flags")) for (f in File(files, d).listFiles().orEmpty().sortedBy { it.name }) if (OWN.matches("$d/${f.name}")) { z.putNextEntry(ZipEntry("$d/${f.name}")); f.inputStream().use { it.copyTo(z) }; z.closeEntry(); if (f.name.endsWith(".json")) if (d == "trips") trips++ else flags++ } }
+            for (d in listOf("trips", "flags", "tours")) for (f in File(files, d).listFiles().orEmpty().sortedBy { it.name }) if (OWN.matches("$d/${f.name}")) { z.putNextEntry(ZipEntry("$d/${f.name}")); f.inputStream().use { it.copyTo(z) }; z.closeEntry(); if (f.name.endsWith(".json")) if (d == "trips") trips++ else if (d == "flags") flags++ } }
         return Found(now, places, trips, flags, maps) }
 
     /** Unpacks and looks at the whole file before anything on the phone is changed. */
@@ -66,14 +66,14 @@ class Backup(private val app: ViaroApp) {
         text("bookmarks.json")?.let { app.bookmarks.merge(it) }
         text("settings.json")?.let { unpack(JSONObject(it), prefs("settings")) }
         text("corrections.json")?.let { t -> val p = prefs("osm"); val old = JSONArray(p.getString("mine", null) ?: "[]"); val l = (0 until old.length()).map { old.getJSONObject(it) }; val known = l.map { it.getLong("set") }.toSet(); val new = JSONArray(t); val all = l + (0 until new.length()).map { new.getJSONObject(it) }.filter { it.getLong("set") !in known }; p.edit().putString("mine", JSONArray(all.sortedByDescending { it.optLong("at") }).toString()).commit() }
-        for (d in listOf("trips", "flags")) for (f in File(temp, d).listFiles().orEmpty()) { val t = File(File(files, d).apply { mkdirs() }, f.name); if (!t.exists()) f.copyTo(t) }
+        for (d in listOf("trips", "flags", "tours")) for (f in File(temp, d).listFiles().orEmpty()) { val t = File(File(files, d).apply { mkdirs() }, f.name); if (!t.exists()) f.copyTo(t) }
         temp.deleteRecursively()
     }
     fun forget() { temp.deleteRecursively() }
 
     companion object {
         private const val HEAD = "viaro.json"
-        private val OWN = Regex("(trips/\\d{1,18}\\.(log|json))|(flags/\\d{1,18}\\.(json|m4a))"); private val SINGLE = setOf(HEAD, "bookmarks.json", "settings.json", "topics.json", "corrections.json", "maps.json")
+        private val OWN = Regex("(trips/\\d{1,18}\\.(log|json))|(flags/\\d{1,18}\\.(json|m4a))|(tours/\\d{1,18}\\.json)"); private val SINGLE = setOf(HEAD, "bookmarks.json", "settings.json", "topics.json", "corrections.json", "maps.json")
         /** Only names that belong to a backup are written, so a strange file cannot put anything elsewhere. */
         fun unpack(s: InputStream, dir: File) { var sum = 0L; val b = ByteArray(65536); var any = false
             ZipInputStream(s.buffered()).use { z -> while (true) { val e = z.nextEntry ?: break; any = true; if (e.name !in SINGLE && !OWN.matches(e.name)) continue; val f = File(dir, e.name); f.parentFile!!.mkdirs()

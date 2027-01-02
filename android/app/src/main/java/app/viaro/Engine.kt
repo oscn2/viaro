@@ -36,6 +36,15 @@ object Engine {
     @Throws(IOException::class) external fun route(regions: LongArray, points: DoubleArray, areas: DoubleArray, heading: Double, avoid: Int, before: Long): Long
     /** Up to two other ways to the same place, to choose between; [points], [heading] and [avoid] as for [route]. Each has to be closed. */
     @Throws(IOException::class) external fun otherWays(best: Long, points: DoubleArray, heading: Double, avoid: Int): LongArray?
+    /** A line (lat, lon, ...) laid onto the roads, to be followed; close it with [closeTour]. */
+    @Throws(IOException::class) external fun tour(regions: LongArray, line: DoubleArray, avoid: Int): Long
+    /** The roads of a trip as a tour. */
+    @Throws(IOException::class) external fun tourOf(trip: Long): Long
+    external fun closeTour(tour: Long)
+    /** A trip along the tour. [points]: here, and places to go to first; [done]: metres of the tour that are behind; [before] as for [route]. */
+    @Throws(IOException::class) external fun follow(tour: Long, points: DoubleArray, heading: Double, done: Double, before: Long): Long
+    /** Up to three round trips of about this length; another [seed] gives others. */
+    @Throws(IOException::class) external fun roundTrips(regions: LongArray, lat: Double, lon: Double, metres: Double, avoid: Int, flat: Boolean, seed: Int): LongArray?
     external fun closeTrip(trip: Long)
     /** Instructions at round yards and miles from now on. */
     external fun miles(yes: Boolean)

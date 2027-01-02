@@ -50,7 +50,7 @@ import java.util.Date
     if (p.metres >= 0) Text(showMetres(p.metres), Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodyMedium)
 }
 
-@Composable fun SearchScreen(app: ViaroApp, centre: () -> Pair<Double, Double>, onClose: () -> Unit, onPlaces: () -> Unit, hint: Int = R.string.search_hint, onType: () -> Unit = {}, begin: String = "", onPick: (Place) -> Unit) {
+@Composable fun SearchScreen(app: ViaroApp, centre: () -> Pair<Double, Double>, onClose: () -> Unit, onPlaces: () -> Unit, hint: Int = R.string.search_hint, onRound: (() -> Unit)? = null, onType: () -> Unit = {}, begin: String = "", onPick: (Place) -> Unit) {
     var q by rememberSaveable { mutableStateOf(begin) }; var found by remember { mutableStateOf<List<Place>>(emptyList()) }; var asked by remember { mutableStateOf("") }
     val marks by app.bookmarks.all.collectAsStateWithLifecycle(); val topics by app.bookmarks.topics.collectAsStateWithLifecycle(); val focus = remember { FocusRequester() }; val near = remember { app.locator.fix.value?.let { it.lat to it.lon } ?: centre() }
     LaunchedEffect(Unit) { if (begin.isNotEmpty()) return@LaunchedEffect; delay(80); try { focus.requestFocus() } catch (_: IllegalStateException) {} }
@@ -72,7 +72,7 @@ app.regions.search(text, near.first, near.second) }
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { found.firstOrNull()?.let(onPick) }))
         if (q.isBlank()) {
             @OptIn(ExperimentalLayoutApi::class) FlowRow(Modifier.padding(horizontal = 12.dp), Arrangement.spacedBy(8.dp)) {
-                listOf("fuel" to R.string.k_fuel, "parking" to R.string.k_parking, "station" to R.string.k_station, "restaurant" to R.string.k_restaurant, "supermarket" to R.string.k_supermarket, "charging" to R.string.k_charging).forEach { (k, r) -> val t = stringResource(r); AssistChip({ q = t }, { Text(t) }, leadingIcon = { Sign(k, 18.dp) }) }; AssistChip(onPlaces, { Text(stringResource(R.string.my_places)) }, leadingIcon = { Sign("bookmark", 18.dp) }) }
+                listOf("fuel" to R.string.k_fuel, "parking" to R.string.k_parking, "station" to R.string.k_station, "restaurant" to R.string.k_restaurant, "supermarket" to R.string.k_supermarket, "charging" to R.string.k_charging).forEach { (k, r) -> val t = stringResource(r); AssistChip({ q = t }, { Text(t) }, leadingIcon = { Sign(k, 18.dp) }) }; AssistChip(onPlaces, { Text(stringResource(R.string.my_places)) }, leadingIcon = { Sign("bookmark", 18.dp) }); onRound?.let { AssistChip(it, { Text(stringResource(R.string.round)) }, leadingIcon = { Sign("loop", 18.dp) }) } }
             LazyColumn(Modifier.fillMaxSize()) {
                 app.settings.parked?.let { x -> if (hint == R.string.search_hint) item { PlaceRow(x.copy(name = stringResource(R.string.parked), city = whenParked(app.settings.parkedAt), metres = metresBetween(near.first, near.second, x.lat, x.lon)), "car") { onPick(x) } } }
                 items(app.settings.recent.take(5)) { p -> PlaceRow(p.copy(metres = metresBetween(near.first, near.second, p.lat, p.lon)), "clock") { onPick(p) } }
@@ -120,9 +120,9 @@ private val STOPS = setOf("station", "tram", "bus", "ferry")
 }
 
 /** Car, bicycle or foot. False when the maps lack the paths for that; then it offers to load them. */
-@Composable fun Ways(app: ViaroApp, lat: Double, lon: Double, changed: (Boolean) -> Unit): Boolean {
+@Composable fun Ways(app: ViaroApp, lat: Double, lon: Double, trains: Boolean = true, changed: (Boolean) -> Unit): Boolean {
     val s = app.settings; val maps by app.regions.all.collectAsStateWithLifecycle(); val here = remember(maps, lat, lon) { maps.any { it.paths && Engine.detailed(it.handle, lat, lon) } }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf("car" to R.string.by_car, "bike" to R.string.by_bike, "walk" to R.string.by_foot, "train" to R.string.by_train).forEachIndexed { i, (icon, name) -> FilterChip(s.way == i, { if (s.way != i) { s.way = i; changed(i == 0 || i == 3 || here) } }, { Sign(icon, 28.dp, Modifier.padding(horizontal = 0.dp), says = app.getString(name)) }) } }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf("car" to R.string.by_car, "bike" to R.string.by_bike, "walk" to R.string.by_foot, "train" to R.string.by_train).take(if (trains) 4 else 3).forEachIndexed { i, (icon, name) -> FilterChip(s.way == i, { if (s.way != i) { s.way = i; changed(i == 0 || i == 3 || here) } }, { Sign(icon, 28.dp, Modifier.padding(horizontal = 0.dp), says = app.getString(name)) }) } }
     if (s.way == 3) { Text(stringResource(R.string.ride_notice), style = MaterialTheme.typography.bodySmall); return true }
     return s.way == 0 || PathsHere(app, lat, lon)
 }
@@ -147,17 +147,18 @@ private val STOPS = setOf("station", "tram", "bus", "ferry")
         Text((if (several) "" else t.targets.last().name + " · ") + stringResource(R.string.arrival, DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(System.currentTimeMillis() + ((t.seconds + t.late) * 1000).toLong()))), maxLines = 1, overflow = TextOverflow.Ellipsis) }
         IconButton({ s.browse() }) { Icon(Icons.close, stringResource(R.string.close)) } }
     if (several) WayCards(m) { s.choose(it) }
+    if (t.tour > 0 && t.join > 50) SignText("route", stringResource(R.string.tour_start, showMetres(t.join)))
     // The start button stays in view, however much there is above it.
     Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), Arrangement.spacedBy(10.dp)) {
     var stop by remember { mutableStateOf<Place?>(null) }; DisposableEffect(Unit) { onDispose { onStop(null) } }
-    StopList(draft ?: t.targets, draft != null, onAdd, { stop = it; onStop(it) }) { s.change(it) }
+    m.round?.let { r -> TextButton({ s.round(r.copy(seed = r.seed + 1)) }) { SignText("loop", stringResource(R.string.round_more)) } } ?: StopList(draft ?: t.targets, draft != null, onAdd, { stop = it; onStop(it) }) { s.change(it) }
     if (stop == null) {  // while a stop is being set, the map needs the room
     val troubles by s.troubles.collectAsStateWithLifecycle(); TroubleSummary(s, troubles)
     val pay = t.fees.filter { it.kind < 2 }; if (pay.isNotEmpty()) SignText("coin", pay.map { if (it.kind == 1) it.name else stringResource(R.string.toll) + (if (it.name.isEmpty()) "" else " " + it.name) }.joinToString(" · "), lines = 2)
     for ((kind, sign, text) in listOf(Triple(2, "leaf", R.string.zone_clean), Triple(3, "closed", R.string.zone_permit))) t.fees.filter { it.kind == kind }.takeIf { it.isNotEmpty() }?.let { l -> SignText(sign, stringResource(text, l.take(2).joinToString(" · ") { it.name }), lines = 3) }
     if (t.way != 0 && (t.up > 5 || t.down > 5)) Climb(t.up, t.down)
-    val end = t.targets.last(); Ways(app, end.lat, end.lon) { if (!it) s.stopCountdown() else if (app.settings.way != 3) s.plan(t.targets) else if (app.settings.transitKnown) s.ride(end) else s.show(end) }
-    if (m.countdown == null && t.way == 0) Avoid(app.settings, true) { s.plan(t.targets) }
+    val end = t.targets.last(); Ways(app, end.lat, end.lon, t.tour <= 0) { if (!it) s.stopCountdown() else if (m.round != null) s.round(m.round) else if (app.settings.way != 3) s.plan(t.targets) else if (app.settings.transitKnown) s.ride(end) else s.show(end) }
+    if (m.countdown == null && t.way == 0) Avoid(app.settings, true) { if (m.round != null) s.round(m.round) else s.plan(t.targets) }
     } }
     Button({ s.start() }, Modifier.fillMaxWidth().height(58.dp), enabled = draft == null) { Text(stringResource(R.string.start) + (m.countdown?.let { "  ($it)" } ?: ""), fontSize = 20.sp) }
     m.countdown?.let { LinearProgressIndicator({ it / Session.COUNTDOWN.toFloat() }, Modifier.fillMaxWidth()) }

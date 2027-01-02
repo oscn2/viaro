@@ -15,7 +15,7 @@
 #include <unordered_map>
 using namespace viaro;
 namespace {
-std::shared_mutex gLock; std::unordered_map<jlong, std::shared_ptr<Region const>> gPacks; std::unordered_map<jlong, std::shared_ptr<Trip>> gTrips; jlong gNext = 1;
+std::shared_mutex gLock; std::unordered_map<jlong, std::shared_ptr<Region const>> gPacks; std::unordered_map<jlong, std::shared_ptr<Trip>> gTrips; std::unordered_map<jlong, std::shared_ptr<Tour>> gTours; jlong gNext = 1;
 Traffic gTraffic;
 std::shared_ptr<Region const> get(jlong h) { std::shared_lock l(gLock); auto i = gPacks.find(h); return i == gPacks.end() ? nullptr : i->second; }
 std::string str(JNIEnv* e, jstring s) { char const* c = e->GetStringUTFChars(s, nullptr); std::string r(c ? c : ""); if (c) e->ReleaseStringUTFChars(s, c); return r; }
@@ -93,6 +93,7 @@ JNIEXPORT jbyteArray JNICALL Java_app_viaro_Engine_find(JNIEnv* e, jobject, jlon
 JNIEXPORT jbyteArray JNICALL Java_app_viaro_Engine_nearest(JNIEnv* e, jobject, jlong h, jbyteArray c, jdouble la, jdouble lo, jint n) { return guarded<jbyteArray>(e, nullptr, [&]() -> jbyteArray { auto p = get(h); return p ? bytes(e, p->nearest(bytes(e, c), la, lo, size_t(n))) : nullptr; }); }
 JNIEXPORT jbyteArray JNICALL Java_app_viaro_Engine_describe(JNIEnv* e, jobject, jlong h, jdouble la, jdouble lo, jdouble m) { return guarded<jbyteArray>(e, nullptr, [&]() -> jbyteArray { auto p = get(h); return p ? bytes(e, p->describe(la, lo, m)) : nullptr; }); }
 JNIEXPORT jbyteArray JNICALL Java_app_viaro_Engine_roadAt(JNIEnv* e, jobject, jlong h, jdouble la, jdouble lo, jdouble b) { return guarded<jbyteArray>(e, nullptr, [&]() -> jbyteArray { auto p = get(h); return p ? bytes(e, p->roadAt(la, lo, b)) : nullptr; }); }
+static RouteOptions wishes(jint avoid) { return RouteOptions{(avoid & 1) != 0, (avoid & 2) != 0, (avoid & 4) != 0, (avoid & 8) != 0, Mode(std::clamp(avoid >> 4, 0, 2))}; }
 JNIEXPORT jlong JNICALL Java_app_viaro_Engine_route(JNIEnv* e, jobject, jlongArray hs, jdoubleArray pts, jdoubleArray wide, jdouble heading, jint avoid, jlong before) {
   return guarded<jlong>(e, 0, [&]() -> jlong {
     auto const mode = Mode(std::clamp(avoid >> 4, 0, 2)); auto p = atlas(e, hs, mode != Mode::Car); if (!pts) throw Error("no map data"); std::vector<double> v(size_t(e->GetArrayLength(pts))); e->GetDoubleArrayRegion(pts, 0, jsize(v.size()), v.data()); std::vector<double> w(wide ? size_t(e->GetArrayLength(wide)) : 0); if (!w.empty()) e->GetDoubleArrayRegion(wide, 0, jsize(w.size()), w.data());
@@ -105,6 +106,20 @@ JNIEXPORT jlongArray JNICALL Java_app_viaro_Engine_otherWays(JNIEnv* e, jobject,
     auto l = otherWays(*b, v, heading, RouteOptions{(avoid & 1) != 0, (avoid & 2) != 0, (avoid & 4) != 0, (avoid & 8) != 0, Mode(std::clamp(avoid >> 4, 0, 2))}, gTraffic.now(double(std::time(nullptr))));
     jlongArray a = e->NewLongArray(jsize(l.size())); if (!a) return nullptr; std::vector<jlong> n; std::unique_lock lock(gLock); for (auto& t : l) { gTrips[gNext] = std::move(t); n.push_back(gNext++); } lock.unlock(); e->SetLongArrayRegion(a, 0, jsize(n.size()), n.data()); return a;
   });
+}
+JNIEXPORT jlong JNICALL Java_app_viaro_Engine_tour(JNIEnv* e, jobject, jlongArray hs, jdoubleArray line, jint avoid) {
+  return guarded<jlong>(e, 0, [&]() -> jlong { auto const o = wishes(avoid); auto p = atlas(e, hs, o.mode != Mode::Car); if (!line) throw Error("no line"); std::vector<double> v(size_t(e->GetArrayLength(line))); e->GetDoubleArrayRegion(line, 0, jsize(v.size()), v.data());
+    auto t = std::make_shared<Tour>(p, v, o); std::unique_lock l(gLock); gTours[gNext] = std::move(t); return gNext++; });
+}
+JNIEXPORT jlong JNICALL Java_app_viaro_Engine_tourOf(JNIEnv* e, jobject, jlong t) { return guarded<jlong>(e, 0, [&]() -> jlong { auto p = trip(t); if (!p) throw Error("no trip"); auto x = std::make_shared<Tour>(*p); std::unique_lock l(gLock); gTours[gNext] = std::move(x); return gNext++; }); }
+JNIEXPORT void JNICALL Java_app_viaro_Engine_closeTour(JNIEnv*, jobject, jlong t) { std::shared_ptr<Tour> last; std::unique_lock l(gLock); if (auto i = gTours.find(t); i != gTours.end()) { last = i->second; gTours.erase(i); } l.unlock(); }
+JNIEXPORT jlong JNICALL Java_app_viaro_Engine_follow(JNIEnv* e, jobject, jlong tour, jdoubleArray pts, jdouble heading, jdouble done, jlong before) {
+  return guarded<jlong>(e, 0, [&]() -> jlong { std::shared_ptr<Tour> u; { std::unique_lock l(gLock); if (auto i = gTours.find(tour); i != gTours.end()) u = i->second; } if (!u || !pts) throw Error("no tour"); std::vector<double> v(size_t(e->GetArrayLength(pts))); e->GetDoubleArrayRegion(pts, 0, jsize(v.size()), v.data());
+    auto const old = before ? trip(before) : nullptr; auto t = std::make_shared<Trip>(*u, v, heading, done, old.get()); std::unique_lock l(gLock); gTrips[gNext] = std::move(t); return gNext++; });
+}
+JNIEXPORT jlongArray JNICALL Java_app_viaro_Engine_roundTrips(JNIEnv* e, jobject, jlongArray hs, jdouble la, jdouble lo, jdouble metres, jint avoid, jboolean flat, jint seed) {
+  return guarded<jlongArray>(e, nullptr, [&]() -> jlongArray { auto const o = wishes(avoid); auto l = roundTrips(atlas(e, hs, o.mode != Mode::Car), la, lo, metres, o, flat, uint32_t(seed));
+    jlongArray a = e->NewLongArray(jsize(l.size())); if (!a) return nullptr; std::vector<jlong> n; std::unique_lock lock(gLock); for (auto& t : l) { gTrips[gNext] = std::move(t); n.push_back(gNext++); } lock.unlock(); e->SetLongArrayRegion(a, 0, jsize(n.size()), n.data()); return a; });
 }
 JNIEXPORT void JNICALL Java_app_viaro_Engine_closeTrip(JNIEnv*, jobject, jlong t) { std::shared_ptr<Trip> last; std::unique_lock l(gLock); if (auto i = gTrips.find(t); i != gTrips.end()) { last = i->second; gTrips.erase(i); } l.unlock(); }
 JNIEXPORT jbyteArray JNICALL Java_app_viaro_Engine_tripJson(JNIEnv* e, jobject, jlong t) { return guarded<jbyteArray>(e, nullptr, [&]() -> jbyteArray { auto p = trip(t); return p ? bytes(e, p->json()) : nullptr; }); }
