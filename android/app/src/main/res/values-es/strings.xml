@@ -37,7 +37,7 @@
     <string name="look_text">Automático sigue al teléfono. Al navegar también se oscurece de noche, en los túneles y donde esté oscuro.</string>
     <string name="auto_update">Actualizar por sí solo</string>
     <string name="small_updates">Actualizaciones pequeñas</string>
-    <string name="small_updates_text">Conserva los datos originales para que cada dos semanas solo se descarguen los cambios: para Suiza unos 13 MB en lugar de 550 MB. Sin ellos, cada mapa se descarga entero cada dos meses.</string>
+    <string name="small_updates_text">Conserva los datos originales para descargar solo los cambios. Así se alivian los servidores.</string>
     <string name="small_updates_now">Datos originales ahora: %s</string>
     <string name="paths_text_kept">El mapa %1$s aún no tiene caminos para bicicleta y a pie. Se crean con los datos del teléfono, solo se descargan los últimos cambios. El mapa ocupa unos %2$s más.</string>
     <string name="small_window">Ventana pequeña</string>

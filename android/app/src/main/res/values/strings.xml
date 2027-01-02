@@ -435,7 +435,7 @@
     <string name="look_auto">Automatic</string>
     <string name="look_text">Automatic follows your phone. While navigating it also turns dark at night, in tunnels and wherever it is dark.</string>
     <string name="small_updates">Small updates</string>
-    <string name="small_updates_text">Keeps the raw data, so that an update every two weeks only loads the changes: for Switzerland about 13 MB instead of 550 MB. Without it every map is loaded anew, every two months.</string>
+    <string name="small_updates_text">Keeps the raw data, so that an update only loads the changes. This relieves the servers.</string>
     <string name="small_updates_now">Raw data now: %s</string>
     <string name="paths_text_kept">The map %1$s has no paths for bicycle and walking yet. They are made from the data on the phone, only the latest changes are downloaded. The map gets about %2$s bigger.</string>
     <string name="small_window">Small window</string>

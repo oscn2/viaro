@@ -432,7 +432,7 @@
     <string name="look_auto">Automatisch</string>
     <string name="look_text">Automatisch richtet sich nach dem Handy. Beim Navigieren wird es auch nachts, in Tunneln und in dunkler Umgebung dunkel.</string>
     <string name="small_updates">Kleine Aktualisierungen</string>
-    <string name="small_updates_text">Behält die Rohdaten, damit alle zwei Wochen nur die Änderungen geladen werden: für die Schweiz etwa 13 MB statt 550 MB. Ohne sie wird jede Karte alle zwei Monate ganz neu geladen.</string>
+    <string name="small_updates_text">Behält die Rohdaten, damit nur die Änderungen geladen werden. Das entlastet die Server.</string>
     <string name="small_updates_now">Rohdaten jetzt: %s</string>
     <string name="paths_text_kept">Die Karte %1$s hat noch keine Wege für Velo und zu Fuss. Sie werden aus den Daten auf dem Handy erstellt, nur die neusten Änderungen werden geladen. Die Karte wird etwa %2$s grösser.</string>
     <string name="small_window">Kleines Fenster</string>
