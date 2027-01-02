@@ -35,8 +35,24 @@ public:
   explicit Atlas(std::vector<std::shared_ptr<Region const>> r, bool paths = false);  // without those that have no roads
   std::vector<std::shared_ptr<Region const>> regions; std::vector<Roads const*> roads; std::unique_ptr<Net> net;
 };
+class Trip;
+// A line somebody wants to follow, laid onto the roads and paths of the map.
+class Tour {
+public:
+  Tour(std::shared_ptr<Atlas const> a, std::vector<double> const& line, RouteOptions const& o);  // lat, lon, ...; throws Error when there is nothing to follow
+  Tour(std::shared_ptr<Atlas const> a, std::vector<RoutePart> parts, RouteOptions const& o);
+  explicit Tour(Trip const& t);
+  std::shared_ptr<Atlas const> atlas; RouteOptions options; std::vector<Pt> pts; std::vector<double> dist;  // the line, and metres from its start
+  std::vector<RoutePart> parts; std::vector<double> at;  // the roads, and where on the line each begins
+  double missing = 0;  // metres of the line for which the map has no way
+  size_t find(Pt p, double done) const;  // the part to go on with from here, when `done` metres of the line are behind
+private:
+  void match();
+};
 class Trip {
 public:
+  // Along a tour. points: here, and places to go to first. done: metres of the tour that are behind.
+  Trip(Tour const& tour, std::vector<double> const& points, double heading, double done, Trip const* before);
   Trip(std::shared_ptr<Region const> r, std::vector<double> const& points, double heading, RouteOptions const& o, std::shared_ptr<TrafficNow const> traffic = nullptr, std::vector<double> const& areas = {}) : Trip(std::make_shared<Atlas const>(std::vector{std::move(r)}), points, heading, o, std::move(traffic), areas) {}
   // points: lat, lon, ... start, stops, destination. Throws Error with "no route" when there is none.
   // areas: for each place after the start 0, or the metres around it that are enough to come through (never the last).
@@ -53,12 +69,17 @@ public:
   std::vector<RoutePart> const& parts() const { return m_parts; }
   double shared(Trip const& o) const;  // metres of this route on roads of the other one
   std::shared_ptr<Atlas const> atlas() const { return m_all; }
+  double up() const { return m_up; }
   static std::atomic<int64_t> clock;  // seconds since 1970 instead of now, for tests
 private:
   void straighten(RouteResult& r, Trip const& o) const; std::vector<RoutePart> m_parts;
+  void turnRound(Mode m, double heading); void equip(RouteResult const& all, Mode m);
+  double m_join = 0, m_base = 0, m_tour = 0;  // following a tour: where on this trip it begins, where on the tour that is, and its length
   std::string fees() const;  // tolls and charged zones on the way, as JSON
   std::shared_ptr<Atlas const> m_all; std::unique_ptr<Guide> m_guide; std::mutex mutable m_m; std::unique_ptr<Navigator> m_nav; double m_up = 0, m_down = 0; int m_ignored = 0; bool m_round = false; std::vector<std::string> m_known; std::string m_avoided; std::vector<CameraAhead> m_cams; std::vector<std::shared_ptr<Region const>> m_used;
 };
 // Up to two other ways from the same start to the same place, worth choosing between: clearly different, and not much slower.
 std::vector<std::shared_ptr<Trip>> otherWays(Trip const& best, std::vector<double> const& points, double heading, RouteOptions const& o, std::shared_ptr<TrafficNow const> traffic);
+// Up to three round trips from here of about this length, the best first. flat: rather without hills. Another seed gives others.
+std::vector<std::shared_ptr<Trip>> roundTrips(std::shared_ptr<Atlas const> atlas, double lat, double lon, double metres, RouteOptions const& o, bool flat, uint32_t seed);
 }  // namespace viaro

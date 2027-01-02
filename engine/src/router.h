@@ -38,6 +38,7 @@ public:
   // extra: roads that cost more right now (1/100 s): closures and jams. Must not hold a road twice.
   RouteResult route(Pt from, Pt to, double heading, RouteOptions const& o, std::span<std::pair<Half, uint32_t> const> extra = {}, Area const* area = nullptr);
   std::vector<uint32_t> inside(Area const& a) const;  // roads that count as coming through, sorted; the nearest ones when there are none
+  double climb(Half h) const;                  // metres from its start to its end, 0 when unknown
   uint32_t turnCost(Half a, Half b) const;     // 1/100 s; kNever when not allowed
   void weighAll() { for (Half h = 0; h < m_r.edges.size() * 2; ++h) cost(h); }  // needed before several routers share the weights
   static constexpr uint32_t kNever = UINT32_MAX / 4, kRoot = UINT32_MAX, kJump = 1u << 31;
@@ -49,7 +50,6 @@ private:
   struct Weights { ZeroArray<uint32_t> w; };  // worked out when first looked at; 0: not yet
   uint32_t cost(Half h) const { uint32_t& x = m_weights->w[h]; return x ? x : x = price(h); }
   uint32_t price(Half h) const;
-  double climb(Half h) const;                  // metres from its start to its end, 0 when unknown
   uint32_t m_seen = 0;                         // state of the heights the weights were made with
   void weigh(RouteOptions const& o);
   std::vector<uint8_t> const& ferryCells();    // cells with ferries: their shortcuts may come from a version that counted the waiting differently

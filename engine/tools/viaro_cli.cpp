@@ -4,6 +4,7 @@
 #include "hours.h"
 #include <functional>
 #include <map>
+#include <set>
 #include <random>
 #include "../src/pbf.h"
 #include "../src/importer.h"
@@ -62,6 +63,24 @@ int main(int c, char** v) try {
     double a, b, x, y; auto one = [&] { ms(); auto s = q.route(project(a, b), project(x, y), -1, {}); double t = ms(); std::printf("{\"m\":%.0f,\"s\":%.0f,\"ms\":%.1f,\"settled\":%zu,\"pts\":[", s.metres, s.seconds, t, q.settled);
       std::vector<Pt> pts; for (auto const& e : s.parts) r.shape(e.half, pts, !pts.empty()); bool f = true; for (Pt u : pts) { double la, lo; unproject(u, la, lo); std::printf("%s[%.5f,%.5f]", f ? "" : ",", la, lo); f = false; } std::printf("]}\n"); };
     if (std::string(v[3]) == "-") { while (std::scanf("%lf,%lf %lf,%lf", &a, &b, &x, &y) == 4) one(); } else if (c > 4 && std::sscanf(v[3], "%lf,%lf", &a, &b) == 2 && std::sscanf(v[4], "%lf,%lf", &x, &y) == 2) one();
+    return 0;
+  }
+  if (cmd == "tour" && c >= 5) {  // tour car|bike|foot n file... : a way somebody else would choose, as a line with the errors of a receiver; is it followed?
+    std::vector<std::shared_ptr<Region const>> g; for (int i = 4; i < c; ++i) g.push_back(std::make_shared<Region>(v[i])); RouteOptions o; o.mode = *v[2] == 'f' ? Mode::Foot : *v[2] == 'b' ? Mode::Bike : Mode::Car; auto at = std::make_shared<Atlas const>(g, o.mode != Mode::Car);
+    std::mt19937 rnd(5); std::normal_distribution<double> err(0, 4); int const n = std::atoi(v[3]); double worst = 0, sum = 0, all = 0, same = 0; int bad = 0, done = 0, poor = 0; double const reach = o.mode == Mode::Foot ? .03 : .1;
+    for (int i = 0; i < n; ++i) { std::vector<double> q; auto const& r = *at->roads[rnd() % at->roads.size()]; auto const& e = r.nodes[rnd() % r.nodes.size()]; double la, lo; unproject({e.x, e.y}, la, lo); for (int k = 0; k < 5; ++k) { q.push_back(la + (k ? (double(rnd() % 2001) / 1000 - 1) * reach : 0)); q.push_back(lo + (k ? (double(rnd() % 2001) / 1000 - 1) * reach * 1.4 : 0)); }
+      std::unique_ptr<Trip> t; try { t = std::make_unique<Trip>(at, q, -1, o); } catch (Error const&) { continue; }
+      auto const l = t->line(); std::vector<double> p; double ea = 0, eo = 0; for (size_t k = 0; k < l.size(); k += 3) { ea = ea * .9 + err(rnd) * .43; eo = eo * .9 + err(rnd) * .43; p.push_back(l[k] + ea / 111195); p.push_back(l[k + 1] + eo / 111195 / std::cos(la / 57.3)); }
+      auto t0 = std::chrono::steady_clock::now(); try { Tour u(at, p, o); double const ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(); Trip f(u, {p[0], p[1]}, -1, 0, nullptr); auto t1 = std::chrono::steady_clock::now(); size_t const mid = p.size() / 4 * 2; Trip again(u, {p[mid] + .002, p[mid + 1]}, -1, t->guide().metres() * .4, &f); double const ms2 = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t1).count();
+        double const s = t->shared(f) / t->guide().metres(); ++done; worst = std::max(worst, ms); sum += ms; all += t->guide().metres(); same += t->shared(f); poor += s < .95;
+        for (size_t k = 1; k < f.parts().size(); ++k) { auto const &a = f.parts()[k - 1], &b = f.parts()[k]; if (a.layer == b.layer && a.half != b.half && !(b.half == (a.half ^ 1) && std::abs(a.to + b.from - 1) < .03) && (at->roads[a.layer]->tail(b.half) != at->roads[a.layer]->head(a.half) || at->net->router(a.layer).turnCost(a.half, b.half) >= Router::kNever)) { ++bad; double y, x; auto const& e = at->roads[a.layer]->nodes[at->roads[a.layer]->head(a.half)]; unproject({e.x, e.y}, y, x); if (std::getenv("VIARO_WHY")) std::printf("   step %zu of %zu: %u %.2f-%.2f > %u %.2f-%.2f joined %d turn %u  %.5f,%.5f\n", k, f.parts().size(), a.half, a.from, a.to, b.half, b.from, b.to, at->roads[a.layer]->tail(b.half) == at->roads[a.layer]->head(a.half), at->net->router(a.layer).turnCost(a.half, b.half), y, x); } }
+        if (i < 8 || s < .95) { std::printf("%5.1f km, followed %5.1f km, same roads %.1f %%, not on the map %.0f m, turns %zu/%zu, %.0f ms, again %.0f ms  %.5f,%.5f\n", t->guide().metres() / 1000, f.guide().metres() / 1000, s * 100, u.missing, t->guide().turns.size(), f.guide().turns.size(), ms, ms2, q[0], q[1]); } } catch (Error const& x) { std::printf("failed: %s %.5f,%.5f\n", x.what(), q[0], q[1]); ++bad; } }
+    std::printf("%d tours, %.0f km, %.2f %% on the same roads, %d under 95 %%; %.0f ms on average, %.0f at most; %d steps that are not allowed\n", done, all / 1000, same / all * 100, poor, sum / std::max(done, 1), worst, bad); return 0;
+  }
+  if (cmd == "loops" && c >= 7) {  // loops car|bike|foot lat,lon km flat(0|1) file... : round trips
+    std::vector<std::shared_ptr<Region const>> g; for (int i = 6; i < c; ++i) g.push_back(std::make_shared<Region>(v[i])); RouteOptions o; o.mode = *v[2] == 'f' ? Mode::Foot : *v[2] == 'b' ? Mode::Bike : Mode::Car; auto at = std::make_shared<Atlas const>(g, o.mode != Mode::Car); double a, b; if (std::sscanf(v[3], "%lf,%lf", &a, &b) != 2) return 1;
+    for (uint32_t seed = 1; seed < 4; ++seed) { auto t0 = std::chrono::steady_clock::now(); auto l = roundTrips(at, a, b, std::atof(v[4]) * 1000, o, v[5][0] == '1', seed); std::printf("seed %u: %zu, %.0f ms\n", seed, l.size(), std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+      for (auto const& t : l) { std::set<std::pair<uint32_t, uint32_t>> s; double twice = 0; int bad = 0; auto const& p = t->parts(); for (size_t k = 0; k < p.size(); ++k) { if (!s.insert({p[k].layer, p[k].half >> 1}).second) twice += at->roads[p[k].layer]->length(p[k].half) * (p[k].to - p[k].from); if (k && p[k].layer == p[k - 1].layer && p[k].half != p[k - 1].half && at->roads[p[k].layer]->tail(p[k].half) != at->roads[p[k].layer]->head(p[k - 1].half)) ++bad; } auto j = t->json(); std::printf("  %5.1f km %4.0f min, up %4.0f m, twice %2.0f %%, turns %zu, gaps %d  %s\n", t->guide().metres() / 1000, t->guide().seconds() / 60, t->up(), twice / t->guide().metres() * 100, t->guide().turns.size(), bad, j.substr(j.find("\"roads\"") + 8, 90).c_str()); } }
     return 0;
   }
   if (cmd == "others" && c >= 5) {  // others car|bike|foot n|lat,lon[,lat,lon] file... : other ways, for random trips or a given one; every step of them must be allowed

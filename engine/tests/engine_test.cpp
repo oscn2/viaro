@@ -150,6 +150,16 @@ int main(int c, char** v) {
         CHECK(std::abs(m - t->guide().metres()) < 5 + m * .01); CHECK(t->guide().stops.size() == 1 && std::abs(t->guide().stops[0] - m) < 5 + m * .01); CHECK(t->guide().seconds() <= best->guide().seconds() * 1.35 + 121); CHECK(t->shared(*best) < t->guide().metres() * .81); CHECK(t->json().find("\"roads\":[") != std::string::npos); } }
     CHECK(found > 5);
   }
+  {  // a given line is followed, also after leaving it; nonsense is refused
+    auto at = std::make_shared<Atlas const>(std::vector{std::make_shared<Region const>(out)}); std::vector<double> const p{47.2, 9.52, 47.166, 9.51, 47.07, 9.5}; Trip const t(at, p, -1, RouteOptions{}); auto const l = t.line(); { Tour const few(at, p, {}); CHECK(std::abs(few.dist.back() - t.guide().metres()) < 1 && few.find(few.pts[0], 0) == 0); } std::vector<double> g; std::mt19937 q(8);
+    for (size_t k = 0; k < l.size(); k += 3) { g.push_back(l[k] + (double(q() % 100) - 50) * 1e-6); g.push_back(l[k + 1] + (double(q() % 100) - 50) * 1e-6); }
+    Tour const u(at, g, {}); CHECK(u.missing < 300 && u.parts.size() == u.at.size() && std::is_sorted(u.at.begin(), u.at.end())); Trip const f(u, {g[0], g[1]}, -1, 0, nullptr); CHECK(t.shared(f) > t.guide().metres() * .97 && std::abs(f.guide().metres() - t.guide().metres()) < 400); CHECK(f.json().find("\"tour\":") != std::string::npos);
+    size_t const m = g.size() / 4 * 2; Trip const r(u, {g[m] + .004, g[m + 1]}, -1, f.guide().metres() * .3, &f); CHECK(r.guide().metres() > f.guide().metres() * .2 && r.guide().metres() < f.guide().metres() * .9 && r.guide().stops.size() == 1);
+    Trip const over(u, {47.17, 9.5, g[m], g[m + 1]}, -1, f.guide().metres() * .3, nullptr); CHECK(over.guide().stops.size() == 2); Trip const end(u, {47.1, 9.5}, -1, 1e9, nullptr); CHECK(end.guide().metres() > 100); Tour const again(f); CHECK(again.parts.size() == f.parts().size());
+    for (std::vector<double> const& x : {std::vector<double>{}, {47.1, 9.5}, {47.1, 9.5, 47.1, 9.5}, {NAN, 9.5, 47, NAN}, {0., 0., 89., 170.}, {10., 10., 10.1, 10.1}}) CHECK(throws([&] { Tour y(at, x, {}); })); CHECK(throws([&] { Trip y(u, {NAN, 1}, -1, 0, nullptr); }));
+    int rounds = 0; for (uint32_t seed = 1; seed < 6; ++seed) for (auto const& x : roundTrips(at, 47.166, 9.51, 12000, {}, seed & 1, seed)) { ++rounds; CHECK(x->guide().metres() > 7500 && x->guide().metres() < 16500); auto const e = x->line(); CHECK(std::hypot(e[0] - e[e.size() - 3], e[1] - e[e.size() - 2]) < .004); }
+    CHECK(rounds > 2); CHECK(throws([&] { roundTrips(at, NAN, 9, 1000, {}, false, 1); })); CHECK(roundTrips(at, 10, 10, 5000, {}, false, 1).empty());
+  }
   {  // through areas: in order, without an arrival there, and one way without gaps
     auto rg = std::make_shared<Region>(out); auto const& n = rg->roads.nodes; std::mt19937 q(3); int good = 0;
     for (int i = 0; i < 60; ++i) {

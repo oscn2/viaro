@@ -36,7 +36,8 @@ lanes and signs, places on the way, own places, traffic messages without a key (
 Only there, and only when you ask for it, it uses public OpenStreetMap services: nominatim.openstreetmap.org for the search outside your maps, routing.openstreetmap.de (or router.project-osrm.org) to learn which maps lie on the way.
 
 These services belong to others and run on donations. Viaro asks only when the user touches a button (trains: also while a chosen connection is shown or under way), names itself and this page in every request, and never searches while typing.
-[services.json](services.json) says which services are asked; every app reads it once a day. So a service can be changed or switched off without a new version. Do you run one of them and something should be different? Please open an issue.
+[services.json](services.json) says which services are asked; every app reads it once a day. So a service can be changed or switched off without a new version. Do you run one of them and something should be different? Write to oscn2@proton.me or open an issue.
+Something wrong on the map? [Fix the map](https://www.openstreetmap.org/fixthemap): it is made by people like you.
 
 Install: [latest release](https://github.com/oscn2/viaro/releases/latest) (64-bit ARM phones, Android 8 or newer), or
 [add it to Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/oscn2/viaro) once to get all updates.
