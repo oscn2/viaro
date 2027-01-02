@@ -55,7 +55,7 @@ Then load your region in the app. Viaro is in active development and most tested
 
 ## Privacy
 
-Maps, search and routing work on the phone. Trips, flags and places stay there. Contacts and photos can be shown on the map (off by default) and are only read on the phone.
+Maps, search and routing work on the phone. Trips, flags and places stay there. Contacts and photos can be shown on the map (off by default) and never leave the phone; a contact only changes when you edit it.
 
 The app goes online for map downloads, traffic messages, and when you ask for something the phone does not have:
 

@@ -475,4 +475,19 @@
     <string name="round_more">Other suggestions</string>
     <string name="round_none">No round trip found from here. Try another length.</string>
     <string name="fix_map">Something wrong on the map? Report it</string>
+    <string name="contact_edit">Edit contact</string>
+    <string name="contact_street">Street and number</string>
+    <string name="contact_area">District</string>
+    <string name="contact_postcode">Postcode</string>
+    <string name="contact_town">Town</string>
+    <string name="contact_region">Canton or state</string>
+    <string name="contact_country">Country</string>
+    <string name="contact_add_home">Add address</string>
+    <string name="contact_add_phone">Add number</string>
+    <string name="contact_empty">Left empty: removed when you save.</string>
+    <string name="contact_changed">This contact was just changed elsewhere. Please open it again.</string>
+    <string name="contact_refused">Viaro may not change contacts. Allow it in the Android settings.</string>
+    <string name="contact_failed">Not saved. Please try again.</string>
+    <string name="contact_off_map">Saved. This address is not on your maps.</string>
+    <string name="contact_address">Address</string>
 </resources>

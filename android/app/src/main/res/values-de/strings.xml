@@ -472,4 +472,19 @@
     <string name="round_more">Andere Vorschläge</string>
     <string name="round_none">Von hier keine Rundtour gefunden. Versuche eine andere Länge.</string>
     <string name="fix_map">Fehler auf der Karte? Melden</string>
+    <string name="contact_edit">Kontakt bearbeiten</string>
+    <string name="contact_street">Strasse und Nummer</string>
+    <string name="contact_area">Quartier</string>
+    <string name="contact_postcode">PLZ</string>
+    <string name="contact_town">Ort</string>
+    <string name="contact_region">Kanton oder Bundesland</string>
+    <string name="contact_country">Land</string>
+    <string name="contact_add_home">Adresse hinzufügen</string>
+    <string name="contact_add_phone">Nummer hinzufügen</string>
+    <string name="contact_empty">Leer: wird beim Speichern entfernt.</string>
+    <string name="contact_changed">Dieser Kontakt wurde gerade anderswo geändert. Bitte nochmals öffnen.</string>
+    <string name="contact_refused">Viaro darf Kontakte nicht ändern. Erlaube es in den Android-Einstellungen.</string>
+    <string name="contact_failed">Nicht gespeichert. Bitte nochmals versuchen.</string>
+    <string name="contact_off_map">Gespeichert. Diese Adresse ist nicht auf deinen Karten.</string>
+    <string name="contact_address">Adresse</string>
 </resources>

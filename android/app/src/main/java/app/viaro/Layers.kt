@@ -22,7 +22,7 @@ import java.io.File
 import java.util.concurrent.Executors
 
 /** Somebody from the address book at the place of the address. */
-data class Person(val name: String, val address: String, val lat: Double, val lon: Double, val about: Boolean)
+data class Person(/** its entry in the address book */ val row: Long, val name: String, val address: String, val lat: Double, val lon: Double, val about: Boolean)
 data class Photo(val id: Long, val time: Long, val lat: Double, val lon: Double) { val uri: Uri get() = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id) }
 
 /**
@@ -58,24 +58,27 @@ class Layers(private val app: ViaroApp) {
     private fun load(name: String) = try { File(app.filesDir, name).readLines().map { it.split(' ') } } catch (_: java.io.IOException) { emptyList() }
 
     // ---- contacts ----
+    private fun near() = app.locator.fix.value?.let { it.lat to it.lon } ?: app.getSharedPreferences("camera", 0).let { it.getFloat("lat", 46.9f).toDouble() to it.getFloat("lon", 8.2f).toDouble() }
+    /** Where an address is on the maps of the phone, or null. Not for the main thread. */
+    fun locate(address: String, near: Pair<Double, Double> = near()): Place? = Addresses.locate(address) { app.regions.search(it, near.first, near.second, 8) }
     private fun people(job: CoroutineScope) {
         val maps = app.regions.all.value; if (maps.isEmpty()) return
         val stamp = maps.fold(7L) { a, m -> a * 31 + m.stamp }.toString()  // with other maps what was missing may be found
         val known = HashMap<String, List<String>>(); for (l in load("people.pos")) if (l.size >= 2) known[l[0]] = l
-        val all = ArrayList<Pair<String, String>>()
-        app.contentResolver.query(StructuredPostal.CONTENT_URI, arrayOf(StructuredPostal.DISPLAY_NAME, StructuredPostal.FORMATTED_ADDRESS), null, null, null)?.use { c -> while (c.moveToNext()) { val a = c.getString(1)?.trim().orEmpty(); if (a.isNotEmpty()) all += (c.getString(0) ?: "") to a } }
-        val todo = all.distinctBy { it.first to Addresses.fold(it.second) }; val sha = java.security.MessageDigest.getInstance("SHA-256"); val out = ArrayList<Person>(); val used = HashMap<String, List<String>>(); var shown = 0L
+        val all = ArrayList<Triple<Long, String, String>>()
+        app.contentResolver.query(StructuredPostal.CONTENT_URI, arrayOf(StructuredPostal.DISPLAY_NAME, StructuredPostal.FORMATTED_ADDRESS, StructuredPostal._ID), null, null, null)?.use { c -> while (c.moveToNext()) { val a = c.getString(1)?.trim().orEmpty(); if (a.isNotEmpty()) all += Triple(c.getLong(2), c.getString(0) ?: "", a) } }
+        val todo = all.distinctBy { it.second to Addresses.fold(it.third) }; val sha = java.security.MessageDigest.getInstance("SHA-256"); val out = ArrayList<Person>(); val used = HashMap<String, List<String>>(); var shown = 0L
         fun show() { _people.value = ArrayList(out); found.value = out.size to todo.size; shown = System.currentTimeMillis() }
-        val near = app.locator.fix.value?.let { it.lat to it.lon } ?: app.getSharedPreferences("camera", 0).let { it.getFloat("lat", 46.9f).toDouble() to it.getFloat("lon", 8.2f).toDouble() }
+        val near = near()
         try {
             // Those known already first.
             fun key(a: String) = sha.digest(Addresses.fold(a).toByteArray()).take(12).joinToString("") { "%02x".format(it) }
             fun ready(l: List<String>?) = l != null && l[1] == stamp
-            val (old, new) = todo.map { Triple(it.first, it.second, key(it.second)) }.partition { ready(known[it.third]) }
-            for ((name, address, k) in old + new) { job.ensureActive()
+            val (old, new) = todo.map { it to key(it.third) }.partition { ready(known[it.second]) }
+            for ((x, k) in old + new) { val (row, name, address) = x; job.ensureActive()
                 var l = used[k] ?: known[k]?.takeIf { ready(it) }
-                if (l == null) { val p = Addresses.locate(address) { app.regions.search(it, near.first, near.second, 8) }; l = if (p == null) listOf(k, stamp) else listOf(k, stamp, p.lat.toString(), p.lon.toString(), if (p.about) "1" else "0") }
-                used[k] = l; if (l.size > 4) out += Person(name, Addresses.oneLine(address), l[2].toDouble(), l[3].toDouble(), l[4] == "1")
+                if (l == null) { val p = locate(address, near); l = if (p == null) listOf(k, stamp) else listOf(k, stamp, p.lat.toString(), p.lon.toString(), if (p.about) "1" else "0") }
+                used[k] = l; if (l.size > 4) out += Person(row, name, Addresses.oneLine(address), l[2].toDouble(), l[3].toDouble(), l[4] == "1")
                 if (System.currentTimeMillis() - shown > 1500 && out.size > _people.value.size) show() }
             show()
         } finally { save("people.pos", (if (job.coroutineContext[Job]?.isActive == true) used else known + used).values.asSequence().map { it.joinToString(" ") }) }

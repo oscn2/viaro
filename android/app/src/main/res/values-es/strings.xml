@@ -77,4 +77,19 @@
     <string name="round_more">Otras propuestas</string>
     <string name="round_none">No se encontró una ruta circular desde aquí. Prueba otra longitud.</string>
     <string name="fix_map">¿Un error en el mapa? Avisa</string>
+    <string name="contact_edit">Editar contacto</string>
+    <string name="contact_street">Calle y número</string>
+    <string name="contact_area">Barrio</string>
+    <string name="contact_postcode">Código postal</string>
+    <string name="contact_town">Localidad</string>
+    <string name="contact_region">Provincia o estado</string>
+    <string name="contact_country">País</string>
+    <string name="contact_add_home">Añadir dirección</string>
+    <string name="contact_add_phone">Añadir número</string>
+    <string name="contact_empty">Vacío: se elimina al guardar.</string>
+    <string name="contact_changed">Este contacto acaba de cambiar en otro sitio. Ábrelo de nuevo.</string>
+    <string name="contact_refused">Viaro no puede cambiar contactos. Permítelo en los ajustes de Android.</string>
+    <string name="contact_failed">No se guardó. Inténtalo de nuevo.</string>
+    <string name="contact_off_map">Guardado. Esta dirección no está en tus mapas.</string>
+    <string name="contact_address">Dirección</string>
 </resources>
