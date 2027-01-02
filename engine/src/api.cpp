@@ -47,6 +47,7 @@ std::string Region::nearest(SV c, double la, double lo, size_t n) const {
   std::vector<Hit> v; Pt p = at(la, lo); eachClass(c, [&](SV k) { auto h = search.nearest(k, p, n); std::move(h.begin(), h.end(), std::back_inserter(v)); });
   std::stable_sort(v.begin(), v.end(), [](auto& a, auto& b) { return a.metres < b.metres; }); if (v.size() > n) v.resize(n); return hitsJson(v);
 }
+std::string Region::address(double la, double lo, double m) const { if (search.empty()) return {}; auto h = search.address(at(la, lo), m); if (h.number.empty()) return {}; std::string o; hitJson(o, h); return o + "}"; }
 std::string Region::describe(double la, double lo, double m) const { if (search.empty()) return {}; auto h = search.describe(at(la, lo), m); if (h.name.empty()) return {}; std::string o; hitJson(o, h); return o + "}"; }
 Router& Region::ready() const { if (!router) { router = std::make_unique<Router>(roads); router->overlay = &overlay; } return *router; }
 std::string Region::roadAt(double la, double lo, double heading) const {

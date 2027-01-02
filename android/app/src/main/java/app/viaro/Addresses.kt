@@ -25,6 +25,9 @@ object Addresses {
     /** Some apps write spaces as "+"; in a plus code it is a real plus. */
     private fun decode(s: String): String { val t = if (Regex("(?i)(^|[^a-z0-9])[23456789cfghjmpqrvwx]{4,8}\\+[23456789cfghjmpqrvwx]{2,3}($|[^a-z0-9])").containsMatchIn(s)) s.replace("+", "%2B") else s
         return try { java.net.URLDecoder.decode(t, "UTF-8") } catch (_: IllegalArgumentException) { s.replace('+', ' ') } }
+    /** A place without an address is kept in the address book by its position, in the first line: "47.123450, 8.123450". */
+    fun spot(text: String): Pair<Double, Double>? = text.trim().substringBefore('\n').takeIf { precise.matches(it.trim()) }?.let { at(it) }?.let { it.lat!! to it.lon!! }
+    private val precise = Regex("""-?\d{1,2}\.\d{4,},\s*-?\d{1,3}\.\d{4,}""")
     fun oneLine(s: String) = s.split('\n', '\r').map { it.trim().trim(',') }.filter { it.isNotEmpty() }.joinToString(", ")
 
     // ---- where it is ----

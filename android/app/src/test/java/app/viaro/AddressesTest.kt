@@ -20,4 +20,6 @@ class AddressesTest {
         fun is0(t: String, city: String?, name: String = "") { val p = Addresses.locate(t, ::ask); if (city == null) assertNull("$t -> $p", p) else { assertNotNull(t, p); assertEquals(t, city, p!!.city); assertTrue(t, p.name.contains(name)) } }
         for (t in listOf("Bahnhofstrasse 10\n8001 Zürich\nSchweiz", "Bahnhofstrasse 10\nZürich 8001\nZH\nSchweiz", "Bahnhofstr. 10, CH-8001 Zuerich", "Bahnhofstrasse 10, 8001 Zürich, Switzerland")) is0(t, "Zürich")
         is0("Bahnhofstrasse 10, 8700 Küsnacht", "Küsnacht ZH"); is0("Unter den Linden 5\n10117 Berlin\nDeutschland", null); is0("Musterweg 7, 6000 Luzern", null); is0("Cra 15 # 93-20\nBogotá", "El Nogal, Bogotá D.C."); is0("8610 Uster", "", "Uster"); is0("Rue du Rhône 50, 1204 Genf", "Genève"); is0("Bahnhofstrasse 77, 8001 Zürich", null); is0("", null) }
+    /** A pinned place is kept by its position; a street with numbers is none. */
+    @Test fun pinned() { assertEquals(47.12345 to 8.5, Addresses.spot("47.123450, 8.500000\nUster")); for (x in listOf("Bahnhofstrasse 10\n8001 Zürich", "8001 Zürich", "12, 14", "10, 1\nParis", "")) assertEquals(x, null, Addresses.spot(x)) }
 }

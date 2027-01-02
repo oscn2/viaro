@@ -30,6 +30,8 @@ object Engine {
     // Text is UTF-8 bytes, answers are JSON; null means nothing found.
     @Throws(IOException::class) external fun find(handle: Long, query: ByteArray, lat: Double, lon: Double, limit: Int): ByteArray?
     @Throws(IOException::class) external fun nearest(handle: Long, classes: ByteArray, lat: Double, lon: Double, limit: Int): ByteArray?
+    /** The nearest house number; "extra" is its postcode. */
+    @Throws(IOException::class) external fun address(handle: Long, lat: Double, lon: Double, metres: Double): ByteArray?
     @Throws(IOException::class) external fun describe(handle: Long, lat: Double, lon: Double, metres: Double): ByteArray?
     @Throws(IOException::class) external fun roadAt(handle: Long, lat: Double, lon: Double, heading: Double): ByteArray?
     /** Goes from region to region as needed; pass all of them. [points]: lat, lon, ... from start to destination. [avoid]: 1 motorway, 2 toll, 4 ferry, 8 unpaved; plus 16 for bicycle, 32 for foot. A trip keeps its region alive. [before]: the trip that was left, 0 for none; then the new one does not say the same again. */

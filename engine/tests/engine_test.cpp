@@ -150,6 +150,9 @@ int main(int c, char** v) {
         CHECK(std::abs(m - t->guide().metres()) < 5 + m * .01); CHECK(t->guide().stops.size() == 1 && std::abs(t->guide().stops[0] - m) < 5 + m * .01); CHECK(t->guide().seconds() <= best->guide().seconds() * 1.35 + 121); CHECK(t->shared(*best) < t->guide().metres() * .81); CHECK(t->json().find("\"roads\":[") != std::string::npos); } }
     CHECK(found > 5);
   }
+  {  // the address of a place: the nearest house, none in the lake or for nonsense
+    Region const r(out); auto const x = r.address(47.1392, 9.5217, 80); CHECK(x.find("\"nr\":\"") != std::string::npos && x.find("94") != std::string::npos); CHECK(r.address(46, 8, 60).empty()); CHECK(throws([&] { (void)r.address(NAN, 9, 60); }));
+  }
   {  // a given line is followed, also after leaving it; nonsense is refused
     auto at = std::make_shared<Atlas const>(std::vector{std::make_shared<Region const>(out)}); std::vector<double> const p{47.2, 9.52, 47.166, 9.51, 47.07, 9.5}; Trip const t(at, p, -1, RouteOptions{}); auto const l = t.line(); { Tour const few(at, p, {}); CHECK(std::abs(few.dist.back() - t.guide().metres()) < 1 && few.find(few.pts[0], 0) == 0); } std::vector<double> g; std::mt19937 q(8);
     for (size_t k = 0; k < l.size(); k += 3) { g.push_back(l[k] + (double(q() % 100) - 50) * 1e-6); g.push_back(l[k + 1] + (double(q() % 100) - 50) * 1e-6); }
@@ -221,7 +224,7 @@ int main(int c, char** v) {
       for (auto const& m : g.turns) if (std::abs(m.angle) > 70 && std::abs(m.angle) < 110 && m.at > 60 && m.at < g.metres() - 100) { Trip x(all, pq, -1, b); double t1 = 0; int off1 = -1; for (double w = m.at - 50; w < m.at; w += 5) { unproject(g.pointAt(w, &br), la, lo); x.update({la, lo, 5, br, 5, t1++}); } Pt const c = g.pointAt(m.at); g.pointAt(m.at - 3, &br); double const k = 1 / metresPerUnit(c.y);
         for (int i = 1; i < 14 && off1 < 0; ++i) { unproject({int32_t(c.x + std::sin(br / 57.29578) * i * 5 * k), int32_t(c.y - std::cos(br / 57.29578) * i * 5 * k)}, la, lo); if (x.update({la, lo, 5, br, 5, t1++}).find("\"off\":1") != std::string::npos) off1 = i; } CHECK(off1 > 0 && off1 < 9); break; } }
     // by the voice alone
-    for (Mode m : {Mode::Bike, Mode::Foot}) { auto const e = ear::many(reg, m, 60, 5); std::printf("by ear: %d rides, %d without a mistake, %d arrived, lost %d times\n", e.rides, e.clean, e.arrived, e.lost); CHECK(e.rides > 35 && e.arrived * 100 > e.rides * 88 && e.clean * 100 > e.rides * 45); } }
+    for (Mode m : {Mode::Bike, Mode::Foot}) { auto const e = ear::many(reg, m, m == Mode::Foot ? 100 : 60, 5); std::printf("by ear: %d rides, %d without a mistake, %d arrived, lost %d times\n", e.rides, e.clean, e.arrived, e.lost); CHECK(e.rides > 35 && e.arrived * 100 > e.rides * 88 && e.clean * 100 > e.rides * 45); } }
   // lines of equal height: a cone, a plain, holes and nonsense
   { int const n = 64, m = n + 4; std::vector<float> h(size_t(m * m)); for (int y = 0; y < m; ++y) for (int x = 0; x < m; ++x) h[size_t(y * m + x)] = float(1010 - 12 * std::hypot(x - m / 2., y - m / 2.));
     std::string const t = contourTile(h, n, 100); CHECK(t.size() > 200 && t.find("contour") != std::string::npos && t.find("ele") != std::string::npos); CHECK(mergeTiles({t}).size() > 100);

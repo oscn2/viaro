@@ -487,4 +487,7 @@
     <string name="contact_failed">Nicht gespeichert. Bitte nochmals versuchen.</string>
     <string name="contact_off_map">Gespeichert. Diese Adresse ist nicht auf deinen Karten.</string>
     <string name="contact_address">Adresse</string>
+    <string name="contact_attach">Zu Kontakt hinzufügen</string>
+    <string name="contact_saved">In deinen Kontakten gespeichert.</string>
+    <string name="contact_locked">Dieser Kontakt kann nicht geändert werden.</string>
 </resources>

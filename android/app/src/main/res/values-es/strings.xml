@@ -92,4 +92,7 @@
     <string name="contact_failed">No se guardó. Inténtalo de nuevo.</string>
     <string name="contact_off_map">Guardado. Esta dirección no está en tus mapas.</string>
     <string name="contact_address">Dirección</string>
+    <string name="contact_attach">Añadir a un contacto</string>
+    <string name="contact_saved">Guardado en tus contactos.</string>
+    <string name="contact_locked">Este contacto no se puede cambiar.</string>
 </resources>

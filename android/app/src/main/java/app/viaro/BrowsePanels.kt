@@ -91,6 +91,7 @@ app.regions.search(text, near.first, near.second) }
 }
 
 private fun whenParked(at: Long) = android.text.format.DateUtils.formatSameDayTime(at, System.currentTimeMillis(), DateFormat.MEDIUM, DateFormat.SHORT).toString()
+private val TOWNS = setOf("city", "town", "village", "suburb", "hamlet", "postcode", "lake")
 private val STOPS = setOf("station", "tram", "bus", "ferry")
 
 /** One place: the big button is what one wants most. */
@@ -114,7 +115,7 @@ private val STOPS = setOf("station", "tram", "bus", "ferry")
         if (p.cls == "contact") PeopleHere(app, p)
         if (car) TextButton({ app.settings.park(null); s.browse() }) { Text(stringResource(R.string.parked_forget)) }
         else @OptIn(ExperimentalLayoutApi::class) FlowRow { if (p.cls in STOPS) TextButton({ board = true }) { SignText("clock", stringResource(R.string.departures)) }; if (saved != null) TextButton({ moving = true }) { SignText("folder", app.bookmarks.topic(saved)) }; if (saved != null) TextButton({ naming = true }) { Text(stringResource(R.string.rename)) }; if (saved?.home != true) TextButton({ app.bookmarks.setHome(p) }) { Text(stringResource(R.string.set_home)) }
-            TextButton({ onFlag(app.flags.set(p.lat, p.lon, false)) }) { SignText("flag", stringResource(R.string.flag)) }; if (app.edits.possible && p.cls != "contact") TextButton({ s.browse(); app.edits.task.value = Task(if (p.cls.isEmpty() || p.cls == "street") "limit" else "data", p.lat, p.lon, name = if (p.cls.isEmpty()) "" else p.name) }) { SignText("pencil", stringResource(R.string.edit)) }; if (p.phone.isNotEmpty()) TextButton({ try { c.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + p.phone.substringBefore(';').trim()))) } catch (_: Exception) {} }) { SignText("phone", stringResource(R.string.call)) } }
+            TextButton({ onFlag(app.flags.set(p.lat, p.lon, false)) }) { SignText("flag", stringResource(R.string.flag)) }; if (app.edits.possible && p.cls != "contact") TextButton({ s.browse(); app.edits.task.value = Task(if (p.cls.isEmpty() || p.cls == "street") "limit" else "data", p.lat, p.lon, name = if (p.cls.isEmpty()) "" else p.name) }) { SignText("pencil", stringResource(R.string.edit)) }; if (p.phone.isNotEmpty()) TextButton({ try { c.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + p.phone.substringBefore(';').trim()))) } catch (_: Exception) {} }) { SignText("phone", stringResource(R.string.call)) }; if (p.cls != "contact" && p.cls !in TOWNS && p.cls !in STOPS && app.settings.showPeople && app.layers.mayPeople) ToContact(app, p) }
     } }
     if (moving && saved != null) AskTopic(app, app.bookmarks.topic(saved), { moving = false }) { app.bookmarks.move(setOf(saved.place), it) }
     if (naming && saved != null) AskName(stringResource(R.string.rename), saved.place.name, { naming = false }) { app.bookmarks.rename(p, it) }

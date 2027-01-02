@@ -395,4 +395,12 @@ Hit Search::describe(Pt p, double maxM) const {
   }
   return best;
 }
+Hit Search::address(Pt p, double maxM) const {
+  Hit best{}; best.metres = 1e18; double const mpu = metresPerUnit(p.y); int32_t const r = int32_t(4000 / mpu); auto ds = ofClass("street"); std::vector<std::pair<std::string, Pt>> v;
+  for (auto it = std::lower_bound(ds.begin(), ds.end(), p.x - r, [](Doc const& d, int32_t x) { return d.x < x; }); it != ds.end() && it->x <= p.x + r; ++it) {
+    if (std::abs(int64_t(it->y) - p.y) > r || !it->info) continue; v.clear(); houses(*it, v);
+    for (auto& [nr, q] : v) if (double const m = metresBetween(q, p); m <= maxM && m < best.metres) { best = hit(*it, p); best.number = nr; best.p = q; best.metres = m; SV const c = str(it->extra); best.extra = it->extra && std::none_of(c.begin(), c.end(), [](char k) { return isalpha(uint8_t(k)); }) ? std::string(c) : std::string(); }
+  }
+  return best;
+}
 }  // namespace viaro

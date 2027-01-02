@@ -31,6 +31,7 @@ public:
   std::vector<Hit> nearest(std::string_view cls, Pt near, size_t limit) const;  // points of one class, closest first
   std::span<Doc const> ofClass(std::string_view cls) const;
   Hit describe(Pt p, double maxMetres) const;                                 // what is at this place
+  Hit address(Pt p, double maxMetres) const;                                  // the nearest house number; extra: the postcode of its street, when it holds for more than a few houses
   std::string nameOf(Doc const& d) const { return std::string(str(d.name)); }
   Hit hit(Doc const& d, Pt near) const;
   // For addresses, see address.cpp.

@@ -21,6 +21,7 @@ public:
   std::vector<Hit> hits(std::string_view q, Pt near, size_t limit) const;                    // names and addresses
   std::string find(std::string_view q, double lat, double lon, size_t limit) const;
   std::string nearest(std::string_view classes, double lat, double lon, size_t limit) const;  // "fuel,charging"
+  std::string address(double lat, double lon, double maxMetres) const;                       // the nearest house number, "" when there is none
   std::string describe(double lat, double lon, double maxMetres) const;                      // "" when nothing is there
   std::string roadAt(double lat, double lon, double heading) const;                          // name and limit of the road driven on
   bool hasPlatforms() const { return !pack.section("plat").empty(); }

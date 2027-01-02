@@ -490,4 +490,7 @@
     <string name="contact_failed">Not saved. Please try again.</string>
     <string name="contact_off_map">Saved. This address is not on your maps.</string>
     <string name="contact_address">Address</string>
+    <string name="contact_attach">Add to contact</string>
+    <string name="contact_saved">Saved in your contacts.</string>
+    <string name="contact_locked">This contact cannot be changed.</string>
 </resources>

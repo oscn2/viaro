@@ -60,7 +60,15 @@ class Layers(private val app: ViaroApp) {
     // ---- contacts ----
     private fun near() = app.locator.fix.value?.let { it.lat to it.lon } ?: app.getSharedPreferences("camera", 0).let { it.getFloat("lat", 46.9f).toDouble() to it.getFloat("lon", 8.2f).toDouble() }
     /** Where an address is on the maps of the phone, or null. Not for the main thread. */
-    fun locate(address: String, near: Pair<Double, Double> = near()): Place? = Addresses.locate(address) { app.regions.search(it, near.first, near.second, 8) }
+    fun locate(address: String, near: Pair<Double, Double> = near()): Place? = Addresses.spot(address)?.let { Place("", it.first, it.second) } ?: Addresses.locate(address) { app.regions.search(it, near.first, near.second, 8) }
+    /** What to write into the address book for a place, parts as in [Contacts.HOME]: its address, or the nearest house, or the position. Not for the main thread. */
+    fun write(p: Place): List<String> { fun line(street: String, code: String, town: String) = listOf(street, "", code, town.substringAfterLast(", "), "", "")
+        val map = app.regions.at(p.lat, p.lon)?.takeIf { Engine.detailed(it.handle, p.lat, p.lon) } ?: return line(listOf(p.name, p.city).filter { it.isNotEmpty() }.joinToString(", "), "", "")
+        val house = Engine.address(map.handle, p.lat, p.lon, 60.0)?.let { b -> val o = org.json.JSONObject(String(b)); Place.of(o, Land.of(map.source.url).numberFirst) to o.optString("extra") }
+        if (p.cls == "street" && p.name.any { it.isDigit() } && (p.about || house == null || house.first.name != p.name)) return line(p.name, "", p.city)  // asked for like this; the nearest house may be another one
+        if (house != null) return line(house.first.name, house.second, house.first.city)
+        val town = Place.answers(Engine.nearest(map.handle, "city,town,village".toByteArray(), p.lat, p.lon, 1)).firstOrNull { it.metres < 15_000 }?.name.orEmpty()
+        return line("%.6f, %.6f".format(java.util.Locale.ROOT, p.lat, p.lon), "", town) }
     private fun people(job: CoroutineScope) {
         val maps = app.regions.all.value; if (maps.isEmpty()) return
         val stamp = maps.fold(7L) { a, m -> a * 31 + m.stamp }.toString()  // with other maps what was missing may be found

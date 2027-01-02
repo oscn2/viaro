@@ -197,6 +197,9 @@ int main(int c, char** v) try {
     for (double t = 0; t < g.seconds(); ++t) { size_t i = size_t(std::lower_bound(g.time.begin(), g.time.end(), t) - g.time.begin()); i = std::clamp<size_t>(i, 1, g.time.size() - 1); double l = g.time[i] - g.time[i - 1], d = g.dist[i - 1] + (g.dist[i] - g.dist[i - 1]) * (l > 0 ? std::clamp((t - g.time[i - 1]) / l, 0., 1.) : 0), sp = l > 0 ? (g.dist[i] - g.dist[i - 1]) / l : 0, br, la, lo; unproject(g.pointAt(d, &br), la, lo); std::printf("%.0f %.6f %.6f %.1f %.0f %d\n", t, la, lo, std::min(sp, 40.), br, (g.stretch(d).flags & Tunnel) != 0); }
     return 0;
   }
+  if (cmd == "address" && c >= 4) {  // address file lat,lon... : the nearest house number
+    Region const s(v[2]); for (int i = 3; i < c; ++i) { double a, b; if (std::sscanf(v[i], "%lf,%lf", &a, &b) != 2) return 1; auto t0 = std::chrono::steady_clock::now(); auto x = s.address(a, b, 60); std::printf("%.1f ms %s\n", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(), x.c_str()); } return 0;
+  }
   if (cmd == "search" && c >= 5) {  // search file lat,lon query...
     Region const s(v[2]); Search::hide = std::getenv("VIARO_HIDE"); double a, b; std::sscanf(v[3], "%lf,%lf", &a, &b);
     for (int i = 4; i < c; ++i) { auto t0 = std::chrono::steady_clock::now(); auto r = s.hits(v[i], project(a, b), 6); std::printf("\"%s\"  %.1f ms\n", v[i], std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count()); for (auto const& h : r) std::printf("   %-34s %-20s %-12s %7.1f km  %.2f\n", (h.name + (h.number.empty() ? "" : " " + h.number) + (h.about ? " ~" : "")).c_str(), h.city.c_str(), h.cls.c_str(), h.metres / 1000, h.score); }
