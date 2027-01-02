@@ -44,7 +44,7 @@ class OpenFeeds(private val http: OkHttpClient) {
 
     /** null: the same as last time. */
     private fun get(id: String, url: String): ByteArray? {
-        val q = Request.Builder().url(url).header("User-Agent", "Viaro/${BuildConfig.VERSION_NAME}"); kept[id]?.tag?.let { q.header("If-None-Match", it) }
+        val q = Request.Builder().url(url).header("User-Agent", Services.AGENT); kept[id]?.tag?.let { q.header("If-None-Match", it) }
         http.newCall(q.build()).execute().use { r ->
             if (r.code == 304) return null; if (!r.isSuccessful) throw IOException("server answered ${r.code}")
             val b = r.body!!.source(); if (b.request(MAX + 1)) throw IOException("answer too large"); val d = b.readByteArray(); kept[id]?.tag = r.header("ETag")
@@ -72,7 +72,7 @@ class OpenFeeds(private val http: OkHttpClient) {
     // ---- Germany: autobahn.de ----
     private fun germany(road: String): Boolean {
         val out = ArrayList<Message>(); var fresh = false
-        for (what in listOf("warning", "closure")) { val b = http.newCall(Request.Builder().url("https://verkehr.autobahn.de/o/autobahn/$road/services/$what").header("User-Agent", "Viaro/${BuildConfig.VERSION_NAME}").build()).execute().use { r ->
+        for (what in listOf("warning", "closure")) { val b = http.newCall(Request.Builder().url("https://verkehr.autobahn.de/o/autobahn/$road/services/$what").header("User-Agent", Services.AGENT).build()).execute().use { r ->
                 if (r.code == 404) return@use null; if (!r.isSuccessful) throw IOException("server answered ${r.code}"); val s = r.body!!.source(); if (s.request(MAX + 1)) throw IOException("answer too large"); s.readByteArray() } ?: continue
             fresh = true; val l = try { JSONObject(String(b)).getJSONArray(what) } catch (e: org.json.JSONException) { throw IOException("unreadable answer") }
             for (i in 0 until l.length()) try { german(l.getJSONObject(i), road, what)?.let { out += it } } catch (e: org.json.JSONException) { Log.w("viaro", "traffic de: ${e.message}") } }
@@ -102,7 +102,7 @@ class OpenFeeds(private val http: OkHttpClient) {
         val lang = if (language in listOf("de", "fr", "it")) language else "de"; val out = ArrayList<Message>(); val seen = HashSet<String>()
         for (layer in listOf(1, 0)) {  // closed stretches as lines, then all others as single places
             val u = "$TRUCKINFO/$layer/query?where=" + URLEncoder.encode("dd <= CURRENT_TIMESTAMP + 1 AND (df IS NULL OR df >= CURRENT_TIMESTAMP)", "UTF-8") + "&outFields=xml_id,dd,df,r,te_de,validitystatus,txt_de" + (if (lang == "de") "" else ",txt_$lang") + "&outSR=4326&geometryPrecision=5&f=json"
-            val b = http.newCall(Request.Builder().url(u).header("User-Agent", "Viaro/${BuildConfig.VERSION_NAME}").build()).execute().use { r -> if (!r.isSuccessful) throw IOException("server answered ${r.code}"); val s = r.body!!.source(); if (s.request(MAX + 1)) throw IOException("answer too large"); s.readByteArray() }
+            val b = http.newCall(Request.Builder().url(u).header("User-Agent", Services.AGENT).build()).execute().use { r -> if (!r.isSuccessful) throw IOException("server answered ${r.code}"); val s = r.body!!.source(); if (s.request(MAX + 1)) throw IOException("answer too large"); s.readByteArray() }
             val l = try { JSONObject(String(b)).getJSONArray("features") } catch (e: org.json.JSONException) { throw IOException("unreadable answer") }
             for (i in 0 until l.length()) try { val x = l.getJSONObject(i); val a = x.getJSONObject("attributes"); val id = a.getString("xml_id").split('.').take(2).joinToString("."); if (layer == 0 && !seen.add(id)) continue; swiss(x, a, id, layer == 1, lang)?.let { out += it; seen += id } } catch (e: org.json.JSONException) { Log.w("viaro", "traffic ch: ${e.message}") }
         }

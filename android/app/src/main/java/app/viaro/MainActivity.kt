@@ -137,7 +137,7 @@ class MainActivity : ComponentActivity() {
         val troubles by session.troubles.collectAsStateWithLifecycle(); LaunchedEffect(troubles, trip, drawn) { driver.setTroubles(troubles) }
         LaunchedEffect(nav, trip) { if (mode is Mode.Driving) driver.setState(nav) }
         val news by imported.collectAsStateWithLifecycle(); LaunchedEffect(news, drawn) { if (drawn && news.isNotEmpty()) { centred = true; driver.showAll(news); imported.value = emptyList() } }
-        LaunchedEffect(marks) { driver.setMarks(marks) }
+        LaunchedEffect(marks) { driver.setMarks(marks) }; val parked = app.settings.parked; LaunchedEffect(parked) { driver.setParked(parked) }
         val link by linked.collectAsStateWithLifecycle(); var begin by rememberSaveable { mutableStateOf("") }
         // Contacts and photos: looked up again whenever the app comes to the front.
         LaunchedEffect(maps, drawn) { if (drawn && !app.health.safeMode && (app.settings.showPeople || app.settings.showPhotos)) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { app.layers.refresh() } }
@@ -208,6 +208,7 @@ class MainActivity : ComponentActivity() {
                 if (m is Mode.Browse || m is Mode.Show) driver.flagAt(flags.filter { !it.done }, p)?.let { session.browse(); flagShort = false; flagId = it.id; return@MapScreen }
                 if (m is Mode.Browse || m is Mode.Show) scope.launch { val z = driver.map?.cameraPosition?.zoom ?: 15.0; val reach = 24 * 40_075_000 * Math.cos(Math.toRadians(p.latitude)) / 512 / Math.pow(2.0, z)
                     photosAt = emptyList(); fun off(la: Double, lo: Double) = metresBetween(la, lo, p.latitude, p.longitude)
+                    parked?.let { if (off(it.lat, it.lon) < reach) { app.settings.way = 2; session.show(it); return@launch } }
                     val mark = marks.firstOrNull { metresBetween(it.place.lat, it.place.lon, p.latitude, p.longitude) < reach * 1.6 }?.place
                         ?: homes.minByOrNull { off(it.lat, it.lon) }?.takeIf { off(it.lat, it.lon) < reach }?.let { Place(it.name, it.lat, it.lon, it.address, "contact", about = it.about) }
                     if (mark == null && app.settings.photosOpen && photos.isNotEmpty()) { val ids = driver.photosAt(p).toSet(); if (ids.isNotEmpty()) { val l = withContext(Dispatchers.Default) { photos.filter { it.id in ids }.sortedByDescending { it.time } }; if (l.isNotEmpty()) { session.browse(); photosAt = l; return@launch } } }
@@ -232,7 +233,7 @@ class MainActivity : ComponentActivity() {
             Column(Modifier.align(Alignment.BottomStart).then(area).onSizeChanged { bottomH = it.height + 20 }, Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.fillMaxWidth().onSizeChanged { driver.buttons = it.height }, verticalAlignment = Alignment.Bottom) {
                     val onRoad = driving || (fix?.speed ?: 0.0) > 3
-                    if (onRoad && session.way != 2 && !(flagMore && WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0)) SpeedBadge(fix?.speed ?: 0.0, road?.limit ?: 0, driving && nav?.estimated == true)
+                    if (onRoad && session.way != 2 && mode !is Mode.Ride && !(flagMore && WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0)) SpeedBadge(fix?.speed ?: 0.0, road?.limit ?: 0, driving && nav?.estimated == true)
                     Spacer(Modifier.weight(1f))
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         val own0 = if (task == null) null else marked.pins.firstOrNull { it.kind == "flag" }
@@ -263,7 +264,7 @@ class MainActivity : ComponentActivity() {
             }
             val missing by session.missing.collectAsStateWithLifecycle(); missing?.let { w -> AskWay(app, w, { session.missing.value = null }) { session.missing.value = null; download(it) } }
             wish?.let { w -> AskHere(app, w, { wish = null }) { wish = null; download(it) } }
-            if (page == "search") key(begin) { SearchScreen(app, { driver.map?.cameraPosition?.target?.let { it.latitude to it.longitude } ?: (46.9 to 8.2) }, { page = "" }, { back = ""; page = "places" }, begin = begin) { p -> page = ""; app.settings.visited(p); session.show(p) } }
+            if (page == "search") key(begin) { SearchScreen(app, { driver.map?.cameraPosition?.target?.let { it.latitude to it.longitude } ?: (46.9 to 8.2) }, { page = "" }, { back = ""; page = "places" }, begin = begin) { p -> page = ""; if (p.cls == "parked") app.settings.way = 2; app.settings.visited(p); session.show(p) } }
             if (page == "addstop") key(begin) { SearchScreen(app, { driver.map?.cameraPosition?.target?.let { it.latitude to it.longitude } ?: (46.9 to 8.2) }, { page = "" }, { back = "addstop"; page = "stopplaces" }, R.string.stop_search, { driver.touched() }, begin) { p -> page = ""; app.settings.visited(p); session.addStop(p.asStop()) } }
             if (page == "stopplaces") PlacesScreen(app, { page = "addstop" }) { p -> page = ""; app.settings.visited(p); session.addStop(p.asStop()) }
             if (page == "settings") SettingsScreen(app, status, { page = "" }) { back = "settings"; page = it }

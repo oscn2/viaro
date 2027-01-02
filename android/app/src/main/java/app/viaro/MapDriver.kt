@@ -126,7 +126,7 @@ class MapDriver(private val c: Context, private val session: Session, private va
         line("way", "#44597A", "#9FB3CC"); line("areas_edge", "#1E6FE0", "#7FB2FF"); line("edit_case", "#4A148C", "#4A148C"); line("edit", "#D05CFF", "#D05CFF"); set("areas", fillOpacity(if (night) .22f else .14f))
         val halo = textHaloColor(if (night) "#14171C" else "#FFFFFF"); fun text(id: String, d: String, n: String) = set(id, textColor(if (night) n else d), halo)
         text("photos", "#00594F", "#7FD6CB"); text("people", "#4A2391", "#CDB2F5"); text("marks", "#8A4200", "#FFB068"); for (id in listOf("spot_flag", "spot_other", "spot_sign", "spot_pin")) text(id, "#1C2430", "#FFFFFF")
-        s.addImage("person", PoiIcons.badge(c, 26f, 0xFF7B4BC4.toInt(), "person", night)); s.addImage("photo", PoiIcons.badge(c, 26f, 0xFF00897B.toInt(), "camera", night)) }
+        s.addImage("person", PoiIcons.badge(c, 26f, 0xFF7B4BC4.toInt(), "person", night)); s.addImage("parked", PoiIcons.badge(c, 32f, 0xFF1565C0.toInt(), "car", night)); s.addImage("photo", PoiIcons.badge(c, 26f, 0xFF00897B.toInt(), "camera", night)) }
     /** From day to night or back while the map stays: nothing flashes at the mouth of a tunnel. */
     suspend fun recolour(night: Boolean) { if (style == null || night == dark) return
         val paint = withContext(Dispatchers.Default) { MapStyle.paint(c, night) }; val icons = withContext(Dispatchers.Default) { HashMap(PoiIcons.all(c, night)) }
@@ -224,7 +224,10 @@ class MapDriver(private val c: Context, private val session: Session, private va
         src("areas")?.setGeoJson(FeatureCollection.fromFeatures(pins.filter { it.area > 0 }.map { p -> Feature.fromGeometry(org.maplibre.geojson.Polygon.fromLngLats(listOf(List(73) { i -> val a = Math.toRadians(i * 5.0); Point.fromLngLat(p.lon + p.area / 111_320.0 / cos(Math.toRadians(p.lat)) * kotlin.math.sin(a), p.lat + p.area / 111_320.0 * cos(a)) }))) }))
         src("pins")?.setGeoJson(FeatureCollection.fromFeatures(pins.filter { it.area == 0 }.map { Feature.fromGeometry(Point.fromLngLat(it.lon, it.lat)) })) }
     fun setMarks(l: List<Bookmark>) { if (l != marks) { marks = l; drawMarks() } }
-    private fun drawMarks() { src("marks")?.setGeoJson(FeatureCollection.fromFeatures(marks.map { b -> Feature.fromGeometry(Point.fromLngLat(b.place.lon, b.place.lat)).apply { addStringProperty("n", b.place.name); addStringProperty("i", if (b.home) "home" else "mark") } })) }
+    /** Where the car stands. */
+    fun setParked(x: Place?) { if (x != parked) { parked = x; drawMarks() } }
+    private var parked: Place? = null
+    private fun drawMarks() { src("marks")?.setGeoJson(FeatureCollection.fromFeatures(marks.map { b -> Feature.fromGeometry(Point.fromLngLat(b.place.lon, b.place.lat)).apply { addStringProperty("n", b.place.name); addStringProperty("i", if (b.home) "home" else "mark") } } + listOfNotNull(parked?.let { x -> Feature.fromGeometry(Point.fromLngLat(x.lon, x.lat)).apply { addStringProperty("n", ""); addStringProperty("i", "parked") } }))) }
     /** A new answer of the engine about the trip. */
     fun setState(s: NavState?) { state = s; stateAt = SystemClock.elapsedRealtimeNanos() / 1e9; if (s != null) drawTurn(s) }
 

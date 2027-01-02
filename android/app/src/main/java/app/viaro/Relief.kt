@@ -74,7 +74,7 @@ class Relief(private val c: Context, private val settings: Settings, private val
     }
     private fun more() { val v = prefs.getInt("version", 0) + 1; prefs.edit().putInt("version", v).apply(); if (settings.relief) version.value = v }
     private fun fetch(name: String): Boolean = try {
-        http.newCall(Request.Builder().url("https://tiles.mapterhorn.com/${name.replace('-', '/')}.webp").header("User-Agent", "Viaro/${BuildConfig.VERSION_NAME}").build()).execute().use { r ->
+        http.newCall(Request.Builder().url("https://tiles.mapterhorn.com/${name.replace('-', '/')}.webp").header("User-Agent", Services.AGENT).build()).execute().use { r ->
             val b = if (r.code == 404 || r.code == 204) ByteArray(0) else if (!r.isSuccessful) throw IOException("server answered ${r.code}") else { val s = r.body!!.source(); if (s.request(4_000_000)) throw IOException("too large"); s.readByteArray() }
             if (b.isNotEmpty() && (b.size < 20 || String(b, 0, 4, Charsets.ISO_8859_1) != "RIFF" || String(b, 8, 4, Charsets.ISO_8859_1) != "WEBP")) throw IOException("not a picture")
             val t = File(dir, "$name.part"); t.writeBytes(b); if (!t.renameTo(File(dir, name))) throw IOException("cannot store") }

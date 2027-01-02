@@ -35,6 +35,9 @@ What others do better today:
 lanes and signs, places on the way, own places, traffic messages without a key (Switzerland: roadworks and closures, Germany: motorways, France, Spain, the Netherlands, Flanders, London; sudden jams in Switzerland with your own free key), routes for bicycle and on foot with climbing, trains and buses (online: transport.opendata.ch, Transport for London, Transitous), flags for places to look at later (with the way driven, playable; can be sent as a note to OpenStreetMap), mountains by light and shadow, a log of driven trips on the phone (switch, off at first), warnings about fixed speed cameras (switch, off at first). A simple world map is built in. Routes run through all loaded regions, also across borders. If maps are missing for a route, the app offers exactly those.
 Only there, and only when you ask for it, it uses public OpenStreetMap services: nominatim.openstreetmap.org for the search outside your maps, routing.openstreetmap.de (or router.project-osrm.org) to learn which maps lie on the way.
 
+These services belong to others and run on donations. Viaro asks only when the user touches a button (trains: also while a chosen connection is shown or under way), names itself and this page in every request, and never searches while typing.
+[services.json](services.json) says which services are asked; every app reads it once a day. So a service can be changed or switched off without a new version. Do you run one of them and something should be different? Please open an issue.
+
 Install: [latest release](https://github.com/oscn2/viaro/releases/latest) (64-bit ARM phones, Android 8 or newer), or
 [add it to Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/oscn2/viaro) once to get all updates.
 It replaces the previous app and takes its saved places over.

@@ -146,7 +146,7 @@ class Importer private constructor(private val c: ViaroApp) {
     /** A small file, or null when the server does not have it. */
     private fun small(url: String): ByteArray? { var tries = 0
         while (true) { if (cancelled) throw InterruptedException()
-            try { return Catalogue.http.newCall(Request.Builder().url(url).header("User-Agent", "Viaro/${BuildConfig.VERSION_NAME}").build()).also { call = it; if (cancelled) it.cancel() }.execute().use { r ->
+            try { return Catalogue.http.newCall(Request.Builder().url(url).header("User-Agent", Services.AGENT).build()).also { call = it; if (cancelled) it.cancel() }.execute().use { r ->
                 if (r.code == 404 || r.code == 410) null else if (!r.isSuccessful) throw IOException("server answered ${r.code}") else r.body!!.bytes() } }
             catch (e: IOException) { if (cancelled) throw InterruptedException(); if (++tries > 5) throw Paused(true); Log.w("viaro", "changes: ${e.message}, try $tries"); for (i in 0 until (1 shl tries)) { if (cancelled) throw InterruptedException(); Thread.sleep(1000) } } }
     }
@@ -164,7 +164,7 @@ class Importer private constructor(private val c: ViaroApp) {
             try {
                 // "latest" points to a dated file. Resuming must continue exactly that file.
                 val old = resume(); val from = old?.second ?: 0L
-                val req = Request.Builder().url(old?.first ?: url).header("User-Agent", "Viaro/${BuildConfig.VERSION_NAME}")
+                val req = Request.Builder().url(old?.first ?: url).header("User-Agent", Services.AGENT)
                 if (from > 0) req.header("Range", "bytes=$from-")
                 http.newCall(req.build()).also { call = it; if (cancelled) it.cancel() }.execute().use { r ->
                     if (r.code == 404 && from == 0L) throw Gone()

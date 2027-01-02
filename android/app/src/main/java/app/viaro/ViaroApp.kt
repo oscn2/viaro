@@ -29,6 +29,7 @@ class ViaroApp : Application() {
         health = Health(this); health.install()
         regions = Regions(this)
         if (getProcessNameCompat().endsWith(":import")) return  // the import process needs no map
+        Services.open(this)
         relief = Relief(this, settings, regions); if (!health.safeMode) relief.run()
         // MapLibre's own store of map pieces: ours are on the phone already, and when it is full it holds everything up.
         for (x in listOf("", "-journal", "-wal", "-shm")) java.io.File(filesDir, "mbgl-offline.db$x").delete()

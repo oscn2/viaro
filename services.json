@@ -1,0 +1,6 @@
+{
+  "about": "Public services Viaro may ask, read by the app once a day. An empty list switches one off, without an update of the app.",
+  "search": ["https://nominatim.openstreetmap.org/search"],
+  "way": ["https://routing.openstreetmap.de/routed-car", "https://router.project-osrm.org"],
+  "transit": ["https://api.transitous.org"]
+}

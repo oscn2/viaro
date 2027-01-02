@@ -113,16 +113,20 @@ private val panel = Color(0xFF1C2430)
     } }
 }
 
+/** A message with the time of arrival; the user picks the app and the person, and sends it. */
+fun shareArrival(c: android.content.Context, name: String, at: Long) { val time = android.text.format.DateFormat.getTimeFormat(c).format(Date(at))
+    try { c.startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, if (name.isEmpty()) c.getString(R.string.arrival_text, time) else c.getString(R.string.arrival_text_at, time, name)), null)) } catch (e: Exception) { android.util.Log.w("viaro", "share: ${e.message}") } }
+
 /** Fuel, parking, food ... ahead on the route; one tap adds a stop. */
 @Composable fun AlongPanel(session: Session, modifier: Modifier = Modifier, onTouch: () -> Unit, flags: Int, onFlags: () -> Unit, onStops: () -> Unit, onClose: () -> Unit) {
     val kinds = listOf("fuel" to R.string.k_fuel, "charging" to R.string.k_charging, "rest_area,services" to R.string.k_rest, "parking" to R.string.k_parking, "restaurant,fast_food,cafe" to R.string.k_food, "toilets" to R.string.k_toilets, "supermarket" to R.string.k_supermarket)
-    var kind by remember { mutableStateOf<String?>(null) }; var found by remember { mutableStateOf<List<Place>?>(null) }
+    var kind by remember { mutableStateOf<String?>(null) }; var found by remember { mutableStateOf<List<Place>?>(null) }; val c = LocalContext.current
     LaunchedEffect(kind) { found = null; kind?.let { found = session.along(it) } }
     ElevatedCard(modifier) { Column(Modifier.padding(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) { Text(stringResource(R.string.on_the_way), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium); IconButton(onClose) { Icon(Icons.close, stringResource(R.string.close)) } }
         // Two equal columns with room between them: to be hit without looking twice.
-        if (kind == null) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { kinds.chunked(2).forEach { two -> Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) { two.forEach { (k, r) -> FilledTonalButton({ onTouch(); kind = k }, Modifier.weight(1f).height(56.dp), contentPadding = PaddingValues(horizontal = 14.dp)) { SignText(k.substringBefore(','), stringResource(r), Modifier.fillMaxWidth(), size = 22.dp) } }; if (two.size == 1) Spacer(Modifier.weight(1f)) } } }
-        if (kind == null) Row(Modifier.padding(top = 10.dp), Arrangement.spacedBy(10.dp)) { FilledTonalButton({ onTouch(); onStops() }, Modifier.weight(1f).height(56.dp), contentPadding = PaddingValues(horizontal = 14.dp)) { SignText("area", stringResource(R.string.stops), Modifier.fillMaxWidth(), size = 22.dp) }
+        if (kind == null) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { kinds.chunked(2).forEach { two -> Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) { two.forEach { (k, r) -> FilledTonalButton({ onTouch(); kind = k }, Modifier.weight(1f).height(56.dp), contentPadding = PaddingValues(horizontal = 14.dp)) { SignText(k.substringBefore(','), stringResource(r), Modifier.fillMaxWidth(), size = 22.dp) } }; if (two.size == 1) FilledTonalButton({ onTouch(); onStops() }, Modifier.weight(1f).height(56.dp), contentPadding = PaddingValues(horizontal = 14.dp)) { SignText("area", stringResource(R.string.stops), Modifier.fillMaxWidth(), size = 22.dp) } } } }
+        if (kind == null) Row(Modifier.padding(top = 10.dp), Arrangement.spacedBy(10.dp)) { FilledTonalButton({ onClose(); session.arrival()?.let { (name, at) -> shareArrival(c, name, at) } }, Modifier.weight(1f).height(56.dp), contentPadding = PaddingValues(horizontal = 14.dp)) { SignText("share", stringResource(R.string.share_arrival), Modifier.fillMaxWidth(), size = 22.dp) }
             if (flags > 0) FilledTonalButton({ onTouch(); onFlags() }, Modifier.weight(1f).height(56.dp), contentPadding = PaddingValues(horizontal = 14.dp)) { SignText("flag", stringResource(R.string.flags) + " ($flags)", Modifier.fillMaxWidth(), size = 22.dp) } else Spacer(Modifier.weight(1f)) }
         if (kind == null) Unit
         else if (found == null) LinearProgressIndicator(Modifier.fillMaxWidth())

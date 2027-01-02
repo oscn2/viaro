@@ -40,6 +40,9 @@ class Voice(private val c: Context, private val s: Settings) {
     /** A double beep, then "Speed camera. 80." after an instruction that is being spoken. */
     fun camera(x: Cam) { beep(); val l = Words.spoken(c, s.voice.take(2)); say(listOf(Part.Text(l.getString(R.string.camera) + "." + if (x.limit > 0) " ${Units.limit(x.limit)}." else "")), add = true) }
     fun avoided(kinds: String) = say(listOf(Part.Text(Words.spoken(c, s.voice.take(2)).getString(if ("closure" in kinds) R.string.avoiding_closure else R.string.avoiding_jam))))
+    /** "Get off at the next stop: Aarau." Spoken only into headphones: others are sitting around. */
+    fun out(name: String) { val own = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { it.type in OWN }; if (own) say(listOf(Part.Text(Words.spoken(c, s.voice.take(2)).getString(R.string.ride_out, name)))) }
+    private val OWN = setOf(android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET, android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES, android.media.AudioDeviceInfo.TYPE_USB_HEADSET, android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, android.media.AudioDeviceInfo.TYPE_BLE_HEADSET)
     fun rerouting() = say(listOf(Part.Clip("route_recalculating")))
     fun sample() = say(listOf(Part.Clip(Units.clip(300)), Part.Clip("make_a_right_turn")), true)
 

@@ -52,4 +52,16 @@
     <string name="backup_bad">No es una copia de Viaro o está dañada.</string>
     <string name="backup_maps">Descargar también estos mapas: %s</string>
     <string name="backup_done">Guardado: lugares %1$d, viajes %2$d, marcas %3$d.</string>
+    <string name="parked">Coche aparcado</string>
+    <string name="parked_forget">Olvidar este lugar</string>
+    <string name="parked_keep">Recordar dónde aparqué</string>
+    <string name="parked_keep_text">Después de un viaje en coche, Viaro marca el lugar en el mapa hasta el próximo viaje. Solo en este teléfono.</string>
+    <string name="share_arrival">Compartir llegada</string>
+    <string name="arrival_text">Llegaré sobre las %1$s.</string>
+    <string name="arrival_text_at">Llegaré sobre las %1$s: %2$s.</string>
+    <string name="departures">Salidas</string>
+    <string name="departures_none">No sale nada de aquí pronto.</string>
+    <string name="ride_guard">Avisarme cuándo bajar</string>
+    <string name="ride_out">Baja en la próxima parada: %1$s</string>
+    <string name="ride_off_at">Bajar a las %1$s</string>
 </resources>

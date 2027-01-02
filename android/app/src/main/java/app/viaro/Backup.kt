@@ -45,7 +45,7 @@ class Backup(private val app: ViaroApp) {
             fun put(name: String, b: ByteArray) { z.putNextEntry(ZipEntry(name)); z.write(b); z.closeEntry() }
             put(HEAD, JSONObject().put("format", 1).put("version", BuildConfig.VERSION_NAME).put("made", now).toString().toByteArray())
             put("bookmarks.json", app.bookmarks.json().toByteArray()); put("places.kml", app.bookmarks.kml().toByteArray())
-            put("settings.json", pack(prefs("settings")).toString().toByteArray()); put("topics.json", pack(prefs("topics")).toString().toByteArray()); put("corrections.json", (prefs("osm").getString("mine", null) ?: "[]").toByteArray())
+            put("settings.json", pack(prefs("settings")).apply { remove("parked"); remove("parkedAt") }.toString().toByteArray()); put("topics.json", pack(prefs("topics")).toString().toByteArray()); put("corrections.json", (prefs("osm").getString("mine", null) ?: "[]").toByteArray())
             put("maps.json", JSONArray(maps.map { JSONArray(listOf(it.id, it.name, it.url)) }).toString().toByteArray())
             for (d in listOf("trips", "flags")) for (f in File(files, d).listFiles().orEmpty().sortedBy { it.name }) if (OWN.matches("$d/${f.name}")) { z.putNextEntry(ZipEntry("$d/${f.name}")); f.inputStream().use { it.copyTo(z) }; z.closeEntry(); if (f.name.endsWith(".json")) if (d == "trips") trips++ else flags++ } }
         return Found(now, places, trips, flags, maps) }

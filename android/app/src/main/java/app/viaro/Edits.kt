@@ -124,7 +124,7 @@ class Edits(c: Context, private val settings: Settings) {
         if (t.isNotEmpty()) scope.launch(Dispatchers.IO) { try { ask(Request.Builder().url("$web/oauth2/revoke").post(FormBody.Builder().add("token", t).add("client_id", client).build()), "") } catch (e: IOException) { Log.w("viaro", "osm: ${e.message}") } } }
 
     private fun ask(b: Request.Builder, token: String = p.getString("token", "").orEmpty()): String {
-        b.header("User-Agent", "Viaro/${BuildConfig.VERSION_NAME}"); if (token.isNotEmpty()) b.header("Authorization", "Bearer $token")
+        b.header("User-Agent", Services.AGENT); if (token.isNotEmpty()) b.header("Authorization", "Bearer $token")
         http.newCall(b.build()).execute().use { r -> val t = r.body?.string().orEmpty(); if (r.isSuccessful) return t
             Log.w("viaro", "osm: ${r.code}")
             when (r.code) { 401 -> { if (token.isNotEmpty()) { p.edit().remove("token").apply(); user.value = "" }; throw SignedOut() }; 409, 410, 412 -> throw Changed()

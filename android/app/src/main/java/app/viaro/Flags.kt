@@ -75,7 +75,7 @@ class Flags(private val c: Context, private val settings: Settings) {
     /** Puts a note on openstreetmap.org, without an account. Returns its number. */
     fun send(f: Flag, text: String): Long {
         val o = JSONObject().put("lat", Math.round(f.lat * 1e6) / 1e6).put("lon", Math.round(f.lon * 1e6) / 1e6).put("text", text.take(1900))
-        Catalogue.http.newCall(Request.Builder().url("$OSM/api/0.6/notes.json").header("User-Agent", "Viaro/${BuildConfig.VERSION_NAME}").post(o.toString().toRequestBody("application/json".toMediaType())).build()).execute().use { r ->
+        Catalogue.http.newCall(Request.Builder().url("$OSM/api/0.6/notes.json").header("User-Agent", Services.AGENT).post(o.toString().toRequestBody("application/json".toMediaType())).build()).execute().use { r ->
             if (r.code == 403) throw Refused(); if (!r.isSuccessful) throw IOException("server answered ${r.code}"); return try { JSONObject(r.body!!.string()).getJSONObject("properties").getLong("id") } catch (e: org.json.JSONException) { throw IOException("unreadable answer") } }
     }
     /** Here only with an account. */

@@ -450,4 +450,16 @@
     <string name="backup_bad">This is not a Viaro backup, or it is damaged.</string>
     <string name="backup_maps">Also download these maps: %s</string>
     <string name="backup_done">Saved: places %1$d, trips %2$d, flags %3$d.</string>
+    <string name="parked">Parked car</string>
+    <string name="parked_forget">Forget this place</string>
+    <string name="parked_keep">Remember where I parked</string>
+    <string name="parked_keep_text">After a trip by car Viaro marks the place on the map, until the next trip. Only on this phone.</string>
+    <string name="share_arrival">Share arrival</string>
+    <string name="arrival_text">I will arrive at about %1$s.</string>
+    <string name="arrival_text_at">I will arrive at about %1$s: %2$s.</string>
+    <string name="departures">Departures</string>
+    <string name="departures_none">Nothing leaves here soon.</string>
+    <string name="ride_guard">Tell me when to get off</string>
+    <string name="ride_out">Get off at the next stop: %1$s</string>
+    <string name="ride_off_at">Get off at %1$s</string>
 </resources>

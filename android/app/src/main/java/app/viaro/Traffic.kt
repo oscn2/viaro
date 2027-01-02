@@ -75,7 +75,7 @@ class Traffic(private val c: Context, private val settings: Settings, private va
         try {
             if (!tables) { tables(); tables = true }
             val whole = now - full > 6 * 3_600_000L || stamp == null; val asked = Instant.now()
-            val req = Request.Builder().url(settings.trafficUrl).header("Authorization", "Bearer $key").header("SOAPAction", "http://opentransportdata.swiss/TDP/Soap_Datex2/Pull/v1/pullTrafficMessages").header("User-Agent", "Viaro/${BuildConfig.VERSION_NAME}")
+            val req = Request.Builder().url(settings.trafficUrl).header("Authorization", "Bearer $key").header("SOAPAction", "http://opentransportdata.swiss/TDP/Soap_Datex2/Pull/v1/pullTrafficMessages").header("User-Agent", Services.AGENT)
                 .post(BODY.toRequestBody("text/xml; charset=utf-8".toMediaType()))
             if (!whole) req.header("If-Modified-Since", stamp!!.minusSeconds(60).toString().substringBefore('.').removeSuffix("Z"))  // read as UTC
             http.newCall(req.build()).execute().use { r ->

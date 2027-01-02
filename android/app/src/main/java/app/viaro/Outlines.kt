@@ -46,7 +46,7 @@ object Outlines {
     private fun load(c: Context): List<Region> {
         val f = File(c.filesDir, "outlines.gz")
         if (System.currentTimeMillis() - f.lastModified() > 90 * 86_400_000L) try {
-            val l = Catalogue.http.newCall(Request.Builder().url("https://download.geofabrik.de/index-v1.json").header("User-Agent", "Viaro/${BuildConfig.VERSION_NAME}").build()).execute().use { if (!it.isSuccessful) throw IOException("server answered ${it.code}"); parse(JsonReader(it.body!!.charStream())) }
+            val l = Catalogue.http.newCall(Request.Builder().url("https://download.geofabrik.de/index-v1.json").header("User-Agent", Services.AGENT).build()).execute().use { if (!it.isSuccessful) throw IOException("server answered ${it.code}"); parse(JsonReader(it.body!!.charStream())) }
             if (l.size < 100) throw IOException("list incomplete"); val t = File(f.path + ".new")
             DataOutputStream(GZIPOutputStream(t.outputStream()).buffered()).use { o -> o.writeInt(l.size); for (r in l) { o.writeUTF(r.id); o.writeInt(r.rings.size); for (g in r.rings) { o.writeInt(g.size); g.forEach(o::writeFloat) } } }
             t.renameTo(f); return l

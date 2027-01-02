@@ -53,7 +53,7 @@ import java.util.Date
 @Composable fun RidePanel(app: ViaroApp, m: Mode.Ride, modifier: Modifier = Modifier) = ElevatedCard(modifier) { Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp), Arrangement.spacedBy(8.dp)) {
     val s = app.session; val c = LocalContext.current; val high = (LocalConfiguration.current.screenHeightDp * .42f).dp
     Row(verticalAlignment = Alignment.CenterVertically) { if (m.chosen != null && !m.list.isNullOrEmpty()) IconButton({ s.back() }) { Icon(Icons.back, stringResource(R.string.close)) }
-        Text(m.place.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis); IconButton({ s.browse() }) { Icon(Icons.close, stringResource(R.string.close)) } }
+        Text(m.place.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis); m.chosen?.let { x -> IconButton({ shareArrival(c, m.place.name, x.end) }) { Icon(Icons.of("share"), stringResource(R.string.share_arrival)) } }; IconButton({ s.browse() }) { Icon(Icons.close, stringResource(R.string.close)) } }
     val x = m.chosen
     if (x != null) Chosen(app, m, x, high)
     else {
@@ -88,6 +88,9 @@ import java.util.Date
     // Delays and platforms anew while one looks at it; the service of volunteers is asked less.
     LaunchedEffect(x.key) { lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { while (true) { delay(if (x.source != "world") 60_000 else 180_000); s.refresh() } } }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }; LaunchedEffect(Unit) { while (true) { delay(15_000); now = System.currentTimeMillis() } }
+    val ask = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {}
+    fun told() { if (android.os.Build.VERSION.SDK_INT >= 33 && app.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) ask.launch(android.Manifest.permission.POST_NOTIFICATIONS) }
+    x.legs.getOrNull(m.out)?.let { l -> Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFFF57C00)).padding(12.dp)) { CompositionLocalProvider(LocalContentColor provides Color.Black) { SignText("bell", stringResource(R.string.ride_out, l.end.name), lines = 2) } } }
     if (m.snag != null) Instead(m, x) { s.take(it) } else Trouble(x)
     // Every ride has a way to its platform, also when changing in the same station; after the last one comes the way to the destination.
     class Way(val before: Int, val ride: Int, val until: Long, val time: Long)
@@ -99,9 +102,10 @@ import java.util.Date
         ways.firstOrNull { it.before == i }?.let { w -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) { Sign("walk")
             val h = if (w.ride < 0) null else l.from
             Column(Modifier.weight(1f)) { Text(if (h == null) m.place.name.ifEmpty { stringResource(R.string.ride_walk) } else if (h.track.isEmpty()) h.name else h.name + " · " + stringResource(h.where, h.track), maxLines = 1, overflow = TextOverflow.Ellipsis); if (w.time > 0) Text(showTime(w.time / 1000.0), style = MaterialTheme.typography.bodySmall) }
-            if (w === next) Button({ s.walk(w.ride) }, enabled = ready) { Text(stringResource(R.string.ride_go)) } } }
+            if (w === next) Button({ if (w.ride >= 0) told(); s.walk(w.ride) }, enabled = ready) { Text(stringResource(R.string.ride_go)) } } }
         if (!l.walk) Ride(l)
     } }
+    if (x.rides.last().end.real > now) Row(verticalAlignment = Alignment.CenterVertically) { SignText("bell", stringResource(R.string.ride_guard), Modifier.weight(1f)); Switch(m.guard, { if (it) told(); s.guard(it) }) }
     Source(x.source)
 }
 
@@ -137,3 +141,17 @@ import java.util.Date
 @Composable private fun Stop(h: Halt, main: Boolean, off: Boolean) = Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) { Box(Modifier.widthIn(min = 84.dp)) { if (h.planned > 0) Moment(h, main) }
     Text(h.name, Modifier.weight(1f), fontWeight = if (main) FontWeight.Medium else FontWeight.Normal, textDecoration = if (off) TextDecoration.LineThrough else null, maxLines = 1, overflow = TextOverflow.Ellipsis)
     if (main && h.track.isNotEmpty()) Text(stringResource(h.where, h.track), fontWeight = FontWeight.Bold) }
+
+/** What leaves next from a stop, kept up to date while one looks at it. */
+@Composable fun Board(app: ViaroApp, p: Place) { var l by remember(p) { mutableStateOf<Pair<List<Departure>, String>?>(null) }; var failed by remember(p) { mutableStateOf(false) }; var round by remember(p) { mutableIntStateOf(0) }; val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(p, round) { lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { while (true) {
+        val n = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { try { Transit.test = app.settings.transitUrl; Transit.board(p) } catch (e: Exception) { android.util.Log.w("viaro", "departures: ${e.message}"); null } }
+        failed = n == null; if (n != null) l = n; delay(if (l?.second == "world") 120_000 else 60_000) } } }
+    val b = l; Text(stringResource(R.string.departures), style = MaterialTheme.typography.titleSmall)
+    if (b == null) { if (failed) { Text(stringResource(R.string.ride_failed)); FilledTonalButton({ failed = false; round++ }) { Text(stringResource(R.string.again)) } } else LinearProgressIndicator(Modifier.fillMaxWidth()); return }
+    if (b.first.isEmpty()) Text(stringResource(R.string.departures_none))
+    LazyColumn(Modifier.heightIn(max = (LocalConfiguration.current.screenHeightDp * .42f).dp)) { items(b.first) { d -> Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+        Box(Modifier.widthIn(min = 76.dp)) { Moment(d.at, true) }; Badge(Leg(d.kind, d.line, "", d.at, d.at, emptyList(), emptyList(), d.cancelled, d.color))
+        Text(d.to, Modifier.weight(1f), textDecoration = if (d.cancelled) TextDecoration.LineThrough else null, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (d.at.track.isNotEmpty()) Text(if (d.kind == "bus" && !d.at.pole) d.at.track else stringResource(d.at.where, d.at.track), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, maxLines = 1) } } }
+    Source(b.second) }

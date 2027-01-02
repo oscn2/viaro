@@ -31,11 +31,11 @@ class NavService : Service() {
         try {
             if (Build.VERSION.SDK_INT >= 29) startForeground(2, note(getString(R.string.app_name), ""), ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION) else startForeground(2, note(getString(R.string.app_name), ""))
         } catch (e: Exception) { Log.w("viaro", "service: ${e.message}"); stopSelf(); return START_NOT_STICKY }  // e.g. permission taken away
-        if (intent?.action == END) { session.end(); stopSelf(); return START_NOT_STICKY }
-        if (intent == null && !session.resume()) { stopSelf(); return START_NOT_STICKY }  // Android restarted us
+        if (intent?.action == END) { if (session.driving) session.end() else session.guard(false); if (session.idle) { stopSelf(); return START_NOT_STICKY } }
+        if (intent == null && (!session.resume() || session.idle)) { stopSelf(); return START_NOT_STICKY }  // Android restarted us
         if (lock == null) lock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "viaro:trip").apply { setReferenceCounted(false); acquire(12 * 3600_000L) }
         if (!watching) { watching = true; scope.launch {
-            combine(session.mode, session.nav) { m, n -> val t = (m as? Mode.Driving)?.trip; val x = t?.turns?.getOrNull(n?.next ?: -1)
+            combine(session.mode, session.nav, session.seat) { m, n, seat -> if (m !is Mode.Driving) return@combine seat; val t = (m as? Mode.Driving)?.trip; val x = t?.turns?.getOrNull(n?.next ?: -1)
                 if (t == null || n == null || x == null) null else Pair(showMetres(n.toNext) + "  " + Words.turn(this@NavService, x), showMetres(n.left) + " · " + showTime(n.seconds)) }
                 .distinctUntilChanged().collect { if (it != null) getSystemService(NotificationManager::class.java).notify(2, note(it.first, it.second)) }
         } }
@@ -53,6 +53,11 @@ class NavService : Service() {
     companion object {
         private const val END = "app.viaro.END"
         fun start(c: Context) = try { c.startForegroundService(Intent(c, NavService::class.java).setAction("go")); Unit } catch (e: Exception) { Log.w("viaro", "service: ${e.message}"); Unit }
+        /** Get off at the next stop: shown above everything, and felt in the pocket. */
+        fun alert(c: Context, title: String, text: String) { val m = c.getSystemService(NotificationManager::class.java)
+            m.createNotificationChannel(NotificationChannel("getoff", c.getString(R.string.ride_guard), NotificationManager.IMPORTANCE_HIGH).apply { enableVibration(false) })
+            m.notify(3, Notification.Builder(c, "getoff").setSmallIcon(R.drawable.ic_nav).setContentTitle(title).setContentText(text).setAutoCancel(true).setTimeoutAfter(600_000).setCategory(Notification.CATEGORY_ALARM).setVisibility(Notification.VISIBILITY_PUBLIC).setContentIntent(PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)).build())
+            try { c.getSystemService(android.os.Vibrator::class.java).vibrate(android.os.VibrationEffect.createWaveform(longArrayOf(0, 500, 200, 500, 200, 800), -1), android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_ALARM).build()) } catch (e: RuntimeException) { Log.w("viaro", "vibrate: ${e.message}") } }
         fun stop(c: Context) { c.stopService(Intent(c, NavService::class.java)) }
     }
 }

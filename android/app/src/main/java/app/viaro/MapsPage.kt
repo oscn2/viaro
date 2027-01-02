@@ -61,7 +61,7 @@ class Catalogue(private val items: List<Item>) {
         fun load(c: Context): Catalogue {
             val f = File(c.filesDir, "regions.json")
             if (System.currentTimeMillis() - f.lastModified() > 30 * 86_400_000L) try {
-                val t = http.newCall(Request.Builder().url("https://download.geofabrik.de/index-v1-nogeom.json").header("User-Agent", "Viaro/${BuildConfig.VERSION_NAME}").build()).execute().use { if (!it.isSuccessful) throw java.io.IOException("server answered ${it.code}"); it.body!!.string() }
+                val t = http.newCall(Request.Builder().url("https://download.geofabrik.de/index-v1-nogeom.json").header("User-Agent", Services.AGENT).build()).execute().use { if (!it.isSuccessful) throw java.io.IOException("server answered ${it.code}"); it.body!!.string() }
                 parse(t); File(f.path + ".new").let { n -> n.writeText(t); n.renameTo(f) }
             } catch (e: Exception) { if (!f.exists()) throw e }
             return parse(f.readText())

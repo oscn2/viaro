@@ -447,4 +447,16 @@
     <string name="backup_bad">Das ist keine Sicherung von Viaro, oder sie ist beschädigt.</string>
     <string name="backup_maps">Auch diese Karten herunterladen: %s</string>
     <string name="backup_done">Gespeichert: Orte %1$d, Fahrten %2$d, Markierungen %3$d.</string>
+    <string name="parked">Parkiertes Auto</string>
+    <string name="parked_forget">Platz vergessen</string>
+    <string name="parked_keep">Parkplatz merken</string>
+    <string name="parked_keep_text">Nach einer Fahrt mit dem Auto markiert Viaro den Platz auf der Karte, bis zur nächsten Fahrt. Nur auf diesem Handy.</string>
+    <string name="share_arrival">Ankunft teilen</string>
+    <string name="arrival_text">Ich komme etwa um %1$s an.</string>
+    <string name="arrival_text_at">Ich komme etwa um %1$s an: %2$s.</string>
+    <string name="departures">Abfahrten</string>
+    <string name="departures_none">Hier fährt bald nichts ab.</string>
+    <string name="ride_guard">Sagen, wann ich aussteigen muss</string>
+    <string name="ride_out">Nächster Halt aussteigen: %1$s</string>
+    <string name="ride_off_at">Aussteigen um %1$s</string>
 </resources>

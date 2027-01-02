@@ -74,6 +74,7 @@ app.regions.search(text, near.first, near.second) }
             @OptIn(ExperimentalLayoutApi::class) FlowRow(Modifier.padding(horizontal = 12.dp), Arrangement.spacedBy(8.dp)) {
                 listOf("fuel" to R.string.k_fuel, "parking" to R.string.k_parking, "station" to R.string.k_station, "restaurant" to R.string.k_restaurant, "supermarket" to R.string.k_supermarket, "charging" to R.string.k_charging).forEach { (k, r) -> val t = stringResource(r); AssistChip({ q = t }, { Text(t) }, leadingIcon = { Sign(k, 18.dp) }) }; AssistChip(onPlaces, { Text(stringResource(R.string.my_places)) }, leadingIcon = { Sign("bookmark", 18.dp) }) }
             LazyColumn(Modifier.fillMaxSize()) {
+                app.settings.parked?.let { x -> if (hint == R.string.search_hint) item { PlaceRow(x.copy(name = stringResource(R.string.parked), city = whenParked(app.settings.parkedAt), metres = metresBetween(near.first, near.second, x.lat, x.lon)), "car") { onPick(x) } } }
                 items(app.settings.recent.take(5)) { p -> PlaceRow(p.copy(metres = metresBetween(near.first, near.second, p.lat, p.lon)), "clock") { onPick(p) } }
                 items(app.bookmarks.visible(marks, topics).sortedWith(compareBy({ !it.home }, { app.settings.age(it.place) }))) { b -> PlaceRow(b.place.copy(metres = metresBetween(near.first, near.second, b.place.lat, b.place.lon)), if (b.home) "home" else "bookmark") { onPick(b.place) } }
             }
@@ -89,23 +90,29 @@ app.regions.search(text, near.first, near.second) }
     } }
 }
 
+private fun whenParked(at: Long) = android.text.format.DateUtils.formatSameDayTime(at, System.currentTimeMillis(), DateFormat.MEDIUM, DateFormat.SHORT).toString()
+private val STOPS = setOf("station", "tram", "bus", "ferry")
+
 /** One place: the big button is what one wants most. */
 @Composable fun PlacePanel(app: ViaroApp, p: Place, modifier: Modifier = Modifier, onFlag: (Flag) -> Unit) {
-    val marks by app.bookmarks.all.collectAsStateWithLifecycle(); val saved = marks.firstOrNull { it.place.near(p) < 15 }; val s = app.session; val c = LocalContext.current; var naming by remember(p) { mutableStateOf(false) }; var moving by remember(p) { mutableStateOf(false) }
+    val marks by app.bookmarks.all.collectAsStateWithLifecycle(); val saved = marks.firstOrNull { it.place.near(p) < 15 }; val s = app.session; val c = LocalContext.current; var naming by remember(p) { mutableStateOf(false) }; var moving by remember(p) { mutableStateOf(false) }; var board by remember(p) { mutableStateOf(false) }; val car = p.cls == "parked"
+    androidx.activity.compose.BackHandler(board) { board = false }
     val high by produceState<Double?>(null, p) { value = withContext(Dispatchers.IO) { app.relief.height(p.lat, p.lon) } }
     ElevatedCard(modifier) { Column(Modifier.padding(16.dp), Arrangement.spacedBy(8.dp)) {
-        Row(verticalAlignment = Alignment.Top) { Column(Modifier.weight(1f)) { Text(saved?.place?.name ?: p.name.ifEmpty { Words.kind(c, p.cls) }, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(listOf(p.city, Words.kind(c, p.cls), if (p.metres > 0) showMetres(p.metres) else "").filter { it.isNotEmpty() }.joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
+        Row(verticalAlignment = Alignment.Top) { Column(Modifier.weight(1f)) { Text(if (car) stringResource(R.string.parked) else saved?.place?.name ?: p.name.ifEmpty { Words.kind(c, p.cls) }, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(listOf(if (car) whenParked(app.settings.parkedAt) else p.city, Words.kind(c, p.cls), if (p.metres > 0) showMetres(p.metres) else "").filter { it.isNotEmpty() }.joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
             if (p.about) Text(stringResource(R.string.about_text), style = MaterialTheme.typography.bodySmall) }
             IconButton({ s.browse() }) { Icon(Icons.close, stringResource(R.string.close)) } }
+        if (board) { Board(app, p); return@Column }
         high?.let { SignText("peak", stringResource(R.string.height, java.text.NumberFormat.getIntegerInstance().format(it.toInt())), style = MaterialTheme.typography.bodySmall) }
         if (p.hours.isNotEmpty()) SignText("clock", p.hours, style = MaterialTheme.typography.bodySmall, lines = 2)
         val ready = Ways(app, p.lat, p.lon) {}
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Button({ if (app.settings.way == 3) s.ride(saved?.place ?: p) else s.plan(listOf(saved?.place ?: p)) }, Modifier.weight(1f).height(54.dp), enabled = ready) { Text(stringResource(listOf(R.string.drive_there, R.string.cycle_there, R.string.walk_there, R.string.ride_there)[app.settings.way]), fontSize = 18.sp) }
-            FilledTonalIconButton({ if (saved == null) app.bookmarks.add(p) else app.bookmarks.remove(p) }, Modifier.size(54.dp)) { Icon(if (saved != null) Icons.starFull else Icons.star, stringResource(R.string.save), tint = if (saved != null) MaterialTheme.colorScheme.primary else LocalContentColor.current) }
+            if (!car) FilledTonalIconButton({ if (saved == null) app.bookmarks.add(p) else app.bookmarks.remove(p) }, Modifier.size(54.dp)) { Icon(if (saved != null) Icons.starFull else Icons.star, stringResource(R.string.save), tint = if (saved != null) MaterialTheme.colorScheme.primary else LocalContentColor.current) }
         }
-        @OptIn(ExperimentalLayoutApi::class) FlowRow { if (saved != null) TextButton({ moving = true }) { SignText("folder", app.bookmarks.topic(saved)) }; if (saved != null) TextButton({ naming = true }) { Text(stringResource(R.string.rename)) }; if (saved?.home != true) TextButton({ app.bookmarks.setHome(p) }) { Text(stringResource(R.string.set_home)) }
+        if (car) TextButton({ app.settings.park(null); s.browse() }) { Text(stringResource(R.string.parked_forget)) }
+        else @OptIn(ExperimentalLayoutApi::class) FlowRow { if (p.cls in STOPS) TextButton({ board = true }) { SignText("clock", stringResource(R.string.departures)) }; if (saved != null) TextButton({ moving = true }) { SignText("folder", app.bookmarks.topic(saved)) }; if (saved != null) TextButton({ naming = true }) { Text(stringResource(R.string.rename)) }; if (saved?.home != true) TextButton({ app.bookmarks.setHome(p) }) { Text(stringResource(R.string.set_home)) }
             TextButton({ onFlag(app.flags.set(p.lat, p.lon, false)) }) { SignText("flag", stringResource(R.string.flag)) }; if (app.edits.possible) TextButton({ s.browse(); app.edits.task.value = Task(if (p.cls.isEmpty() || p.cls == "street") "limit" else "data", p.lat, p.lon, name = if (p.cls.isEmpty()) "" else p.name) }) { SignText("pencil", stringResource(R.string.edit)) }; if (p.phone.isNotEmpty()) TextButton({ try { c.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + p.phone.substringBefore(';').trim()))) } catch (_: Exception) {} }) { Text(stringResource(R.string.call)) } }
     } }
     if (moving && saved != null) AskTopic(app, app.bookmarks.topic(saved), { moving = false }) { app.bookmarks.move(setOf(saved.place), it) }
